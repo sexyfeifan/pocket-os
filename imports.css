@@ -1,16 +1,18 @@
-.import-dialog { width:min(900px, calc(100vw - 32px)); max-height:90vh; padding:24px; color:#59493f; }
-.import-dialog h2 { font-size:22px; font-weight:650; margin:4px 0 16px; }
-.import-header,.import-toolbar { display:flex; gap:10px; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; }
+.import-dialog { width:min(900px, calc(100vw - 32px)); max-height:90vh; color:#59493f; }
+.import-dialog h2 { font-size:22px; font-weight:650; margin:4px 0 0; }
+.import-header,.import-toolbar { display:flex; gap:8px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+.import-header { margin-bottom:16px; }
 .import-header small { color:#8a7768; }
-.import-dialog .editor-button { cursor:pointer; }
+.import-dialog .editor-button { min-height:44px; cursor:pointer; }
 .import-dialog .import-primary { background:#795a44; color:white; border-color:#795a44; }
-.import-dialog input:not([type=checkbox]),.import-dialog select,.import-dialog textarea {
-  width:100%; min-width:0; padding:9px 10px; border:1px solid #d7cbbc; border-radius:8px; background:#fffdf8; color:#59493f; font:inherit;
-}
-.import-dialog .editor-field { margin:16px 0; }
-.import-dialog label:not(.import-select):not(.import-check) { display:grid; gap:6px; }
+.import-dialog .form-control { background-color:#fffdf8; color:#59493f; }
+.import-dialog .form-actions { margin-top:24px; }
 .import-dialog [hidden] { display:none!important; }
-.import-search { display:grid; grid-template-columns:150px minmax(0,1fr) auto; gap:12px; align-items:end; margin:20px 0; }
+.import-dialog .import-search { grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end; }
+.import-search,.import-mapping-form,.import-mapping-fields,.import-settings-fields,.import-target-fields,.import-choice-fields { margin-block:16px; }
+.import-mapping-fields:empty { display:none; }
+.import-mapping-fields > .workflow-help,.import-choice-fields > :only-child { grid-column:1/-1; }
+.form-grid.import-mapping-fields > .form-field > .form-control:last-child { margin-block-start:0; }
 .import-candidates { display:grid; gap:12px; }
 .import-candidates article,.import-difference { padding:16px; border:1px solid #e3d8ca; border-radius:12px; background:#fffcf6; overflow-wrap:anywhere; }
 .import-candidates article { display:flex; gap:12px; align-items:flex-start; }
@@ -21,13 +23,14 @@
 .import-differences { display:grid; gap:12px; margin:18px 0; }
 .import-select,.import-check { display:flex; align-items:flex-start; gap:10px; }
 .import-select input,.import-check input { margin-top:4px; width:17px; height:17px; flex:none; }
-.import-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin:12px 0; }
+.import-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:16px 0; }
+.import-values > :nth-child(3) { grid-column:1/-1; }
 .import-values small { display:block; color:#8a7768; margin-bottom:4px; }
 .import-conflict { border-color:#ca9a57; }
 .import-warning,#import-error { color:#8b422f; background:#fff0e9; padding:10px; border-radius:8px; margin:10px 0; }
 .import-check { margin:14px 0; font-size:14px; }
 .import-instructions { margin:20px 0; }
-.import-instructions textarea { margin:12px 0; font-size:13px; line-height:1.7; }
+.import-instructions textarea { margin-block:8px; font-size:13px; line-height:1.7; }
 .import-source-nodes { font-size:13px; background:#f5eee4; padding:12px; border-radius:8px; line-height:1.8; margin-bottom:12px; }
 .project-business-summary { font-size:12px; color:#7d6a5b; overflow-wrap:anywhere; line-height:1.7; }
 /* 批量操作样式 */
@@ -36,26 +39,21 @@
 .import-batch-actions .editor-button:disabled { opacity:0.5; cursor:not-allowed; }
 .import-item-content { flex:1; min-width:0; }
 /* 映射管理样式 */
-.import-mapping-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:16px 0; }
-.import-mapping-form .editor-field { margin:0; }
-.import-mapping-form button { align-self:end; }
-.import-mapping-actions { display:flex; gap:8px; grid-column:1/-1; }
-.import-mapping-fields { display:grid; gap:12px; margin:16px 0; }
-.import-mapping-fields .editor-field { margin:0; }
+.import-mapping-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:1/-1; }
 @media(max-width:640px) {
-  .import-dialog { width:calc(100vw - 16px); max-height:94dvh; padding:16px; }
-  .import-search { grid-template-columns:minmax(0,1fr); }
-  .import-values { grid-template-columns:minmax(0,1fr); }
-  .import-dialog .review-actions { flex-wrap:wrap; }
+  .import-dialog { width:calc(100vw - 16px); max-height:94dvh; }
   .import-dialog h2 { font-size:20px; }
-  .import-mapping-form { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:560px) {
+  .import-dialog .import-search,.import-values { grid-template-columns:minmax(0,1fr); }
+  .import-search button { justify-self:end; }
 }
 
 .editor-top-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .editor-top-actions .project-defer-button { color:#75401f; background:#fff4e4; border-color:#e4bf94; font-weight:650; }
 .editor-top-actions .project-defer-button:hover { background:#fae8d0; }
 .project-settings { margin:0; }
-.project-settings-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px; }
+.project-settings-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
 .project-settings-fields .editor-field { margin:0; min-width:0; }
 .project-settings .editor-field-row:last-child { margin-bottom:0; }
 .project-settings .platform-btn[aria-pressed=true],.project-settings .format-option:has(input:checked) { background:#795a44; border-color:#795a44; color:#fff; }
@@ -74,4 +72,7 @@
   .editor-top-actions button,.project-settings .platform-btn,.project-settings .format-option { min-height:44px; }
   .project-settings-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .project-settings .editor-field-row { align-items:flex-start; flex-direction:column; gap:6px; }
+}
+@media(max-width:560px) {
+  .project-settings-fields { grid-template-columns:minmax(0,1fr); }
 }

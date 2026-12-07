@@ -45,23 +45,23 @@ function workflowEditorHtml(t) {
       <span class="accordion-row__label">项目管理</span>
       <span class="accordion-row__meta">${mode==='calendar'?'按日期自动推进':'手动确认完成'} · ${escapeHtml(status)}</span>
     </summary>
-    <div class="settings-grid">
+    <div class="settings-grid form-grid">
       <div class="settings-cell">
-        <label class="settings-cell__label">项目状态</label>
-        <select class="settings-cell__control" aria-label="项目状态" onchange="setLifecycle('${t.id}',this.value)">${Object.entries(PocketWorkflow.lifecycleLabels).map(([k,v])=>`<option value="${k}" ${PocketWorkflow.lifecycle(t)===k?'selected':''}>${v}</option>`).join('')}</select>
+        <label class="settings-cell__label" for="project-lifecycle">项目状态</label>
+        <select class="form-control" id="project-lifecycle" onchange="setLifecycle('${t.id}',this.value)">${Object.entries(PocketWorkflow.lifecycleLabels).map(([k,v])=>`<option value="${k}" ${PocketWorkflow.lifecycle(t)===k?'selected':''}>${v}</option>`).join('')}</select>
       </div>
       <div class="settings-cell">
-        <label class="settings-cell__label">排期</label>
+        <span class="settings-cell__label">排期</span>
         <span class="settings-cell__value">${escapeHtml(status)}</span>
         <button class="settings-cell__action" onclick="confirmNewSchedule('${t.id}')" ${t.projectStatus!=='pending'&&(!PocketWorkflow.stats(t).scheduled||t.scheduleConfirmed)?'disabled':''}>${t.projectStatus==='pending'&&!PocketWorkflow.stats(t).scheduled?'结束调整':'确认当前排期'}</button>
       </div>
       <div class="settings-cell">
-        <label class="settings-cell__label">推进方式</label>
+        <span class="settings-cell__label">推进方式</span>
         <span class="settings-cell__value">${mode==='calendar'?'按日期自动推进':'手动确认完成'}</span>
         <button class="settings-cell__action" onclick="openProgressionSettings('${t.id}')">修改</button>
       </div>
       <div class="settings-cell">
-        <label class="settings-cell__label">时区</label>
+        <span class="settings-cell__label">时区</span>
         <span class="settings-cell__value">${escapeHtml(PocketWorkflow.zone(t))}</span>
         <button class="settings-cell__action" onclick="openProgressionSettings('${t.id}')">修改</button>
       </div>
@@ -72,8 +72,8 @@ function workflowEditorHtml(t) {
     <summary class="accordion-row__title">
       <span class="accordion-row__label">项目整体调整</span>
     </summary>
-    <div class="workflow-fields">
-      <label>调整原因<input id="pending-reason" data-draft aria-label="项目调整原因" value="${escapeHtml(t.pendingReason||'')}"></label>
+    <div class="editor-form-inline">
+      <label class="form-field">调整原因<input class="form-control" id="pending-reason" data-draft aria-label="项目调整原因" value="${escapeHtml(t.pendingReason||'')}"></label>
       <button class="editor-button" onclick="markProjectPending('${t.id}')">标记调整中</button>
     </div>
   </details>
@@ -106,8 +106,8 @@ function workflowHistoryHtml(t) {
       <span class="accordion-row__label">保存为项目模板</span>
     </summary>
     <p class="workflow-help">只保留工序结构和准备事项，不包含日期、完成状态、备注或通告绑定。</p>
-    <div class="workflow-fields">
-      <input id="template-name" data-draft aria-label="模板名称" placeholder="输入模板名称">
+    <div class="editor-form-inline">
+      <label class="form-field">模板名称<input class="form-control" id="template-name" data-draft placeholder="输入模板名称"></label>
       <button class="editor-button" onclick="saveProjectTemplate('${t.id}')">保存模板</button>
     </div>
     <div>${(appState.settings.projectTemplates||[]).map(p=>`<p class="workflow-help">${escapeHtml(p.name)} <button onclick="deleteProjectTemplate('${p.id}')">删除模板</button></p>`).join('')}</div>
@@ -142,16 +142,16 @@ function openScheduleReview(topic, incoming, options={}) {
     return { key, item: { ...item, skipped, ranges }, current: before, reference, position };
   });
   scheduleReview={topicId:topic.id,epoch:topic._syncEpoch,baseline:JSON.stringify(current),rows,options};
-  let dialog=document.getElementById('schedule-review');
-  if(!dialog){dialog=document.createElement('dialog');dialog.id='schedule-review';dialog.className='workflow-review';document.body.appendChild(dialog);}
+  const dialog=workflowDialog('schedule-review');
   const rangeText = step => PocketWorkflow.plannedRangeText(step?.ranges || [], step?.skipped);
   const rowHtml = rows.map(({key, item, current, locked, position}, i) => {
     const checked = !locked && !options.unchecked && !(options.source === 'canbox' && current?.skipped);
     const result = item === null ? (locked?'保留原始节点':'删除该节点') : escapeHtml(rangeText(item));
-    return `<label class="review-row"><input type="checkbox" data-review-index="${i}" ${locked?'disabled':''} ${checked?'checked':''}><div><strong>${escapeHtml(item?.name||current?.name||key)}</strong><p>当前：${escapeHtml(rangeText(current))}</p><p>应用后：${result}</p></div></label>
-      ${position?.ambiguous?`<label class="node-insert-label">插入位置<select data-review-position="${key}">${nodePositionOptions(topic, '', position.beforeKey)}</select></label>`:''}`;
+    return `<label class="review-row"><input type="checkbox" data-review-index="${i}" ${locked?'disabled':''} ${checked?'checked':''}><div><strong>${escapeHtml(item?.name||current?.name||key)}</strong>
+      <div class="schedule-review-comparison form-grid"><p>当前：${escapeHtml(rangeText(current))}</p><p>应用后：${result}</p></div></div></label>
+      ${position?.ambiguous?`<label class="form-field">插入位置<select class="form-control" data-review-position="${key}">${nodePositionOptions(topic, '', position.beforeKey)}</select></label>`:''}`;
   }).join('');
-  dialog.innerHTML=`<h2>${escapeHtml(options.title||'确认排期变化')}</h2><p class="workflow-help">只应用勾选的节点。</p>${rowHtml}${!rows.length?'<p class="workflow-help">没有日期需要应用。</p>':''}<div class="review-actions"><button class="editor-button" onclick="document.getElementById('schedule-review').close()">取消</button><button class="editor-button" onclick="applyScheduleReview()">确认应用所选</button></div>`;
+  dialog.innerHTML=`<h2>${escapeHtml(options.title||'确认排期变化')}</h2><p class="workflow-help">只应用勾选的节点。</p>${rowHtml}${!rows.length?'<p class="workflow-help">没有日期需要应用。</p>':''}<div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('schedule-review').close()">取消</button><button type="button" class="editor-button primary-action" onclick="applyScheduleReview()">确认应用所选</button></div>`;
   dialog.showModal();
 }
 function applyScheduleReview(){

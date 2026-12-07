@@ -2,9 +2,9 @@
 
 .workflow-fields label:has(input[type=checkbox]){flex-direction:row;align-items:center;gap:6px}.workflow-fields input[type=checkbox]{padding:0;width:14px;height:14px}
 
-.project-editor{background:white;border:1px solid #e8e4dc;border-radius:16px;padding:24px;color:#4a3c31;display:grid;gap:16px}.project-editor h3{font-size:15px;font-weight:650}.editor-top{display:flex;justify-content:space-between;align-items:center;color:#81766b;font-size:12px}.editor-top button{padding:5px 10px;border:1px solid #e8e4dc;border-radius:8px;background:#faf7f2}.editor-field{display:flex;flex-direction:column;gap:7px;font-size:12px;margin:12px 0}.editor-field input,.editor-field select{width:100%;border:1px solid #e8e4dc;padding:10px 12px;border-radius:8px;background:white;font-size:14px;min-width:0}.editor-field .project-title{font-size:23px;font-weight:650}.editor-outlook{background:#f7f1e8;border-radius:10px;padding:12px 15px;font-size:13px;line-height:1.8;overflow-wrap:anywhere}.project-editor>details{border-top:1px solid #eee8df;padding:16px 0 0;margin:0}.project-editor summary{cursor:pointer;font-size:13px;font-weight:550;padding:4px 0;min-height:24px;display:flex;align-items:center}.project-editor details[open]{padding-bottom:16px}.project-editor details>.workflow-fields{margin-top:12px}.project-editor .workflow-fields{gap:10px;align-items:center}.project-editor .workflow-fields input:not([type=checkbox]){flex:1}.editor-section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}.editor-section-head h3{margin-right:auto}.editor-calendar-section .gantt-scroll{border:1px solid #e8e4dc;border-radius:10px;margin-top:9px;max-height:240px}.node-list{display:grid;gap:10px;margin:12px 0}.node-editor{display:grid;grid-template-columns:minmax(180px,1fr) auto auto;align-items:center;gap:12px;border:1px solid #e8e4dc;border-radius:12px;padding:12px}.node-editor .node-heading{grid-row:1}.node-editor .node-date-area{grid-row:1}.node-editor .node-actions{grid-row:1}.node-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}.node-name{width:100%;font-size:14px;font-weight:600;padding:4px 0;background:transparent;min-width:0}.node-name:focus{outline:2px solid #caa281;border-radius:4px}.node-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.node-dates label{font-size:11px;color:#81766b;display:inline-flex;align-items:center;gap:3px}.node-dates input{border:1px solid #e8e4dc;border-radius:7px;padding:6px;min-width:0;background:#fff}.node-date-area{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.node-status{font-size:10px;display:inline-block;padding:2px 6px;border-radius:5px;background:#f3eee6;color:#81766b;white-space:nowrap;font-weight:400}.status-active{background:#e5f1f4;color:#3c727f}.status-elapsed{background:#eeeadd;color:#7c6d39}.status-done{background:#e8f2e8;color:#48734a}.status-paused,.status-delayed,.status-waiting,.status-overdue{background:#fff0dc;color:#9b6025}.status-skipped{color:#999}.node-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.node-more{position:relative}.node-more summary{padding:6px;white-space:nowrap}.node-more[open]{grid-column:1/-1}.node-more-actions{position:absolute;z-index:25;right:0;top:100%;width:290px;border:1px solid #e8e4dc;border-radius:10px;padding:12px;background:white;box-shadow:0 10px 35px #43392f22;display:flex;gap:8px;flex-wrap:wrap}.node-exception{font-size:12px;color:#985823;background:#fff4e4;padding:9px;border-radius:8px;max-width:380px;overflow-wrap:anywhere}.node-skipped{background:#faf9f6}.node-skipped .node-actions{grid-column:3}.danger-action{color:#b34d3c!important}.prep-row{display:flex;align-items:center;gap:8px;margin:8px 0}.prep-row input:not([type=checkbox]){min-width:0;flex:1;padding:6px;border:1px solid #eee8df;border-radius:5px}.project-editor pre{white-space:pre-wrap;overflow-wrap:anywhere}.project-editor button[aria-pressed=true]{background:#b37d56;color:white}.project-editor .workflow-history{margin:0}.project-editor .node-dates .date-input{width:142px}.workflow-review input[type=date]{max-width:100%;width:150px}
+.project-editor{background:white;border:1px solid #e8e4dc;border-radius:16px;padding:24px;color:#4a3c31;display:grid;gap:16px}.project-editor h3{font-size:15px;font-weight:650}.editor-top{display:flex;justify-content:space-between;align-items:center;color:#81766b;font-size:12px}.editor-top button{padding:5px 10px;border:1px solid #e8e4dc;border-radius:8px;background:#faf7f2}.editor-field{display:flex;flex-direction:column;gap:7px;font-size:12px;margin:12px 0}.editor-field input,.editor-field select{width:100%;border:1px solid #e8e4dc;padding:10px 12px;border-radius:8px;background:white;font-size:14px;min-width:0}.editor-outlook{background:#f7f1e8;border-radius:10px;padding:12px 15px;font-size:13px;line-height:1.8;overflow-wrap:anywhere}.project-editor>details{border-top:1px solid #eee8df;padding:16px 0 0;margin:0}.project-editor summary{cursor:pointer;font-size:13px;font-weight:550;padding:4px 0;min-height:24px;display:flex;align-items:center}.project-editor details[open]{padding-bottom:16px}.project-editor details>.workflow-fields{margin-top:12px}.project-editor .workflow-fields{gap:10px;align-items:center}.project-editor .workflow-fields input:not([type=checkbox]){flex:1}.editor-section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}.editor-section-head h3{margin-right:auto}.editor-calendar-section .gantt-scroll{border:1px solid #e8e4dc;border-radius:10px;margin-top:9px;max-height:240px}.node-list{display:grid;gap:10px;margin:12px 0}.node-editor{display:grid;grid-template-columns:minmax(128px,1fr) minmax(298px,1.6fr) auto;align-items:center;gap:12px;border:1px solid #e8e4dc;border-radius:12px;padding:12px}.node-editor .node-heading{grid-row:1}.node-editor .node-date-area{grid-row:1}.node-editor .node-actions{grid-row:1}.node-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}.node-name{width:100%;font-size:14px;font-weight:600;padding:4px 0;background:transparent;min-width:0}.node-name:focus{outline:2px solid #caa281;border-radius:4px}.node-status{font-size:10px;display:inline-block;padding:2px 6px;border-radius:5px;background:#f3eee6;color:#81766b;white-space:nowrap;font-weight:400}.status-active{background:#e5f1f4;color:#3c727f}.status-elapsed{background:#eeeadd;color:#7c6d39}.status-done{background:#e8f2e8;color:#48734a}.status-paused,.status-delayed,.status-waiting,.status-overdue{background:#fff0dc;color:#9b6025}.status-skipped{color:#999}.node-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.node-more{position:relative}.node-more summary{padding:6px;white-space:nowrap}.node-more[open]{grid-column:1/-1}.node-more-actions{position:absolute;z-index:25;right:0;top:100%;width:290px;border:1px solid #e8e4dc;border-radius:10px;padding:12px;background:white;box-shadow:0 10px 35px #43392f22;display:flex;gap:8px;flex-wrap:wrap}.node-exception{font-size:12px;color:#985823;background:#fff4e4;padding:9px;border-radius:8px;max-width:380px;overflow-wrap:anywhere}.node-skipped{background:#faf9f6}.node-skipped .node-actions{grid-column:3}.danger-action{color:#b34d3c!important}.prep-row{display:flex;align-items:center;gap:8px;margin:8px 0}.prep-row>.editor-button{min-block-size:44px;flex:none}.prep-row .form-control{flex:1}.project-editor pre{white-space:pre-wrap;overflow-wrap:anywhere}.project-editor button[aria-pressed=true]{background:#b37d56;color:white}.project-editor .workflow-history{margin:0}
 @media(max-width:1100px){.node-editor{grid-template-columns:minmax(0,1fr) auto}.node-editor .node-date-area{grid-column:1/-1;grid-row:2}.node-actions{justify-content:end}.node-skipped .node-actions{grid-column:2}}
-@media(max-width:640px){.project-editor{padding:15px;gap:18px}.editor-field .project-title{font-size:20px}.node-editor{padding:10px;gap:8px}.node-heading{min-width:110px}.node-actions{gap:2px}.node-actions>.editor-button{font-size:11px;padding:5px 6px}.project-editor .node-dates .date-input{width:130px}.node-more-actions{width:260px}.editor-section-head{gap:5px}.editor-section-head h3{width:100%}.editor-calendar-section .gantt-scroll{max-height:210px}.workflow-review .editor-field input{font-size:16px}}
+@media(max-width:640px){.project-editor{padding:15px;gap:18px}.node-editor{padding:10px;gap:8px}.node-heading{min-width:110px}.node-actions{gap:2px}.node-actions>.editor-button{font-size:11px;padding:5px 6px}.editor-section-head{gap:5px}.editor-section-head h3{width:100%}.editor-calendar-section .gantt-scroll{max-height:210px}.workflow-review .editor-field input{font-size:16px}}
 .project-editor{min-width:0;grid-template-columns:minmax(0,1fr)}.project-editor>*{min-width:0}.editor-calendar-section .gantt-scroll{width:100%;max-width:100%}.node-editor>*{min-width:0}
 .node-completion{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:15px;height:15px;border:1px solid #ddd5c9;border-radius:4px;font-size:12px}
 
@@ -46,7 +46,7 @@
 .project-top-actions{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid #eee8df;margin-bottom:0}.project-top-actions .primary-action{background:#795a44;color:white;border-color:#795a44}.project-top-actions .primary-action:hover{background:#6a4f3a}
 .primary-action{background:#795a44;color:white;border-color:#795a44}.primary-action:hover{background:#6a4f3a}
 .feishu-import-btn{display:inline-flex;align-items:center;gap:4px}.feishu-import-btn svg{flex-shrink:0}
-.node-editor{align-items:center}.node-heading,.node-date-area,.node-actions{display:flex;align-items:center}
+.node-editor{align-items:center}.node-heading,.node-actions{display:flex;align-items:center}
 
 /* ===== Accordion Row - 统一折叠行组件 ===== */
 .accordion-row{border-top:1px solid #eee8df;padding:0;margin:0}
@@ -61,12 +61,12 @@
 .accordion-row .workflow-help{margin-top:8px}
 
 /* ===== Settings Grid - 2×2 设置栅格 ===== */
-.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
-.settings-cell{display:flex;flex-direction:column;gap:6px;padding:12px;background:#faf7f2;border-radius:8px}
+.settings-grid{margin-top:16px}
+.settings-cell{display:flex;flex-direction:column;gap:8px;padding:16px;background:#faf7f2;border-radius:8px;min-inline-size:0}
 .settings-cell__label{font-size:11px;color:#81766b;font-weight:500;text-transform:uppercase;letter-spacing:0.5px}
 .settings-cell__value{font-size:14px;font-weight:500;color:#4a3c31}
-.settings-cell__control{width:100%;border:1px solid #e8e4dc;border-radius:8px;padding:8px;font-size:13px;background:white}
-.settings-cell__action{align-self:flex-start;padding:6px 12px;border:1px solid #e8e4dc;border-radius:6px;background:white;font-size:12px;color:#4a3c31;cursor:pointer}
+
+.settings-cell__action{min-block-size:44px;align-self:flex-start;margin-block-start:auto;padding:6px 12px;border:1px solid #e8e4dc;border-radius:6px;background:white;font-size:12px;color:#4a3c31;cursor:pointer}
 .settings-cell__action:hover{background:#f3eee6}
 
 /* ===== Section Group - 分组容器 ===== */
@@ -87,7 +87,6 @@
 
 /* ===== 响应式调整 ===== */
 @media(max-width:768px){
-  .settings-grid{grid-template-columns:1fr}
   .accordion-row__title{flex-wrap:wrap}
   .accordion-row__meta{margin-left:0;width:100%;margin-top:4px}
 }
@@ -113,8 +112,8 @@
 .btn-danger:hover{background:#fdf2f2}
 
 /* 表单验证反馈 */
-.form-control:invalid{border-color:#df4d4d}
-.form-control:invalid:focus{box-shadow:0 0 0 2px rgba(223,77,77,0.1)}
+.form-control:user-invalid{border-color:#df4d4d}
+.form-control:user-invalid:focus{box-shadow:0 0 0 2px rgba(223,77,77,0.1)}
 .form-error{font-size:11px;color:#df4d4d;margin-top:4px}
 .form-success{font-size:11px;color:#48734a;margin-top:4px}
 
@@ -150,6 +149,7 @@
 .workspace-guide:focus-visible,.workspace-menu:focus-visible,.workspace-view:focus-visible,.deferred-projects summary:focus-visible{outline:2px solid #996b49;outline-offset:2px}
 .workflow-toolbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:36px}
 .workflow-toolbar input[type=checkbox]{flex:none;min-width:0;padding:0}
+.workflow-toolbar select.form-control{inline-size:auto}
 .deferred-projects{margin:0 0 8px;border:1px solid #e4d5c4;border-radius:8px;background:#f8f3eb}
 .deferred-projects summary{padding:10px 8px;min-height:44px;cursor:pointer;color:#644933;font-size:13px;font-weight:650}
 .deferred-projects summary span{margin-inline-start:4px;padding:1px 6px;background:#efe2d2;border-radius:10px;font-variant-numeric:tabular-nums}
@@ -167,7 +167,7 @@
 }
 
 /* Keep the native select behavior, with a predictable inset for its indicator. */
-.workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select{
+.workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select,select.form-control{
   appearance:none;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23574739' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat:no-repeat;
@@ -179,6 +179,7 @@
   text-overflow:ellipsis;
 }
 .editor-section__content--small .editor-field select,.settings-cell select{padding-inline-end:36px}
+select.form-control{min-height:44px}
 .node-heading .node-name{flex:1 1 65%;width:auto}
 .node-grip{min-width:32px;min-height:36px;color:#6e5747;background:#f8f4ee;border:1px solid #e8e4dc;border-radius:8px;font-size:20px;cursor:grab}
 .node-dragging{opacity:.55}.node-drop-target{box-shadow:inset 0 3px #996b49}
@@ -204,5 +205,40 @@
   .workflow-fields>.node-insert-label select{flex:1}
 }
 @media(forced-colors:active){
-  .workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select{appearance:auto;background-image:none;padding-inline-end:8px}
+  .workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select,select.form-control{appearance:auto;background-image:none;padding-inline-end:8px}
+}
+
+/* Keep paired editor fields aligned on the same grid at each breakpoint. */
+.editor-title-field .project-title{font-size:23px;font-weight:650}
+.project-settings-fields>.form-field>.form-control{margin-block-start:auto}
+.editor-form-inline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px;margin-block:16px}
+.editor-form-inline>.editor-button{min-block-size:44px}
+.editor-add-node>.form-actions{margin-block-start:16px}
+.settings-cell>.form-control{margin-block-start:auto}
+.node-date-area{display:grid;gap:16px;min-inline-size:0;container-type:inline-size}
+.node-date-segment{display:grid;gap:8px;min-inline-size:0}
+.node-date-segment>small{color:#81766b;font-variant-numeric:tabular-nums}
+.node-date-segment>.editor-button{justify-self:end}
+.node-more-actions>.form-field{inline-size:100%}
+.workflow-review>form,.exception-date-groups:not([hidden]){display:grid;gap:16px}
+.workflow-review>h2+.form-grid,.workflow-review>.form-actions{margin-block-start:16px}
+.new-project-options>div,.new-project-options>.workflow-help{margin-block-start:8px}
+.schedule-review-comparison{margin-block-start:4px}
+.review-row>div{flex:1;min-inline-size:0}
+
+@container (max-width: 300px){
+  .node-date-segment .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:1101px){
+  .node-actions{max-inline-size:240px}
+}
+@media(max-width:640px){
+  .node-editor{position:relative}
+  .node-more{position:static}
+  .node-more-actions{left:8px;right:8px;top:auto;width:auto}
+  .editor-title-field .project-title{font-size:20px}
+}
+@media(max-width:560px){
+  .editor-form-inline{grid-template-columns:minmax(0,1fr);gap:8px}
+  .editor-form-inline>.editor-button{justify-self:end}
 }

@@ -122,6 +122,7 @@
   </style>
 <link rel="stylesheet" href="/workbench.css">
 <link rel="stylesheet" href="/imports.css">
+<link rel="stylesheet" href="/forms.css">
 </head>
 <body class="min-h-screen flex">
 
@@ -212,8 +213,8 @@
       </nav>
     </header>
     <div id="workflow-toolbar" class="workflow-toolbar">
-      <input id="workbench-search" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
-      <select id="workbench-phase" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
+      <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
+      <select id="workbench-phase" class="form-control" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
       <label><input id="workbench-completed" type="checkbox" onchange="setWorkbenchFilter()"> 包含已完成</label>
     </div><div id="workflow-overview" class="workflow-overview"></div>
     <!-- 甘特图日历 -->
@@ -295,13 +296,13 @@
   <div id="settings-modal" class="fixed inset-0 z-50 hidden">
     <div class="modal-overlay absolute inset-0" onclick="closeSettings()"></div>
     <div class="absolute inset-4 md:inset-y-8 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[640px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-6 py-4 border-b border-beige-200">
+      <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
         <h2 class="text-base font-semibold text-coffee">工序设置</h2>
-        <button onclick="closeSettings()" class="p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
+        <button aria-label="关闭工序设置" onclick="closeSettings()" class="form-close p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="flex-1 overflow-y-auto px-6 py-4">
+      <div class="flex-1 overflow-y-auto form-panel-section">
         <p class="text-xs text-coffee-light mb-4">设置新项目的工序名称、颜色与顺序。新项目日期留空，已有项目保持原样。</p>
         <div id="settings-steps-list" class="space-y-2 mb-4"></div>
         <div class="flex items-center gap-3 mb-4">
@@ -324,7 +325,7 @@
           </div>
         </div>
       </div>
-      <div class="flex items-center justify-end gap-3 px-6 py-4 border-t border-beige-200">
+      <div class="form-actions form-panel-section border-t border-beige-200">
         <button onclick="closeSettings()" class="px-4 py-2 text-sm text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100 transition-colors">取消</button>
         <button onclick="saveSettings()" class="px-5 py-2 text-sm bg-brand text-white rounded-lg hover:bg-brand-dark transition-colors font-medium">保存设置</button>
       </div>
@@ -341,34 +342,31 @@
   <div id="canbox-modal" class="fixed inset-0 z-50 hidden">
     <div class="modal-overlay absolute inset-0" onclick="closeCanboxImport()"></div>
     <div class="absolute inset-4 md:inset-y-6 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[700px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-6 py-4 border-b border-beige-200">
+      <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
         <h2 class="text-base font-semibold text-coffee">从拍摄通告导入拍摄排期</h2>
-        <button onclick="closeCanboxImport()" class="p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
+        <button aria-label="关闭通告导入" onclick="closeCanboxImport()" class="form-close p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="flex-1 overflow-y-auto px-6 py-4">
+      <div class="flex-1 overflow-y-auto form-panel-section">
         <!-- 连接配置 -->
         <div id="canbox-config" class="mb-4">
           <h3 class="text-sm font-semibold text-coffee mb-2">连接配置</h3>
-          <div class="flex items-center gap-2 mb-2">
-            <label class="text-xs text-coffee-light w-16">API 地址</label>
-            <input id="canbox-url" type="text" placeholder="通告排期系统地址" class="flex-1 text-sm border border-beige-200 rounded-lg px-3 py-1.5 bg-beige-50 text-coffee">
-          </div>
-          <div class="flex items-center gap-2 mb-2">
-            <label class="text-xs text-coffee-light w-16">密码</label>
-            <input id="canbox-password" type="password" placeholder="管理员密码（可选）" class="flex-1 text-sm border border-beige-200 rounded-lg px-3 py-1.5 bg-beige-50 text-coffee">
-          </div>
-          <div class="flex items-center gap-2 mb-2">
-            <label class="text-xs text-coffee-light w-16">SSL</label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input id="canbox-self-signed" type="checkbox" class="w-4 h-4 rounded accent-[#B37D56]">
-              <span class="text-xs text-coffee-light">允许自签名证书（内网部署）</span>
+          <div class="form-grid">
+            <label class="form-field text-sm">API 地址
+              <input id="canbox-url" type="text" inputmode="url" placeholder="通告排期系统地址" class="form-control">
+            </label>
+            <label class="form-field text-sm">密码
+              <input id="canbox-password" type="password" placeholder="管理员密码（可选）" class="form-control">
             </label>
           </div>
-          <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 my-4 text-sm">
+            <input id="canbox-self-signed" type="checkbox" class="w-4 h-4 rounded accent-[#B37D56]">
+            允许自签名证书（内网部署）
+          </label>
+          <div class="form-actions">
+            <span id="canbox-status" class="text-xs text-coffee-light" role="status"></span>
             <button onclick="fetchCanboxProjects()" class="px-4 py-1.5 text-sm bg-brand text-white rounded-lg hover:bg-brand-dark transition-colors">拉取项目</button>
-            <span id="canbox-status" class="text-xs text-coffee-light"></span>
           </div>
         </div>
         <!-- 项目列表 -->
@@ -397,15 +395,18 @@
   <div id="log-modal" class="fixed inset-0 z-50 hidden">
     <div class="modal-overlay absolute inset-0" onclick="closeLogViewer()"></div>
     <div class="absolute inset-4 md:inset-y-6 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[700px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-6 py-4 border-b border-beige-200">
+      <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
         <h2 class="text-base font-semibold text-coffee">操作日志</h2>
-        <button onclick="closeLogViewer()" class="p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
+        <button aria-label="关闭操作日志" onclick="closeLogViewer()" class="form-close p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="flex items-center gap-3 px-6 py-3 border-b border-beige-200">
-        <input type="date" id="log-date" onchange="loadLogs()" class="text-sm border border-beige-200 rounded-lg px-3 py-1.5 bg-beige-50 text-coffee">
-        <select id="log-filter" onchange="renderLogList()" class="text-sm border border-beige-200 rounded-lg px-3 py-1.5 bg-beige-50 text-coffee">
+      <div class="form-grid form-panel-section border-b border-beige-200">
+        <label class="form-field text-sm">日期
+          <input type="date" id="log-date" onchange="loadLogs()" class="form-control">
+        </label>
+        <label class="form-field text-sm">操作类型
+          <select id="log-filter" onchange="renderLogList()" class="form-control">
           <option value="">全部操作</option>
           <option value="topic">选题</option>
           <option value="step">工序</option>
@@ -414,29 +415,30 @@
           <option value="canbox">Canbox</option>
           <option value="settings">设置</option>
           <option value="data">数据</option>
-        </select>
+          </select>
+        </label>
       </div>
-      <div id="log-list" class="flex-1 overflow-y-auto px-6 py-4 space-y-2"></div>
-      <div id="log-pagination" class="flex items-center justify-between px-6 py-3 border-t border-beige-200 text-xs text-coffee-light"></div>
+      <div id="log-list" class="flex-1 overflow-y-auto form-panel-section space-y-2"></div>
+      <div id="log-pagination" class="flex items-center justify-between form-panel-section border-t border-beige-200 text-xs text-coffee-light"></div>
     </div>
   </div>
 
   <!-- 备注编辑弹窗 -->
   <div id="note-modal" class="fixed inset-0 z-50 hidden">
     <div class="modal-overlay absolute inset-0" onclick="closeNoteModal()"></div>
-    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[360px] bg-white rounded-2xl shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between px-5 py-3 border-b border-beige-200">
+    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-2xl overflow-auto" style="width:min(440px,calc(100% - 24px));max-height:calc(100dvh - 24px)">
+      <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
         <h3 id="note-modal-title" class="text-sm font-semibold text-coffee"></h3>
-        <button onclick="closeNoteModal()" class="p-1 text-coffee-light hover:text-coffee rounded hover:bg-beige-100">
+        <button aria-label="关闭日期备注" onclick="closeNoteModal()" class="form-close p-1 text-coffee-light hover:text-coffee rounded hover:bg-beige-100">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="p-4">
-        <textarea id="note-text" rows="4" class="w-full text-sm border border-beige-200 rounded-lg p-2.5 bg-beige-50 text-coffee resize-none focus:ring-2 focus:ring-brand/30" placeholder="输入备注..."></textarea>
+      <div class="form-panel-section">
+        <textarea id="note-text" rows="4" aria-label="日期备注" class="form-control" placeholder="输入备注"></textarea>
       </div>
-      <div class="flex items-center justify-between px-5 py-3 border-t border-beige-200">
+      <div class="form-actions form-actions--split form-panel-section border-t border-beige-200">
         <button id="note-delete-btn" onclick="deleteNote()" class="text-xs text-red-500 hover:text-red-700">删除备注</button>
-        <div class="flex gap-2">
+        <div class="form-actions">
           <button onclick="closeNoteModal()" class="px-3 py-1.5 text-xs text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">取消</button>
           <button onclick="saveNote()" class="px-4 py-1.5 text-xs bg-brand text-white rounded-lg hover:bg-brand-dark">保存</button>
         </div>
@@ -448,19 +450,19 @@
   <div id="tml-modal" class="fixed inset-0 z-50 hidden">
     <div class="modal-overlay absolute inset-0" onclick="closeTmlModal()"></div>
     <div class="absolute inset-4 md:inset-y-6 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[560px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-5 py-3 border-b border-beige-200">
+      <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
         <h3 class="text-sm font-semibold text-coffee">粘贴 TML 排期</h3>
-        <button onclick="closeTmlModal()" class="p-1 text-coffee-light hover:text-coffee rounded hover:bg-beige-100">
+        <button aria-label="关闭 TML" onclick="closeTmlModal()" class="form-close p-1 text-coffee-light hover:text-coffee rounded hover:bg-beige-100">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="flex-1 overflow-y-auto p-5">
-        <label class="block text-xs text-coffee-light mb-3">排期年份
-          <input type="number" id="tml-year" min="2000" max="2200" class="border border-beige-200 rounded px-2 py-1 ml-2 w-24">
+      <div class="flex-1 overflow-y-auto form-panel-section">
+        <label class="form-field text-sm">排期年份
+          <input type="number" id="tml-year" min="2000" max="2200" class="form-control">
         </label>
-        <p class="text-xs text-coffee-light mb-3">只更新文本中列出的工序，其他排期保持原样。应用前请核对年份与日期预览。</p>
-        <textarea id="tml-input" rows="8" class="w-full text-sm border border-beige-200 rounded-lg p-3 bg-beige-50 text-coffee resize-none font-mono" placeholder="粘贴 TML 排期文本...&#10;&#10;示例：&#10;脚本 7.20&#10;拍摄 7.23-30&#10;ACO 8.13&#10;BCO 8.17&#10;发布 8.18"></textarea>
-        <div class="flex gap-2 mt-3">
+        <p class="text-xs text-coffee-light my-4">只更新文本中列出的工序，其他排期保持原样。应用前请核对年份与日期预览。</p>
+        <textarea id="tml-input" rows="8" aria-label="TML 排期文本" class="form-control form-mono" placeholder="粘贴 TML 排期文本...&#10;&#10;示例：&#10;脚本 7.20&#10;拍摄 7.23-30&#10;ACO 8.13&#10;BCO 8.17&#10;发布 8.18"></textarea>
+        <div class="form-actions mt-4">
           <button onclick="parseTml()" class="px-4 py-2 bg-brand text-white text-sm rounded-lg hover:bg-brand-dark transition-colors">预览排期</button>
           <button onclick="recordTml()" class="px-4 py-2 border border-beige-300 text-coffee text-sm rounded-lg hover:bg-beige-100 transition-colors">仅记录</button>
         </div>
@@ -2312,8 +2314,8 @@
       <p class="workflow-help">${restoring
         ? '恢复后，项目按原日期重新显示在看板。需要改期时，可单独修改相应节点。'
         : '项目将从首页排期与只读看板隐藏。原日期保留，可在工作台左侧「延期项目」恢复。'}</p>
-      ${restoring ? '' : '<label class="editor-field">延期原因（选填，仅工作台可见）<input name="reason" maxlength="500" placeholder="例如：等待客户确认"></label>'}
-      <div class="review-actions"><button class="editor-button" type="button" onclick="this.closest(\'dialog\').close()">取消</button><button class="editor-button primary-action" type="submit">${action}</button></div>
+      ${restoring ? '' : '<label class="form-field text-sm mt-4">延期原因（选填，仅工作台可见）<input class="form-control" name="reason" maxlength="500" placeholder="例如：等待客户确认"></label>'}
+      <div class="review-actions form-actions"><button class="editor-button" type="button" onclick="this.closest(\'dialog\').close()">取消</button><button class="editor-button primary-action" type="submit">${action}</button></div>
     </form>`;
     dialog.querySelector('form').onsubmit = event => {
       event.preventDefault();
@@ -2527,11 +2529,11 @@
   let settingsDragIdx = null;
   function renderSettingsList() {
     const el = document.getElementById('settings-steps-list');
-    el.innerHTML = settingsDraft.map((s, i) => `<div class="settings-row flex items-center gap-2 p-2.5 rounded-lg border border-beige-200 bg-beige-50" draggable="true" data-idx="${i}" ondragstart="settingsDragStart(event,${i})">
+    el.innerHTML = settingsDraft.map((s, i) => `<div class="settings-row items-center gap-2 p-2 rounded-lg border border-beige-200 bg-beige-50" draggable="true" data-idx="${i}" ondragstart="settingsDragStart(event,${i})">
       <span class="cursor-grab text-coffee-light hover:text-coffee select-none px-0.5" title="拖拽排序">⠿</span>
-      <input type="color" value="${s.color}" onchange="settingsDraft[${i}].color=this.value" style="width:28px;height:28px;border:none;cursor:pointer;border-radius:4px">
-      <input value="${escapeHtml(s.name)}" onchange="settingsDraft[${i}].name=this.value" class="text-sm font-medium text-coffee border border-beige-200 rounded px-2 py-1 bg-white flex-1">
-      <button onclick="settingsRemoveStep(${i})" class="p-1 text-coffee-light hover:text-red-500 flex-shrink-0"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+      <input class="form-swatch" type="color" aria-label="工序 ${i + 1} 颜色" value="${s.color}" onchange="settingsDraft[${i}].color=this.value">
+      <input aria-label="工序 ${i + 1} 名称" value="${escapeHtml(s.name)}" onchange="settingsDraft[${i}].name=this.value" class="form-control">
+      <button class="form-close grid place-items-center text-coffee-light hover:text-red-500" aria-label="删除工序 ${i + 1}" onclick="settingsRemoveStep(${i})"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
     </div>`).join('');
     // 绑定拖拽事件
     el.querySelectorAll('.settings-row').forEach(row => {
@@ -3329,7 +3331,7 @@
     const el = document.getElementById('tml-note-display');
     if (!el) return;
     const currentText = topic.tmlNote;
-    el.outerHTML = `<textarea id="tml-note-edit" class="w-full bg-[#FFFDF5] border border-[#F0E6D0] rounded-lg p-3 text-sm text-coffee font-mono leading-relaxed resize-none" rows="6" onblur="saveTmlNote('${topicId}',this.value)" onkeydown="if(event.key==='Escape'){this.blur()}">${escapeHtml(currentText)}</textarea>`;
+    el.outerHTML = `<textarea id="tml-note-edit" class="form-control form-mono" aria-label="TML 文本" rows="6" onblur="saveTmlNote('${topicId}',this.value)" onkeydown="if(event.key==='Escape'){this.blur()}">${escapeHtml(currentText)}</textarea>`;
     document.getElementById('tml-note-edit').focus();
   }
 
@@ -3757,18 +3759,18 @@
   </script>
   <script src="/html2canvas.min.js"></script>
 
-  <dialog id="sync-dialog" aria-labelledby="calendar-export-title" style="width:min(540px,94vw);max-height:85vh;overflow:auto;border:1px solid #e8e4dc;border-radius:16px;background:#faf7f2;padding:0">
-    <div class="flex items-center justify-between gap-3 border-b px-6 py-4">
+  <dialog id="sync-dialog" class="form-dialog" aria-labelledby="calendar-export-title" style="width:min(600px,94vw);border:1px solid #e8e4dc;border-radius:16px;background:#faf7f2">
+    <div class="form-heading">
       <strong id="calendar-export-title">导出日历</strong>
-      <button type="button" data-calendar-close class="editor-button">关闭</button>
+      <button type="button" data-calendar-close class="editor-button form-close">关闭</button>
     </div>
-    <form class="px-6 py-5">
+    <form>
       <p class="mb-4 text-sm text-coffee-light">下载未归档项目在所选日期内的制作节点和日期备注。暂停、延期和等待反馈的节点先留在 Pocket OS，日期确认后可重新导出。打开 .ics 文件即可导入日历应用。</p>
-      <div class="mb-4 flex flex-wrap gap-4">
-        <label class="text-sm">开始日期 <input name="from" type="date" class="date-input" required></label>
-        <label class="text-sm">结束日期 <input name="to" type="date" class="date-input" required></label>
+      <div class="form-grid mb-4">
+        <label class="form-field text-sm">开始日期 <input name="from" type="date" class="form-control" required></label>
+        <label class="form-field text-sm">结束日期 <input name="to" type="date" class="form-control" required></label>
       </div>
-      <button type="submit" class="editor-button primary-action">下载 .ics</button>
+      <div class="form-actions"><button type="submit" class="editor-button primary-action">下载 .ics</button></div>
       <p class="mt-3 text-sm text-coffee-light" role="status"></p>
     </form>
   </dialog>

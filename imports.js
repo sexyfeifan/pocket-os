@@ -37,9 +37,9 @@ var PocketImports = (() => {
     return data;
   }
   function shell(title, html, actions = '') {
-    dialog.innerHTML = '<div class="import-header"><div><small>飞书项目 · 人工确认导入</small><h2>' + esc(title) +
+    dialog.innerHTML = '<div class="import-header"><div><small>飞书项目 · 人工确认导入</small><h2 id="import-dialog-title">' + esc(title) +
       '</h2></div>' + button('close', '关闭') + '</div><p id="import-error" role="alert" hidden></p>' +
-      html + (actions ? '<div class="review-actions">' + actions + '</div>' : '');
+      html + (actions ? '<div class="form-actions">' + actions + '</div>' : '');
     dialog.scrollTop = 0;
   }
   function error(message) { const el = $('import-error'); if (el) { el.hidden = false; el.textContent = message; el.scrollIntoView({ block:'nearest' }); } }
@@ -53,7 +53,8 @@ var PocketImports = (() => {
   function mount() {
     if (dialog) return;
     dialog = document.createElement('dialog'); dialog.id = 'feishu-import-dialog';
-    dialog.className = 'workflow-review import-dialog';
+    dialog.className = 'workflow-review form-dialog import-dialog';
+    dialog.setAttribute('aria-labelledby', 'import-dialog-title');
     document.body.appendChild(dialog);
     dialog.addEventListener('close', () => { generation++; state = {}; dialog.innerHTML = ''; });
     dialog.addEventListener('submit', e => { e.preventDefault(); dispatch('search'); });
@@ -98,8 +99,8 @@ var PocketImports = (() => {
       '<div class="import-toolbar">' + button('settings', 'Agent 接入设置') + button('refresh', '刷新列表') + button('mapping', '映射管理') + '</div>' +
       (state.filter === 'pending' && data.items.length > 0 ? '<div class="import-batch-actions"><label><input type="checkbox" id="select-all"> 全选本页</label>' +
         button('batch-dismiss', '批量忽略选中', '', false) + '<span id="selected-count">已选 0 条</span></div>' : '') +
-      '<form class="import-search"><label>记录状态<select id="import-filter">' + Object.entries(statuses).map(([k,v]) => '<option value="' + k + '"' + (state.filter === k ? ' selected' : '') + '>' + v + '</option>').join('') +
-      '</select></label><label>搜索项目<input id="import-search" type="search" placeholder="项目名、项目号或飞书 ID" value="' + esc(state.query) + '"></label><button class="editor-button">搜索</button></form>' +
+      '<form class="form-grid import-search"><label class="form-field">记录状态<select id="import-filter" class="form-control">' + Object.entries(statuses).map(([k,v]) => '<option value="' + k + '"' + (state.filter === k ? ' selected' : '') + '>' + v + '</option>').join('') +
+      '</select></label><label class="form-field">搜索项目<input id="import-search" class="form-control" type="search" placeholder="项目名、项目号或飞书 ID" value="' + esc(state.query) + '"></label><button type="submit" class="editor-button">搜索</button></form>' +
       '<p class="workflow-help">共 ' + data.total + ' 条 · 第 ' + data.page + ' 页</p><div class="import-candidates">' + data.items.map(item =>
         '<article>' + (state.filter === 'pending' ? '<label class="import-select"><input type="checkbox" aria-label="选择 ' + esc(item.title) + '" data-draft-id="' + esc(item.id) + '"></label>' : '') +
         '<div class="import-item-content"><strong>' + esc(item.title) + '</strong><p>' + esc(item.projectCode || '项目号未填写') + ' · 飞书 ID ' + esc(item.source.workItemId) +
@@ -140,12 +141,13 @@ var PocketImports = (() => {
     if (!state.config.enabled) return disabled();
     const token = state.config.token;
     shell('Agent 接入设置', '<p class="workflow-help">飞书只需读取权限。Pocket OS 使用独立 Bearer Token，只允许提交待确认导入，不允许读取项目全库、修改排期、删除项目或操作备份。</p>' +
-      '<label class="editor-field">Pocket OS 地址<input readonly value="' + esc(location.origin) + '"></label>' +
-      '<label class="editor-field">提交接口<input readonly value="' + esc(location.origin + '/api/agent/v1/imports') + '"></label>' +
+      '<div class="form-grid import-settings-fields">' +
+      '<label class="form-field">Pocket OS 地址<input class="form-control" readonly value="' + esc(location.origin) + '"></label>' +
+      '<label class="form-field">提交接口<input class="form-control" readonly value="' + esc(location.origin + '/api/agent/v1/imports') + '"></label></div>' +
       '<p>凭证：' + (token.active ? '已启用 · 尾号 ' + esc(token.suffix) : '尚未生成') + '</p>' +
       '<div class="import-toolbar">' + button('token', token.active ? '撤销旧凭证并生成新凭证' : '生成 Agent 凭证') +
       (token.active ? button('revoke-confirm', '撤销凭证') : '') + '</div><div id="import-token-result"></div>' +
-      '<details class="import-instructions"><summary>给 Agent 的固定指令</summary><textarea id="import-agent-prompt" readonly rows="9">' + esc(agentPrompt()) +
+      '<details class="import-instructions"><summary>给 Agent 的固定指令</summary><textarea id="import-agent-prompt" class="form-control" aria-label="给 Agent 的固定指令" readonly rows="9">' + esc(agentPrompt()) +
       '</textarea>' + button('copy-prompt', '复制指令') + '</details><p class="workflow-help"><a href="' + base + '/schema" target="_blank" rel="noopener">查看 / 保存 OpenAPI 接口文档 ↗</a> · 凭证不要放在提示词、URL 或公开文档中。</p>',
     button('list', '返回候选项目'));
   }
@@ -162,17 +164,17 @@ var PocketImports = (() => {
   function mapping() {
     state.mappingData = null;
     shell('映射管理', '<p class="workflow-help">按模板核对字段和节点的来源 ID。保存后 Agent 可读取这些映射，导入仍由你确认。</p>' +
-      '<div class="import-mapping-form">' +
-      '<label class="editor-field">飞书站点<select id="mapping-host"><option value="project.feishu.cn">project.feishu.cn</option><option value="meegle.com">meegle.com</option></select></label>' +
-      '<label class="editor-field">空间 ID<input id="mapping-project-key" placeholder="projectKey" maxlength="100"></label>' +
-      '<label class="editor-field">工作项类型<input id="mapping-work-item-type" placeholder="workItemType" maxlength="100"></label>' +
-      '<label class="editor-field">模板 ID<input id="mapping-template-id" placeholder="templateId" maxlength="100"></label>' +
+      '<div class="form-grid import-mapping-form">' +
+      '<label class="form-field">飞书站点<select id="mapping-host" class="form-control"><option value="project.feishu.cn">project.feishu.cn</option><option value="meegle.com">meegle.com</option></select></label>' +
+      '<label class="form-field">空间 ID<input id="mapping-project-key" class="form-control" placeholder="projectKey" maxlength="100"></label>' +
+      '<label class="form-field">工作项类型<input id="mapping-work-item-type" class="form-control" placeholder="workItemType" maxlength="100"></label>' +
+      '<label class="form-field">模板 ID<input id="mapping-template-id" class="form-control" placeholder="templateId" maxlength="100"></label>' +
       '<div class="import-mapping-actions">' +
       '<button class="editor-button" data-import-action="load-mapping">加载当前映射</button>' +
       '<button class="editor-button" data-import-action="learn-mapping">预览历史映射</button>' +
       '</div>' +
       '</div>' +
-      '<div id="mapping-fields" class="import-mapping-fields"></div>',
+      '<div id="mapping-fields" class="form-grid import-mapping-fields"></div>',
       button('list', '返回列表') + button('save-mapping', '保存映射', '', true));
   }
   function mappingTemplate() {
@@ -188,7 +190,7 @@ var PocketImports = (() => {
     $('mapping-fields').innerHTML = (hint ? '<p class="workflow-help">' + esc(hint) + '</p>' : '') +
       Object.entries(mappingFields).map(([key, label]) => {
         const ids = data.alternatives?.[key] || [];
-        return '<label class="editor-field">' + label + '<input data-mapping-key="' + key +
+        return '<label class="form-field">' + label + '<input class="form-control" data-mapping-key="' + key +
           '" maxlength="100" placeholder="飞书字段 / 节点 ID" value="' + esc(data.mapping[key] || '') + '">' +
           (ids.length ? '<small class="import-warning">历史来源 ID：' + esc(ids.join('、')) + '。请核对后填写。</small>' : '') +
           '</label>';
@@ -248,10 +250,10 @@ var PocketImports = (() => {
       return;
     }
     const suggestedTitle = item.fieldIssues?.some(issue => issue.key === 'title') ? '' : item.payload.fields.title;
-    shell('选择导入目标', header + '<label class="editor-field">导入方式<select id="import-mode"><option value="bind">绑定 / 更新已有项目</option><option value="create">创建新项目</option></select></label>' +
-      '<label class="editor-field" id="import-existing">Pocket OS 项目<select id="import-topic"><option value="">请手动选择</option>' +
+    shell('选择导入目标', header + '<div class="form-grid import-target-fields"><label class="form-field">导入方式<select id="import-mode" class="form-control"><option value="bind">绑定 / 更新已有项目</option><option value="create">创建新项目</option></select></label>' +
+      '<label class="form-field" id="import-existing">Pocket OS 项目<select id="import-topic" class="form-control"><option value="">请手动选择</option>' +
       appState.topics.map(t => '<option value="' + esc(t.id) + '"' + (targetId === t.id ? ' selected' : '') + '>' + esc(t.title + (t.projectCode ? ' · ' + t.projectCode : '') + (t.completed ? '（已归档）' : '')) + '</option>').join('') +
-      '</select></label><label class="editor-field" id="import-new" hidden>新项目名称<input id="import-title" maxlength="200" value="' + esc(suggestedTitle || '') + '"></label>' +
+      '</select></label><label class="form-field" id="import-new" hidden>新项目名称<input id="import-title" class="form-control" maxlength="200" value="' + esc(suggestedTitle || '') + '"></label></div>' +
       (item.boundTopicId ? '<p class="workflow-help">已找到这个飞书 ID 的现有绑定。仍需你核对后确认，不会自动更新。</p>' : '') +
       '<p class="workflow-help">下一步逐项选择字段和日期。全部不勾选时，仅建立 / 更新来源绑定，不改变项目内容。</p>',
       button('list', '返回列表') + button('dismiss-confirm', '忽略这条记录') + button('preview', '预览字段与日期', '', true));
@@ -270,10 +272,12 @@ var PocketImports = (() => {
         '<label class="import-select"><input type="checkbox" data-import-row="' + i + '"' + (r.selected && !optionalReferences.has(r.id) ? ' checked' : '') + (r.locked ? ' disabled' : '') + '><strong>' + esc(r.label) + '</strong></label>' +
         '<div class="import-values"><p><small>Pocket OS 当前</small>' + esc(valueText(r.current)) + '</p><p><small>飞书新值</small>' + esc(valueText(r.incoming)) +
         '</p>' + (r.previous !== null ? '<p><small>上次读取的飞书值</small>' + esc(valueText(r.previous)) + '</p>' : '') + '</div>' +
-        (r.options ? '<label>两处发布日期不同，请选择<select data-import-choice="' + i + '"><option value="">请选择来源</option>' +
+        (r.options || r.positions ? '<div class="form-grid import-choice-fields">' : '') +
+        (r.options ? '<label class="form-field">两处发布日期不同，请选择<select class="form-control" data-import-choice="' + i + '"><option value="">请选择来源</option>' +
           r.options.map(o => '<option value="' + o.id + '">' + esc(o.label + '：' + valueText(o.value)) + '</option>').join('') + '</select></label>' : '') +
-        (r.positions ? '<label>补回此节点的位置<select data-import-position="' + i + '"><option value="">请选择位置</option>' +
+        (r.positions ? '<label class="form-field">补回此节点的位置<select class="form-control" data-import-position="' + i + '"><option value="">请选择位置</option>' +
           r.positions.map(o => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('') + '</select></label>' : '') +
+        (r.options || r.positions ? '</div>' : '') +
         '<p class="workflow-help">来源：' + esc((r.sourceName || '') + ' ' + r.sourceKey) +
         (r.sourceStatus ? ' · 飞书状态：' + esc(nodeStatuses[r.sourceStatus] || r.sourceStatus) + '（参考，不自动应用）' : '') + '</p>' +
         (r.clear ? '<p class="import-warning">勾选会清空当前值，需要下方额外确认。</p>' : '') +
@@ -327,7 +331,7 @@ var PocketImports = (() => {
       if (action === 'token') {
         const result = await request('/token', 'POST', {});
         await settings();
-        $('import-token-result').innerHTML = '<p class="import-warning">凭证只显示这一次，关闭后无法找回。旧凭证已失效。</p><label class="editor-field">Agent Token<input id="import-new-token" type="password" readonly autocomplete="off" value="' + esc(result.token) + '"></label>' + button('copy-token', '复制凭证');
+        $('import-token-result').innerHTML = '<p class="import-warning">凭证只显示这一次，关闭后无法找回。旧凭证已失效。</p><label class="form-field">Agent Token<input id="import-new-token" class="form-control" type="password" readonly autocomplete="off" value="' + esc(result.token) + '"></label>' + button('copy-token', '复制凭证');
         return;
       }
       if (action === 'copy-token') { await navigator.clipboard.writeText($('import-new-token').value); showToast('凭证已复制，请存入 Agent 密钥配置', 'success'); return; }
@@ -361,8 +365,8 @@ var PocketImports = (() => {
     finally { busy = false; }
   }
   function projectFieldsHtml(t) {
-    return '<label class="editor-field">项目号<input id="business-code" data-draft maxlength="100" value="' + esc(t.projectCode || '') + '" onchange="PocketImports.editField(\'' + t.id + '\',\'projectCode\',this.value)"></label>' +
-      '<label class="editor-field">广告项目<select aria-label="广告项目" onchange="PocketImports.editField(\'' + t.id + '\',\'advertising\',this.value)">' +
+    return '<label class="editor-field form-field">项目号<input id="business-code" class="form-control" data-draft maxlength="100" value="' + esc(t.projectCode || '') + '" onchange="PocketImports.editField(\'' + t.id + '\',\'projectCode\',this.value)"></label>' +
+      '<label class="editor-field form-field">广告项目<select class="form-control" aria-label="广告项目" onchange="PocketImports.editField(\'' + t.id + '\',\'advertising\',this.value)">' +
       ['', '有广告', '无广告'].map(v => '<option value="' + v + '"' + ((t.advertising || '') === v ? ' selected' : '') + '>' + (v || '未填写') + '</option>').join('') + '</select></label>';
   }
   function legacyProjectHtml(t) {

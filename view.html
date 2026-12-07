@@ -1,23 +1,23 @@
 <!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
-<title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/viewer.css">
+<title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/viewer.css">
 <script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/viewer.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
   <div class="viewer-actions"><a class="edit-login" href="/ai">AI 读取指南</a><a class="edit-login viewer-login" href="/admin">登录编辑</a></div>
 </header>
-<dialog id="sync-dialog" class="sync-dialog" aria-labelledby="calendar-export-title">
-  <div class="dialog-top"><strong id="calendar-export-title">导出制作日历</strong><button type="button" data-calendar-close>关闭</button></div>
+<dialog id="sync-dialog" class="form-dialog sync-dialog" aria-labelledby="calendar-export-title">
+  <div class="form-heading"><h2 id="calendar-export-title">导出制作日历</h2><button type="button" class="form-close" data-calendar-close>关闭</button></div>
   <form class="sync-content">
     <p class="help">下载未归档项目在所选日期内的制作节点。暂停、延期和等待反馈的节点会暂时排除。打开 .ics 文件即可导入日历应用。</p>
-    <div class="sync-dates">
-      <label>开始日期 <input name="from" type="date" required></label>
-      <label>结束日期 <input name="to" type="date" required></label>
+    <div class="form-grid">
+      <label class="form-field">开始日期 <input class="form-control" name="from" type="date" required></label>
+      <label class="form-field">结束日期 <input class="form-control" name="to" type="date" required></label>
     </div>
-    <button type="submit" class="sync-download-btn">下载 .ics</button>
-    <p class="help" role="status"></p>
+    <div class="form-actions"><button type="submit" class="sync-download-btn">下载 .ics</button></div>
+    <p class="help sync-status" role="status"></p>
   </form>
 </dialog>
 <main>
@@ -28,14 +28,16 @@
 </div>
 <nav aria-label="看板视图"><button data-view="overview" aria-pressed="true">工作概览</button><button data-view="cards">项目卡片</button><button data-view="calendar">周 / 月日历</button><button data-view="panorama">全景时间轴</button></nav>
 <section class="filters" aria-label="搜索与筛选">
-<input id="search" type="search" placeholder="搜索项目、节点或备注" aria-label="搜索项目、节点或备注">
-<select id="category" aria-label="分类"><option value="">全部分类</option></select>
-<select id="phase" aria-label="项目状态"><option value="">全部项目状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
+<div class="viewer-filter-fields">
+<input id="search" class="form-control" type="search" placeholder="搜索项目、节点或备注" aria-label="搜索项目、节点或备注">
+<select id="category" class="form-control" aria-label="分类"><option value="">全部分类</option></select>
+<select id="phase" class="form-control" aria-label="项目状态"><option value="">全部项目状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
+</div>
 <label><input id="completed" type="checkbox">包含已完成</label><button id="reset">清除筛选</button><span id="count" class="muted"></span>
 </section>
 <section id="date-controls" class="date-controls" hidden><button id="prev" aria-label="上一个时间段">←</button><button id="today">今天</button><button id="next" aria-label="下一个时间段">→</button><strong id="date-label"></strong>
-<select id="calendar-mode" aria-label="日历范围"><option value="month">月历</option><option value="week">周历</option></select>
-<select id="zoom" aria-label="时间轴范围"><option value="14">两周细览</option><option value="42">六周全景</option></select></section>
+<select id="calendar-mode" class="form-control" aria-label="日历范围"><option value="month">月历</option><option value="week">周历</option></select>
+<select id="zoom" class="form-control" aria-label="时间轴范围"><option value="14">两周细览</option><option value="42">六周全景</option></select></section>
 <div id="content" aria-live="polite"><p class="empty">正在读取项目…</p></div>
 <footer>只读看板 · 日期以工作台保存的安排为准 · 重叠节点可并行进行</footer>
 </main>

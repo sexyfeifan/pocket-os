@@ -1,7 +1,7 @@
 // Project-first editing UI; every mutation still uses the existing save queue.
 function workflowDialog(id) {
   let dialog=document.getElementById(id);
-  if(!dialog){dialog=document.createElement('dialog');dialog.id=id;dialog.className='workflow-review';document.body.appendChild(dialog);}
+  if(!dialog){dialog=document.createElement('dialog');dialog.id=id;dialog.className='workflow-review form-dialog';document.body.appendChild(dialog);}
   return dialog;
 }
 let newProjectDraft=null, nodeExceptionDraft=null, progressionDraft=null;
@@ -11,14 +11,16 @@ function openNewProject(templateId='',sourceId=null) {
   const dialog=workflowDialog('new-project-dialog');
   dialog.innerHTML=`<form onsubmit="event.preventDefault();submitNewProject()">
     <h2>${source?'复制为新项目':'新建项目'}</h2>
-    <label class="editor-field">项目名称<input id="new-project-name" aria-label="新项目名称" required maxlength="200" placeholder="例如：秋季品牌拍摄" value="${escapeHtml(source?source.title+' · 副本':'')}"></label>
+    <label class="form-field">项目名称<input class="form-control" id="new-project-name" aria-label="新项目名称" required maxlength="200" placeholder="例如：秋季品牌拍摄" value="${escapeHtml(source?source.title+' · 副本':'')}"></label>
     ${source?'<p class="workflow-help">复制工序结构与准备事项。新项目的日期、完成状态和通告可以稍后填写。</p>':''}
     <details class="new-project-options" ${templateId?'open':''}><summary>模板与推进方式</summary>
-      ${source?'':`<label class="editor-field">工序模板<select id="create-template" aria-label="工序模板"><option value="">标准工序</option>${[...PocketWorkflow.templates,...(appState.settings.projectTemplates||[])].map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===templateId?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`}
-      <label class="editor-field">推进方式<select id="create-progression" aria-label="新项目推进方式"><option value="calendar">按日期自动推进</option><option value="manual">手动确认完成</option></select></label>
+      <div class="${source?'':'form-grid'}">
+        ${source?'':`<label class="form-field">工序模板<select class="form-control" id="create-template" aria-label="工序模板"><option value="">标准工序</option>${[...PocketWorkflow.templates,...(appState.settings.projectTemplates||[])].map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===templateId?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`}
+        <label class="form-field">推进方式<select class="form-control" id="create-progression" aria-label="新项目推进方式"><option value="calendar">按日期自动推进</option><option value="manual">手动确认完成</option></select></label>
+      </div>
       <p class="workflow-help">结束日过后显示“按计划结束”。人工确认仍可随时补记。</p>
     </details>
-    <div class="review-actions"><button type="button" onclick="document.getElementById('new-project-dialog').close()">取消</button><button class="editor-button primary-action" type="submit">创建项目</button></div>
+    <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('new-project-dialog').close()">取消</button><button class="editor-button primary-action" type="submit">创建项目</button></div>
   </form>`;
   dialog.showModal();document.getElementById('new-project-name').focus();
 }
@@ -66,9 +68,9 @@ function openNodePosition(topic, step, apply, title = '移动节点') {
 
   dialog.innerHTML = `<form><h2>${title} · ${escapeHtml(step.name)}</h2>
     <p class="workflow-help">只调整节点在流程中的位置。</p>
-    <label class="editor-field">位置<select id="node-position" aria-describedby="node-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(topic, step.key, selected)}</select></label>
+    <label class="form-field">位置<select class="form-control" id="node-position" aria-describedby="node-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(topic, step.key, selected)}</select></label>
     <p id="node-position-label" class="position-label"></p>
-    <div class="review-actions"><button type="button" onclick="this.closest('dialog').close()">取消</button><button type="submit" class="editor-button primary-action">确认位置</button></div></form>`;
+    <div class="form-actions"><button type="button" class="editor-button" onclick="this.closest('dialog').close()">取消</button><button type="submit" class="editor-button primary-action">确认位置</button></div></form>`;
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();
     const current = appState.topics.find(item => item.id === topic.id);
@@ -95,9 +97,13 @@ function editorStepHtml(t,s) {
   const input=(r,i,field)=>{
     const isStart=field==='start';
     const fn=multi?`updateStepSegmentDate('${t.id}','${key}',${i},'${field}',this.value)`:`updateStepDate('${t.id}','${key}','${isStart?'startDate':'endDate'}',this.value)`;
-    return `<label class="date-label">${key==='publish'?'日期':isStart?'开始':'结束'}<input id="step-${field}-${key}${i?'-'+i:''}" type="date" aria-label="${escapeHtml(s.name)} ${multi?'第'+(i+1)+'段 ':''}${key==='publish'?'日期':isStart?'开始':'结束'}" data-schedule-date data-step="${key}" data-range="${i}" data-field="${field}" value="${r[field]}" onchange="${fn}" class="date-input"></label>`;
+    return `<label class="form-field">${key==='publish'?'日期':isStart?'开始':'结束'}<input class="form-control" id="step-${field}-${key}${i?'-'+i:''}" type="date" aria-label="${escapeHtml(s.name)} ${multi?'第'+(i+1)+'段 ':''}${key==='publish'?'日期':isStart?'开始':'结束'}" data-schedule-date data-step="${key}" data-range="${i}" data-field="${field}" value="${r[field]}" onchange="${fn}"></label>`;
   };
-  const dates=(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="node-dates">${multi?'<small>第 '+(i+1)+' 段</small>':''}${input(r,i,'start')}${key==='publish'?'':input(r,i,'end')}${multi?`<button class="editor-button" onclick="deleteShootSegment('${t.id}','${key}',${i})" aria-label="移除${escapeHtml(s.name)}第${i+1}段">移除此段</button>`:''}</div>`).join('');
+  const dates=(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="node-date-segment">
+    ${multi?'<small>第 '+(i+1)+' 段</small>':''}
+    <div class="${key==='publish'?'':'form-grid'}">${input(r,i,'start')}${key==='publish'?'':input(r,i,'end')}</div>
+    ${multi?`<button class="editor-button" onclick="deleteShootSegment('${t.id}','${key}',${i})" aria-label="移除${escapeHtml(s.name)}第${i+1}段">移除此段</button>`:''}
+  </div>`).join('');
   return `<div id="step-row-${key}" class="wf-row node-editor ${s.skipped?'node-skipped':''}"
     ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}','${key}')">
     <div class="node-heading">
@@ -113,7 +119,7 @@ function editorStepHtml(t,s) {
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',-1)">前移一天</button><button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',1)">后移一天</button>
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="clearStep('${t.id}','${key}')">清空日期</button>
       ${s.orderRole==='original'?'':`<button class="editor-button danger-action" onclick="deleteStep('${t.id}','${key}')">删除节点</button>`}
-      ${key==='shoot'?`<label class="date-label">新增拍摄段<input type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期" class="date-input"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
+      ${key==='shoot'?`<label class="form-field">新增拍摄段<input class="form-control" type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
     </div></details></div></div>`;
 }
 
@@ -179,7 +185,7 @@ function openTopicConflictReview(id) {
     ${plan.conflicts.map((row, index) => `<fieldset class="sync-comparison"><legend>${escapeHtml(row.label)}</legend>
       <div class="sync-options">${renderChoice(index, 'local', '本机草稿', row.kind, row.local)}
       ${renderChoice(index, 'server', '服务器版本', row.kind, row.server)}</div></fieldset>`).join('')}
-    <div class="review-actions"><button type="button" class="editor-button" onclick="document.getElementById('topic-conflict-review').close()">稍后处理</button>
+    <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('topic-conflict-review').close()">稍后处理</button>
     <button class="editor-button primary-action" type="submit">应用选择并保存</button></div></form>`;
   if (!dialog.open) dialog.showModal();
 }
@@ -215,7 +221,7 @@ function projectEditorHtml(t) {
     <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
   </div></div>
   ${conflict ? topicConflictHtml(t, conflict) : ''}
-  <label class="editor-field">项目名称<input id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'" class="project-title"></label>
+  <label class="form-field editor-title-field">项目名称<input class="form-control project-title" id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'"></label>
   <div class="editor-outlook" id="editor-outlook">${escapeHtml(W.outlookText(t))}</div>
 
   <section class="editor-section project-settings" aria-labelledby="project-settings-title">
@@ -224,7 +230,7 @@ function projectEditorHtml(t) {
     </div>
     <div class="editor-section__content">
       <div class="project-settings-fields">
-        <label class="editor-field">分类<select aria-label="项目分类" onchange="selectCategory('${t.id}',this.value)">${CATEGORIES.map(c=>`<option ${t.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
+        <label class="editor-field form-field">分类<select class="form-control" aria-label="项目分类" onchange="selectCategory('${t.id}',this.value)">${CATEGORIES.map(c=>`<option ${t.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
         ${typeof PocketImports==='object'?PocketImports.projectFieldsHtml(t):''}
       </div>
       <div class="editor-field-row" role="group" aria-labelledby="publish-platform-label">
@@ -260,17 +266,24 @@ function projectEditorHtml(t) {
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
   <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}${t.productionSteps.some(PocketNodeOrder.canMove)?`<div class="node-drop-end" ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}',null)">拖到列表末尾</div>`:''}</div>
-  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="workflow-fields"><input id="new-step-name" data-draft aria-label="新工序名称" placeholder="新节点，如：审片、调色"><label class="node-insert-label">插入位置<select id="new-step-position" data-draft aria-describedby="new-step-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(t,'',t.productionSteps.find(s=>s.key==='publish')?.key)}</select></label><button class="editor-button">添加节点</button><p id="new-step-position-label" class="position-label"></p></form></section>
+  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="editor-add-node">
+    <div class="form-grid">
+      <label class="form-field">新工序名称<input class="form-control" id="new-step-name" data-draft aria-label="新工序名称" placeholder="例如：审片、调色"></label>
+      <label class="form-field">插入位置<select class="form-control" id="new-step-position" data-draft aria-describedby="new-step-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(t,'',t.productionSteps.find(s=>s.key==='publish')?.key)}</select></label>
+    </div>
+    <p id="new-step-position-label" class="position-label"></p>
+    <div class="form-actions"><button class="editor-button">添加节点</button></div>
+  </form></section>
   <details id="prep-section" class="accordion-row" data-remember ${tasks.length?'open':''}>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">准备事项</span>
       <span class="accordion-row__meta">${tasks.length} 项</span>
     </summary>
-    <form onsubmit="event.preventDefault();addPrepFromInput('${t.id}')" class="workflow-fields">
-      <input id="prep-input-${t.id}" data-draft aria-label="新增准备事项" placeholder="输入事项，回车添加">
+    <form onsubmit="event.preventDefault();addPrepFromInput('${t.id}')" class="editor-form-inline">
+      <label class="form-field">新增准备事项<input class="form-control" id="prep-input-${t.id}" data-draft placeholder="输入事项，回车添加"></label>
       <button class="editor-button">添加事项</button>
     </form>
-    ${tasks.map((p,i)=>`<div class="prep-row"><input type="checkbox" aria-label="完成准备事项${i+1}" ${p.done?'checked':''} onchange="togglePrep('${t.id}',${i})"><input aria-label="准备事项${i+1}" value="${escapeHtml(p.text)}" oninput="updatePrepText('${t.id}',${i},this.value)"><button class="editor-button" onclick="deletePrep('${t.id}',${i})">删除</button></div>`).join('')}
+    ${tasks.map((p,i)=>`<div class="prep-row"><input type="checkbox" aria-label="完成准备事项${i+1}" ${p.done?'checked':''} onchange="togglePrep('${t.id}',${i})"><input class="form-control" aria-label="准备事项${i+1}" value="${escapeHtml(p.text)}" oninput="updatePrepText('${t.id}',${i},this.value)"><button class="editor-button" onclick="deletePrep('${t.id}',${i})">删除</button></div>`).join('')}
   </details>
 
   <details id="project-notes" class="accordion-row" data-remember>
@@ -378,7 +391,22 @@ function openNodeException(id,key,forceDates=false) {
   const t=appState.topics.find(t=>t.id===id),s=t?.productionSteps.find(s=>s.key===key);if(!s||s.skipped)return;
   nodeExceptionDraft={id,key,baseline:JSON.stringify(s)};
   const rs=getStepRanges(s),dialog=workflowDialog('node-exception-dialog');
-  dialog.innerHTML=`<form onsubmit="event.preventDefault();applyNodeException()"><h2>${escapeHtml(s.name)} · 调整安排</h2><p class="workflow-help">只处理当前节点，其他节点不会自动改期。原计划：${escapeHtml(PocketWorkflow.rangeText(rs))}</p><label class="editor-field">处理方式<select id="exception-kind" aria-label="处理方式" onchange="renderExceptionDates()"><option value="reschedule">改到具体日期</option><option value="delayed" ${!forceDates?'selected':''}>延期，日期待定</option><option value="paused">暂停</option><option value="waiting">等待反馈</option></select></label><div id="exception-dates">${(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="node-dates"><label>第 ${i+1} 段开始<input type="date" aria-label="调整第${i+1}段开始" data-exception-start value="${r.start}"></label>${s.key==='publish'?'':`<label>结束<input type="date" aria-label="调整第${i+1}段结束" data-exception-end value="${r.end}"></label>`}</div>`).join('')}</div><label class="editor-field">原因（选填）<input id="exception-reason" aria-label="延期或暂停原因" maxlength="500" value="${escapeHtml(s.exception?.reason||'')}" placeholder="例如：客户反馈未到"></label><p class="workflow-help">日期待定、暂停或等待会停止自动推进，原日期保留为参考。具体新日期的最后结束日不能早于今天；保存后恢复推进，撤回该节点原有的人工完成确认。</p><div class="review-actions"><button type="button" onclick="document.getElementById('node-exception-dialog').close()">取消</button><button type="submit" class="editor-button">应用到此节点</button></div></form>`;
+  dialog.innerHTML=`<form onsubmit="event.preventDefault();applyNodeException()">
+    <h2>${escapeHtml(s.name)} · 调整安排</h2>
+    <p class="workflow-help">只处理当前节点，其他节点不会自动改期。原计划：${escapeHtml(PocketWorkflow.rangeText(rs))}</p>
+    <div class="form-grid">
+      <label class="form-field">处理方式<select class="form-control" id="exception-kind" aria-label="处理方式" onchange="renderExceptionDates()"><option value="reschedule">改到具体日期</option><option value="delayed" ${!forceDates?'selected':''}>延期，日期待定</option><option value="paused">暂停</option><option value="waiting">等待反馈</option></select></label>
+      <label class="form-field">原因（选填）<input class="form-control" id="exception-reason" aria-label="延期或暂停原因" maxlength="500" value="${escapeHtml(s.exception?.reason||'')}" placeholder="例如：客户反馈未到"></label>
+    </div>
+    <div id="exception-dates" class="exception-date-groups"${forceDates?'':' hidden'}>
+      ${(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="${s.key==='publish'?'':'form-grid'}">
+        <label class="form-field">${s.key==='publish'?'发布日期':`第 ${i+1} 段开始`}<input class="form-control" type="date" aria-label="${s.key==='publish'?'调整发布日期':`调整第${i+1}段开始`}" data-exception-start value="${r.start}"></label>
+        ${s.key==='publish'?'':`<label class="form-field">第 ${i+1} 段结束<input class="form-control" type="date" aria-label="调整第${i+1}段结束" data-exception-end value="${r.end}"></label>`}
+      </div>`).join('')}
+    </div>
+    <p class="workflow-help">日期待定、暂停或等待会停止自动推进，原日期保留为参考。具体新日期的最后结束日不能早于今天，保存后恢复推进并撤回此节点的人工完成确认。</p>
+    <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('node-exception-dialog').close()">取消</button><button type="submit" class="editor-button primary-action">应用到此节点</button></div>
+  </form>`;
   dialog.showModal();renderExceptionDates();
 }
 function renderExceptionDates(){document.getElementById('exception-dates').hidden=document.getElementById('exception-kind').value!=='reschedule';}
@@ -407,7 +435,14 @@ function openProgressionSettings(id) {
   const t=appState.topics.find(t=>t.id===id);if(!t)return;progressionDraft={id,version:t._version};
   const W=PocketWorkflow,zones=[...new Set([W.zone(t),'Asia/Shanghai','Asia/Tokyo','Europe/London','America/New_York','America/Los_Angeles','UTC'])];
   const dialog=workflowDialog('progression-dialog');
-  dialog.innerHTML=`<h2>推进方式与项目时区</h2><label class="editor-field">推进方式<select id="progression-mode" aria-label="推进方式" onchange="previewProgression()"><option value="manual" ${W.mode(t)==='manual'?'selected':''}>手动确认完成</option><option value="calendar" ${W.mode(t)==='calendar'?'selected':''}>按日期自动推进</option></select></label><label class="editor-field">项目时区<select id="progression-zone" aria-label="项目时区" onchange="previewProgression()">${zones.map(z=>`<option ${z===W.zone(t)?'selected':''}>${z}</option>`).join('')}</select></label><p id="progression-preview" class="workflow-help"></p><p class="workflow-help">结束日之后才算按计划结束。此设置不改日期、不清除人工确认，也不会自动归档项目。</p><div class="review-actions"><button onclick="document.getElementById('progression-dialog').close()">取消</button><button class="editor-button" onclick="applyProgression()">确认应用</button></div>`;
+  dialog.innerHTML=`<h2>推进方式与项目时区</h2>
+    <div class="form-grid">
+      <label class="form-field">推进方式<select class="form-control" id="progression-mode" aria-label="推进方式" onchange="previewProgression()"><option value="manual" ${W.mode(t)==='manual'?'selected':''}>手动确认完成</option><option value="calendar" ${W.mode(t)==='calendar'?'selected':''}>按日期自动推进</option></select></label>
+      <label class="form-field">项目时区<select class="form-control" id="progression-zone" aria-label="项目时区" onchange="previewProgression()">${zones.map(z=>`<option ${z===W.zone(t)?'selected':''}>${z}</option>`).join('')}</select></label>
+    </div>
+    <p id="progression-preview" class="workflow-help"></p>
+    <p class="workflow-help">结束日之后才算按计划结束。此设置不改日期、不清除人工确认，也不会自动归档项目。</p>
+    <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('progression-dialog').close()">取消</button><button type="button" class="editor-button primary-action" onclick="applyProgression()">确认应用</button></div>`;
   dialog.showModal();previewProgression();
 }
 function previewProgression() {

@@ -1,0 +1,91 @@
+:root {
+  --form-gap: 16px;
+  --form-gutter: 24px;
+  --form-border: #ded8ce;
+  --form-focus: #996b49;
+}
+
+.form-dialog {
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 24px);
+  max-block-size: min(90vh, 900px);
+  overflow: auto;
+  padding: var(--form-gutter);
+}
+
+.form-panel-section {
+  padding: var(--form-gap) var(--form-gutter);
+}
+
+.form-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--form-gap);
+  margin-block-end: var(--form-gap);
+}
+
+.form-heading > :is(h2, h3, strong) { margin: 0; }
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--form-gap);
+  min-inline-size: 0;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.form-grid > .form-field > .form-control:last-child {
+  margin-block-start: auto;
+}
+
+.form-control {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  margin-inline: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--form-border);
+  border-radius: 8px;
+  background-color: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.form-control:is(select) { padding-inline-end: 36px; }
+.form-control:is(textarea) { min-block-size: 96px; resize: vertical; }
+.form-control:is([type=date], [type=number]) { font-variant-numeric: tabular-nums; }
+.form-control:focus-visible { outline: 2px solid var(--form-focus); outline-offset: 2px; }
+.form-control.form-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.form-actions > :is(button, a), .form-close { min-block-size: 44px; }
+.form-close { min-inline-size: 44px; }
+.form-actions--split { justify-content: space-between; }
+
+.settings-row { display: grid; grid-template-columns: auto 40px minmax(0, 1fr) 44px; }
+.settings-row .form-swatch { inline-size: 40px; block-size: 44px; cursor: pointer; }
+
+@media (max-width: 560px) {
+  :root { --form-gutter: 16px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-control { font-size: 16px; }
+}

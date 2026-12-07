@@ -158,13 +158,14 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   await startServer({ editorPassword: 'test-editor-only', viewerPassword: '' });
   status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: true });
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', path, ...aiGuideRoutes]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', '/forms.css', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 200, route);
   }
   const home = await (await fetch(base + '/')).text();
   assert.match(home, /<title>Pocket OS · 只读看板<\/title>/);
   assert.match(home, /href="\/admin">登录编辑/);
   assert.match(home, /href="\/ai">AI 读取指南/);
+  assert.match(home, /href="\/forms\.css"/);
   const locked = await fetch(base + '/admin');
   assert.equal(locked.status, 401);
   assert.match(locked.headers.get('www-authenticate'), /^Basic /);
@@ -174,6 +175,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.match(adminPage, /id="edit-card-content"/);
   assert.match(adminPage, /href="\/ai" target="_blank" rel="noopener"[^>]*>AI 读取指南/);
   assert.match(adminPage, /class="workspace-view" href="\/view"[^>]*>只读看板/);
+  assert.match(adminPage, /href="\/forms\.css"/);
   const oldDraftId = 'fi_' + 'a'.repeat(40);
   const oldReview = await fetch(base + '/?import=' + oldDraftId, { redirect: 'manual' });
   assert.equal(oldReview.status, 302);
