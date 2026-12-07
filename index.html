@@ -123,6 +123,7 @@
 <link rel="stylesheet" href="/workbench.css">
 <link rel="stylesheet" href="/imports.css">
 <link rel="stylesheet" href="/forms.css">
+<link rel="stylesheet" href="/publish-badge.css">
 </head>
 <body class="min-h-screen flex">
 
@@ -816,6 +817,11 @@
       if (currentView === 'edit' && topic) {
         renderGanttTable('edit-gantt-container', dates, [topic], false, true);
         renderProjectCalendar();
+        const badge = document.getElementById('editor-publish-date');
+        if (badge) {
+          const badgeHtml = PocketWorkflow.publishBadge(topic.publishDate);
+          if (badge.innerHTML !== badgeHtml) badge.innerHTML = badgeHtml;
+        }
         document.querySelectorAll('#edit-card-content [data-schedule-date]').forEach(input => {
           const step = topic.productionSteps.find(item => item.key === input.dataset.step);
           const range = getStepRanges(step)[Number(input.dataset.range || 0)];
@@ -1724,11 +1730,11 @@
 
       html += `<tr><td class="gantt-sticky bg-white p-2 border-b border-r border-beige-200 cursor-pointer hover:bg-beige-50 ${isPend?'border-l-2 border-l-orange-400':''}" style="min-width:${COL_W}px;width:${COL_W}px" onclick="selectTopic('${topic.id}')">
         <div class="flex items-center gap-1">${conflict.hasConflict?'<svg class="w-3.5 h-3.5 text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>':''}${isPend?'<svg class="w-3.5 h-3.5 text-orange-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>':''}<span class="text-sm font-medium truncate">${escapeHtml(topic.title)}</span></div>
-        <div class="text-xs text-coffee-light mt-0.5">${topic.category||''} · ${progress}%${isPend?' · <span class="text-orange-500">变动中</span>':''}</div>
-        ${topic.publishDate ? `<div class="text-xs text-brand font-medium mt-0.5">发布 ${shortDate(topic.publishDate)}</div>` : `<div class="text-xs text-orange-400 mt-0.5">日期未定</div>`}</td>`;
+        <div class="text-xs text-coffee-light mt-0.5">${escapeHtml(topic.category||'')} · ${progress}%${isPend?' · <span class="text-orange-500">变动中</span>':''}</div>
+        <div class="gantt-project-publish">${PocketWorkflow.publishBadge(topic.publishDate, true)}</div></td>`;
 
       html += `<td colspan="${dates.length}" class="border-b border-beige-200 p-0">`;
-      const ROW_BASE = 52;
+      const ROW_BASE = 106;
       const LANE_H = 26;
       const rowH = Math.max(ROW_BASE, blocks.maxLanes * LANE_H + 4);
       html += `<div class="gantt-row" style="width:${dates.length * CELL_W}px;height:${rowH}px" ondragover="event.preventDefault()" ondrop="ganttDropOnRow(event,'${topic.id}','${dates[0]}')">`;
@@ -2003,6 +2009,18 @@
     refreshAfterGanttGesture();
   }
 
+  function workbenchCardPublishHtml(date) {
+    const badge = PocketWorkflow.publishBadge(date);
+    let countdown = '';
+    if (PocketSchedule.validDate(date)) {
+      const daysLeft = daysBetween(todayStr(), date);
+      if (daysLeft > 0) countdown = `<span class="text-xs text-coffee-light">${daysLeft} 天后</span>`;
+      else if (daysLeft === 0) countdown = '<span class="text-xs text-brand font-medium">今天</span>';
+      else countdown = `<span class="text-xs text-danger-text font-medium">${Math.abs(daysLeft)} 天前</span>`;
+    }
+    return `<div class="workbench-card-publish">${badge}${countdown}</div>`;
+  }
+
   // ── 概述卡 ──
   function renderTopicSummaries() {
     const el = document.getElementById('topic-summaries');
@@ -2012,8 +2030,6 @@
     el.innerHTML = active.map(topic => {
       const progress = calcProgress(topic);
       const conflict = checkConflict(getActiveSteps(topic),topic);
-      const pubDate = topic.publishDate || '';
-      const daysLeft = pubDate ? daysBetween(todayStr(), pubDate) : null;
       const allSteps = topic.productionSteps || [];
       const isPend = topic.projectStatus === 'pending';
       const cb = topic.canboxImport || {};
@@ -2031,12 +2047,9 @@
             ${topic.completed ? '<span class="completed-badge">已完成</span>' : ''}
           </div>
           <h4 class="text-sm font-bold text-coffee truncate">${escapeHtml(topic.title)}</h4>
+          ${workbenchCardPublishHtml(topic.publishDate)}
         </div>
-        <div class="flex items-start gap-2 flex-shrink-0 ml-3">
-          <div class="text-right">
-            <div class="text-xl font-bold text-coffee leading-none">${pubDate ? shortDate(pubDate) : '—'}</div>
-            ${pubDate ? (daysLeft !== null ? (daysLeft > 0 ? `<div class="text-xs text-coffee-light">${daysLeft}天</div>` : (daysLeft === 0 ? '<div class="text-xs text-brand font-medium">今天</div>' : `<div class="text-xs text-danger-text font-medium">${Math.abs(daysLeft)}天前</div>`)) : '') : '<div class="text-xs text-orange-500">未定</div>'}
-          </div>
+        <div class="flex-shrink-0 ml-2">
           <button onclick="event.stopPropagation();deleteTopic('${topic.id}')" class="p-1 text-coffee-light hover:text-red-500 rounded hover:bg-red-50 transition-colors" title="删除"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
         </div>
       </div>`;
@@ -2144,7 +2157,8 @@
     return `<button type="button" onclick="selectTopic('${t.id}')" class="topic-item ${act?'active':''} block w-full text-left rounded-lg px-3 py-2.5 mb-1 cursor-pointer relative ${isDone?'opacity-60':''} ${isPend?'border-l-2 border-l-orange-400':''}">
       <span class="flex items-center justify-between"><span class="text-sm font-medium truncate flex-1 ${act?'':'text-coffee'}">${escapeHtml(t.title)}</span>${isDone?'<span class="completed-badge">已完成</span>':''}${isPend?'<span class="text-xs text-orange-500 ml-1">变动中</span>':''}${conflict.hasConflict?'<svg class="w-4 h-4 text-red-500 flex-shrink-0 ml-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>':''}</span>
       ${(platformIconsHtml || formatIconsHtml) ? `<span class="flex items-center gap-1" style="margin-top:2px">${platformIconsHtml}${formatIconsHtml}</span>` : ''}
-      <span class="flex items-center justify-between mt-1.5"><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${escapeHtml(t.category||'内容')} · ${t.publishDate ? escapeHtml(t.publishDate) : '<span class="text-orange-500">日期未定</span>'}</span><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${progress}%</span></span>
+      <span class="topic-sidebar-publish">${PocketWorkflow.publishBadge(t.publishDate, true)}</span>
+      <span class="flex items-center justify-between mt-1.5"><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${escapeHtml(t.category||'内容')}</span><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${progress}%</span></span>
       <span class="block w-full h-1 ${act?'bg-white/30':'bg-beige-200'} rounded-full mt-1.5"><span class="block h-1 rounded-full progress-bar ${act?'bg-white':'bg-brand'}" style="width:${progress}%"></span></span>
     </button>`;
   }
@@ -2157,8 +2171,6 @@
     grid.innerHTML = activeTopics().map(topic => {
       const progress = calcProgress(topic);
       const conflict = checkConflict(getActiveSteps(topic),topic);
-      const pubDate = topic.publishDate || '';
-      const daysLeft = pubDate ? daysBetween(todayStr(), pubDate) : null;
       const steps = getActiveSteps(topic);
       const summarySteps = (topic.productionSteps || []);
 
@@ -2167,14 +2179,11 @@
         <div class="flex-1 min-w-0 cursor-pointer" onclick="selectTopic('${topic.id}')">
           <span class="inline-block bg-sage-bg text-sage-text text-xs rounded px-2 py-0.5 font-medium mb-1.5">${escapeHtml(topic.category || '内容')}</span>
           <h4 class="text-base font-bold text-coffee truncate">${escapeHtml(topic.title)}</h4>
+          ${workbenchCardPublishHtml(topic.publishDate)}
           <p class="project-business-summary">${escapeHtml(PocketWorkflow.businessText(topic))}</p>
           <div class="time-meta mt-1">创建 ${shortTime(topic.createdAt)} · 编辑 ${shortTime(topic.updatedAt)}</div>
         </div>
-        <div class="flex items-start gap-2 flex-shrink-0 ml-2">
-          <div class="text-right cursor-pointer" onclick="selectTopic('${topic.id}')">
-            <div class="text-2xl font-bold text-coffee leading-none">${pubDate ? shortDate(pubDate) : '—'}</div>
-            ${daysLeft !== null ? (daysLeft > 0 ? `<div class="text-xs text-coffee-light mt-0.5">${daysLeft} 天后</div>` : (daysLeft === 0 ? '<div class="text-xs text-brand font-medium mt-0.5">今天</div>' : `<div class="text-xs text-danger-text font-medium mt-0.5">${Math.abs(daysLeft)} 天前</div>`)) : ''}
-          </div>
+        <div class="flex-shrink-0 ml-2">
           <button onclick="event.stopPropagation();deleteTopic('${topic.id}')" class="p-1 text-coffee-light hover:text-red-500 rounded hover:bg-red-50 transition-colors" title="删除选题"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
         </div>
       </div>`;

@@ -5,12 +5,24 @@ const { render } = require('../schedule-image');
 async function renderToRecordingCanvas(input) {
   const text = [];
   const bars = [];
-  const record = { text, bars };
+  const labels = [];
+  const plaques = [];
+  const rowDividers = [];
+  const record = { text, bars, labels, plaques, rowDividers };
   const context = {
     measureText: value => ({ width: [...value].reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 12 : 6), 0) }),
-    fillText: value => text.push(value),
-    roundRect(x, y, width, height) { if (height === 10) bars.push({ x, y, width }); },
-    scale() {}, fillRect() {}, strokeRect() {}, beginPath() {}, fill() {},
+    fillText(value, x, y) {
+      text.push(value);
+      labels.push({ value, x, y, font: this.font, color: this.fillStyle });
+    },
+    roundRect(x, y, width, height) {
+      if (height === 10) bars.push({ x, y, width });
+      if (this.fillStyle === '#392B21') plaques.push({ x, y, width, height });
+    },
+    fillRect(x, y, _width, height) {
+      if (x === 20 && height === 1 && this.fillStyle === '#BBA896') rowDividers.push(y);
+    },
+    scale() {}, strokeRect() {}, beginPath() {}, fill() {},
     moveTo() {}, lineTo() {}, stroke() {}
   };
   const canvas = {
@@ -55,6 +67,30 @@ test('PNG renders all passed projects and inclusive dates, independently of any 
   assert.equal(bars[0].width, bars[1].width);
   assert(bars[1].x > bars[0].x);
   assert(bars[1].y > bars[0].y);
+});
+
+test('PNG puts each full publish date on one prominent line within its own project group', async () => {
+  const { labels, plaques, rowDividers } = await renderToRecordingCanvas({
+    start: '2027-01-01', end: '2027-01-01',
+    topics: [
+      { id: 'first', title: '项目一', publishDate: '2026-12-31' },
+      { id: 'second', title: '长项目名称需要换行时保留完整日期徽标'.repeat(3), publishDate: '2027-01-06' },
+      { id: 'undated', title: '无发布日期', publishDate: '2027-02-30' }
+    ],
+    events: []
+  });
+  assert.equal(plaques.length, 2);
+  const dates = labels.filter(label => label.color === '#FFE197');
+  assert.deepEqual(dates.map(label => label.value), ['2026.12.31', '2027.01.06']);
+  assert.equal(dates[0].font, dates[1].font);
+  assert.match(dates[0].font, /^700 23px .*monospace$/);
+  for (const [index, date] of dates.entries()) {
+    const plaque = plaques[index];
+    assert(date.x > plaque.x && date.x < plaque.x + plaque.width);
+    assert(date.y > plaque.y && date.y + 23 < plaque.y + plaque.height);
+    assert(plaque.y + plaque.height < rowDividers[index]);
+  }
+  assert(labels.some(label => label.value === '发片日期待定'));
 });
 
 test('PNG fits a year on one canvas and prints exact event dates under coarser column labels', async () => {

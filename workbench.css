@@ -214,6 +214,9 @@ select.form-control{min-height:44px}
 }
 
 /* Keep paired editor fields aligned on the same grid at each breakpoint. */
+.editor-project-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end}
+.topic-sidebar-publish,.gantt-project-publish{display:block;margin-block-start:4px}
+.workbench-card-publish{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-block:6px 2px}
 .editor-title-field .project-title{font-size:23px;font-weight:650}
 .project-settings-fields>.form-field>.form-control{margin-block-start:auto}
 .editor-form-inline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px;margin-block:16px}
@@ -244,6 +247,7 @@ select.form-control{min-height:44px}
   .editor-title-field .project-title{font-size:20px}
 }
 @media(max-width:560px){
+  .editor-project-heading{grid-template-columns:minmax(0,1fr);gap:10px}
   .editor-form-inline{grid-template-columns:minmax(0,1fr);gap:8px}
   .editor-form-inline>.editor-button{justify-self:end}
 }

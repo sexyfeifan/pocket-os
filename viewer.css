@@ -101,13 +101,10 @@ dialog{width:min(1160px,96vw)}.dialog-top{position:sticky;top:-24px;padding:8px 
 .timeline-row>.timeline-project:hover{background:var(--soft)}
 .timeline-project:focus-visible{outline-offset:-3px}
 .timeline-project .timeline-meta{flex-direction:row;align-items:center;flex-wrap:wrap;gap:4px 6px}
-.timeline-publish{display:grid;gap:1px;align-self:flex-start;padding:5px 9px;border-radius:7px;background:#fff1ba;color:#5b461b;line-height:1.15;white-space:nowrap}
-.timeline-publish-label{font-size:10px;font-weight:650}
-.timeline-publish time{font-size:25px;font-style:italic;font-variant-numeric:tabular-nums;font-weight:750;line-height:1.08}
-.timeline-publish-undated{padding:5px 7px;background:var(--soft);color:var(--muted);font-size:11px}
+.detail-project-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.detail-project-heading h2{margin:0;overflow-wrap:anywhere}
 @media(max-width:640px){
   .timeline-row>.timeline-project{padding:8px}
-  .timeline-publish time{font-size:22px}
 }
 
 /* ===== 时间轴单元格统一 ===== */

@@ -60,7 +60,7 @@
       ).join('');
       const formatIconsHtml = W.formatIcons(t.formats, 18);
       return `<article class="card"><div class="card-top"><span class="badge">${esc(t.category)}</span><div class="card-platforms">${platformsHtml || '<small class="muted">未设置平台</small>'}${formatIconsHtml}</div></div>
-      <h2>${esc(t.title)}</h2><p class="help">${esc(W.businessText(t))}</p><div class="badges">${badges(t)}</div><p class="date">${t.publishDate ? `发布 ${esc(t.publishDate)}` : '发布日期未定'}</p>
+      <h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}<p class="help">${esc(W.businessText(t))}</p><div class="badges">${badges(t)}</div>
       <div class="progress"><span style="width:${st.percent}%"></span></div><small>${esc(W.progressText(t))}</small>
       <div>${nodes(t,6)}</div>${t.productionSteps.length > 6 ? `<span class="extra">另有 ${t.productionSteps.length-6} 个节点</span>` : ''}
       <button data-topic="${esc(t.id)}">查看项目详情 ↗</button></article>`;
@@ -96,11 +96,6 @@
   function panorama(items) {
     return timelinePanel(panoramaOrder(items),'panorama');
   }
-  function timelinePublishBadge(date) {
-    if (!date) return '<span class="timeline-publish timeline-publish-undated">发片未定</span>';
-    const [year, month, day] = date.split('-');
-    return `<span class="timeline-publish"><span class="timeline-publish-label">发片 · ${year}</span><time datetime="${date}">${month}/${day}</time></span>`;
-  }
   function timelineState(root) { return timelineStates.get(root.dataset.timelineKey); }
   function rememberTimeline(root) {
     const state=timelineState(root), day=root.scrollLeft/state.cell;
@@ -111,7 +106,8 @@
   }
   function drawTimeline(root) {
     const key=root.dataset.timelineKey, state=timelineState(root), data=timelineData.get(key);
-    const count=180, titleW=innerWidth<=640?120:180, cell=T.cellWidth(root.clientWidth,titleW,data.single?14:Number($('zoom').value)||14);
+    const mobileTitleWidth = data.single ? 120 : 144;
+    const count=180, titleW=innerWidth<=640?mobileTitleWidth:180, cell=T.cellWidth(root.clientWidth,titleW,data.single?14:Number($('zoom').value)||14);
     const start=T.windowStart(state.date,count), dates=Array.from({length:count},(_,i)=>T.add(start,i));
     Object.assign(state,{start,cell,titleW});
     root.style.setProperty('--timeline-title-width',titleW+'px');
@@ -134,7 +130,7 @@
       const title = `<span class="timeline-title">${esc(row.title)}</span>`;
       const meta = `<span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>`;
       const rowHeading = row.id
-        ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${timelinePublishBadge(row.publishDate)}${title}${meta}</button>`
+        ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
       return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
     }).join('')}</div>`;
@@ -230,7 +226,7 @@
     const y=$('detail').scrollTop;
     if(detail.type==='topic') {
       const t=topics.find(t=>t.id===detail.id);
-      $('detail-content').innerHTML=t ? `<h2>${esc(t.title)}</h2><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p class="date">${t.publishDate?'发布 '+esc(t.publishDate):'发布日期未定'}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
+      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
       <section><h3>全部制作节点</h3>${nodes(t)}</section><section><h3>准备事项</h3>${t.preparationTasks.length?t.preparationTasks.map(p=>`<p>${p.done?'✓':'○'} ${esc(p.text)}</p>`).join(''):'<p class="muted">暂无事项</p>'}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {

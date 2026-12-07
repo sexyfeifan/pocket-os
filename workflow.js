@@ -235,5 +235,14 @@
     }).join('');
   }
 
-  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, projectDeferredValid, isProjectDeferred, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons };
+  function publishBadge(date, compact = false) {
+    const formatted = S.formatPublishDate(date);
+    const variants = (compact ? ' publish-badge--compact' : '') + (formatted ? '' : ' publish-badge--undated');
+    const value = formatted
+      ? `<time class="publish-badge__date" datetime="${date}">${formatted}</time>`
+      : '<span class="publish-badge__pending">待定</span>';
+    return `<span class="publish-badge${variants}"><span class="publish-badge__label">发片日期</span>${value}</span>`;
+  }
+
+  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, projectDeferredValid, isProjectDeferred, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons, publishBadge };
 });

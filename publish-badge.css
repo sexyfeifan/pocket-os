@@ -1,0 +1,41 @@
+.publish-badge {
+  display: inline-grid;
+  width: max-content;
+  justify-items: start;
+  gap: 4px;
+  padding: 7px 11px 8px;
+  border-radius: 8px;
+  background: #392b21;
+  color: #ffe197;
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.publish-badge__label {
+  color: #e6d6c0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.publish-badge__date {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 23px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.publish-badge--compact {
+  gap: 3px;
+  padding: 5px 8px 6px;
+  border-radius: 6px;
+}
+
+.publish-badge--compact .publish-badge__date { font-size: 17px; }
+
+.publish-badge--undated { background: #f1eae0; color: #5c4b3c; }
+.publish-badge--undated .publish-badge__label { color: inherit; }
+.publish-badge__pending { font-size: 14px; font-weight: 600; line-height: 1.15; }

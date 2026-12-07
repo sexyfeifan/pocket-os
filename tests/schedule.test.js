@@ -53,6 +53,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','editor.js'),'utf8'),context);
   vm.runInContext(code.slice(0, code.indexOf('  // ── 初始化 ──')), context);
   const realEditorRender = vm.runInContext('renderEditPage', context);
+  const realScheduleRefresh = vm.runInContext('refreshScheduleViews', context);
   vm.runInContext(`renderAll = renderEditPage = renderTopicList = refreshScheduleViews = refreshWorkflowStatus = showToast = logAction = switchView = loadSystemInfo = initMobile = () => {};
     appState.topics = [{id:'test', title:'Example', _version:0, publishDate:'2026-09-20', preparationTasks:[], productionSteps:[
       {key:'script',name:'脚本',startDate:'2026-09-01',endDate:'2026-09-02',duration:2,done:true},
@@ -61,7 +62,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
       {key:'custom_review',name:'审片',orderRole:'custom',startDate:'2026-09-12',endDate:'2026-09-12',duration:1},
       {key:'publish',name:'发布',startDate:'2026-09-20',endDate:'2026-09-20',duration:1}
     ]}]; selectedTopicId = 'test';`, context);
-  return { context, element, realEditorRender, run: code => vm.runInContext(code, context),
+  return { context, element, realEditorRender, realScheduleRefresh, run: code => vm.runInContext(code, context),
     data: () => JSON.parse(vm.runInContext('JSON.stringify(appState.topics[0])', context)) };
 }
 
@@ -78,6 +79,23 @@ test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节�
   assert(html.indexOf('制作节点')<html.indexOf('项目管理'));assert(!html.includes('id="topic-publish"'));
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');
+});
+test('修改和清除发片日会原地刷新编辑头部、日历与日期输入框', () => {
+  const a = app();
+  const header = a.element('editor-publish-date');
+  const dateInput = { value: '2026-09-20', dataset: { step: 'publish', field: 'publishDate' } };
+  a.context.document.querySelectorAll = selector => selector === '#edit-card-content [data-schedule-date]' ? [dateInput] : [];
+  a.context.document.activeElement = dateInput;
+  a.context.refreshScheduleViews = a.realScheduleRefresh;
+  a.run("initGanttRange(); currentView='edit'; updatePublishDate('test','2027-01-06')");
+  assert.match(header.innerHTML, /datetime="2027-01-06">2027\.01\.06<\/time>/);
+  assert.match(a.element('edit-gantt-container').innerHTML, /datetime="2027-01-06"/);
+  assert.equal(dateInput.value, '2027-01-06');
+  assert.equal(a.context.document.activeElement, dateInput);
+  a.run("updatePublishDate('test','')");
+  assert.match(header.innerHTML, /publish-badge--undated/);
+  assert.doesNotMatch(header.innerHTML, /datetime=/);
+  assert.equal(dateInput.value, '');
 });
 test('异常暂停不改任何日期；过期窗口被拒绝；人工完成可解除异常',()=>{
   const a=app(),before=a.data();a.run("openNodeException('test','shoot')");

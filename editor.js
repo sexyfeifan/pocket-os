@@ -221,7 +221,10 @@ function projectEditorHtml(t) {
     <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
   </div></div>
   ${conflict ? topicConflictHtml(t, conflict) : ''}
-  <label class="form-field editor-title-field">项目名称<input class="form-control project-title" id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'"></label>
+  <div class="editor-project-heading">
+    <label class="form-field editor-title-field">项目名称<input class="form-control project-title" id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'"></label>
+    <div id="editor-publish-date">${W.publishBadge(t.publishDate)}</div>
+  </div>
   <div class="editor-outlook" id="editor-outlook">${escapeHtml(W.outlookText(t))}</div>
 
   <section class="editor-section project-settings" aria-labelledby="project-settings-title">

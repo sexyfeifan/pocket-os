@@ -137,8 +137,8 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
   await settle();
   assert.deepEqual(order(), ['earlier','same-first','same-second','latest','undated']);
   assert.deepEqual(client.imageProjectIds(), order());
-  assert.match(client.panorama.innerHTML, /发片 · 2027<\/span><time datetime="2027-01-02">01\/02<\/time>/);
-  assert.match(client.panorama.innerHTML, /发片未定/);
+  assert.match(client.panorama.innerHTML, /发片日期<\/span><time class="publish-badge__date" datetime="2027-01-02">2027\.01\.02<\/time>/);
+  assert.match(client.panorama.innerHTML, /publish-badge--undated[^>]*>.*?发片日期<\/span><span class="publish-badge__pending">待定<\/span>/);
   assert.match(client.panorama.innerHTML, /发片日 ↑/);
   assert.doesNotMatch(client.element('content').innerHTML, /data-timeline-range/);
 
@@ -152,6 +152,7 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
   client.click({ dataset: { view: 'cards' }, hasAttribute: () => false });
   const cardHtml = client.element('content').innerHTML;
   assert.ok(cardHtml.indexOf('近期计划') < cardHtml.indexOf('最晚计划'));
+  assert.match(cardHtml, /datetime="2026-12-30">2026\.12\.30<\/time>/);
   client.element('search').value = '最晚';
   assert.deepEqual(client.imageProjectIds(), ['latest']);
 });

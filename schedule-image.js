@@ -8,15 +8,21 @@
   const millisecondsPerDay = 86_400_000;
   const margin = 20;
   const projectWidth = 210;
+  const projectPadding = 12;
+  const projectLineHeight = 18;
+  const publishBadgeGap = 6;
+  const publishBadgeHeight = 58;
+  const pendingBadgeHeight = 26;
   const nodeWidth = 234;
   const headerHeight = 49;
   const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+  const numericFont = 'ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace';
   const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-CN') : null;
   const colors = {
     background: '#FAF7F2', paper: '#FFFFFF', alternate: '#FDFBF8', project: '#F8F3EA',
     header: '#F0E8DB', weekend: '#F3EEE8', line: '#E6DED4', monthLine: '#BBA896',
-    ink: '#382F27', muted: '#65584C', accent: '#795138', badge: '#FFF0BC',
-    badgeInk: '#5E471F', note: '#DFBD6A', fallback: '#A3BCC5'
+    ink: '#382F27', muted: '#65584C', publishBackground: '#392B21',
+    publishLabel: '#E6D6C0', publishValue: '#FFE197', note: '#DFBD6A', fallback: '#A3BCC5'
   };
 
   const dateNumber = date => Date.parse(date + 'T00:00:00Z') / millisecondsPerDay;
@@ -99,7 +105,8 @@
 
   const fonts = {
     title: `700 25px ${font}`, project: `650 15px ${font}`, label: `600 13px ${font}`,
-    body: `13px ${font}`, small: `12px ${font}`, day: `600 11px ${font}`, weekday: `11px ${font}`
+    body: `13px ${font}`, small: `12px ${font}`, day: `600 11px ${font}`, weekday: `11px ${font}`,
+    publishLabel: `600 11px ${font}`, publishValue: `700 23px ${numericFont}`
   };
 
   function drawLines(ctx, lines, x, y, style, color, lineHeight) {
@@ -130,14 +137,16 @@
     const byProject = new Map(topics.map(topic => [topic.id, []]));
     for (const event of events) byProject.get(event.topicId)?.push(event);
     return topics.map(topic => {
-      const titleLines = wrap(ctx, topic.title, projectWidth - 24, fonts.project);
+      const titleLines = wrap(ctx, topic.title, projectWidth - projectPadding * 2, fonts.project);
+      const publishDate = Schedule.formatPublishDate(topic.publishDate);
       const rows = eventRows(ctx, byProject.get(topic.id), start, end);
       if (!rows.length) rows.push({ height: 48 });
       const rowHeight = rows.reduce((sum, row) => sum + row.height, 0);
-      const projectHeight = 43 + titleLines.length * 18;
+      const badgeHeight = publishDate ? publishBadgeHeight : pendingBadgeHeight;
+      const projectHeight = projectPadding * 2 + titleLines.length * projectLineHeight + publishBadgeGap + badgeHeight;
       const height = Math.max(rowHeight, projectHeight);
       rows.at(-1).height += height - rowHeight;
-      return { titleLines, publishDate: topic.publishDate, rows, height };
+      return { titleLines, publishDate, rows, height };
     });
   }
 
@@ -147,6 +156,20 @@
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, radius);
     ctx.fill();
+  }
+
+  function drawPublishBadge(ctx, date, x, y) {
+    if (!date) {
+      const label = '发片日期待定';
+      ctx.font = fonts.publishLabel;
+      rounded(ctx, colors.header, x, y, ctx.measureText(label).width + 20, pendingBadgeHeight, 5);
+      text(ctx, label, x + 10, y + 7, fonts.publishLabel, colors.muted);
+      return;
+    }
+
+    rounded(ctx, colors.publishBackground, x, y, projectWidth - projectPadding * 2, publishBadgeHeight, 6);
+    text(ctx, '发片日期', x + 10, y + 8, fonts.publishLabel, colors.publishLabel);
+    text(ctx, date, x + 10, y + 23, fonts.publishValue, colors.publishValue);
   }
 
   function continuation(ctx, x, y, direction) {
@@ -208,12 +231,11 @@
 
     groupTop = bodyTop;
     for (const project of projects) {
-      drawLines(ctx, project.titleLines, margin + 12, groupTop + 10, fonts.project, colors.ink, 18);
-      const badgeText = Schedule.validDate(project.publishDate) ? `发片 ${project.publishDate}` : '发片日期待定';
-      const badgeY = groupTop + 13 + project.titleLines.length * 18;
-      ctx.font = fonts.small;
-      rounded(ctx, colors.badge, margin + 12, badgeY, ctx.measureText(badgeText).width + 16, 21, 4);
-      text(ctx, badgeText, margin + 20, badgeY + 4, fonts.small, colors.badgeInk);
+      const projectX = margin + projectPadding;
+      const titleTop = groupTop + projectPadding;
+      drawLines(ctx, project.titleLines, projectX, titleTop, fonts.project, colors.ink, projectLineHeight);
+      const badgeTop = titleTop + project.titleLines.length * projectLineHeight + publishBadgeGap;
+      drawPublishBadge(ctx, project.publishDate, projectX, badgeTop);
       let rowTop = groupTop;
       for (const [index, row] of project.rows.entries()) {
         if (index) fill(ctx, colors.line, nodeX, rowTop, right - nodeX, 1);
