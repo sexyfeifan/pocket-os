@@ -381,7 +381,7 @@
   let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});});});
 
   PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), '/api/view/calendar.ics');
-  PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: Boolean(projectScope) });
+  PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope) });
   startTimers();
   if (!document.hidden) { load(); connect(); }
 })();

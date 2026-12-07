@@ -222,6 +222,7 @@
       <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
       <select id="workbench-phase" class="form-control" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
       <label><input id="workbench-completed" type="checkbox" onchange="setWorkbenchFilter()"> 包含已完成</label>
+      <button id="export-view-image" type="button" class="editor-button schedule-image-export-button" aria-haspopup="dialog" aria-controls="export-image-dialog">导出排期表</button>
     </div><div id="workflow-overview" class="workflow-overview"></div>
     <!-- 甘特图日历 -->
     <div id="view-calendar" class="hidden">
@@ -681,6 +682,11 @@
   function activeTopics() { return sortedTopics().filter(t => !t.completed || workbenchFilter.completed || workbenchFilter.lifecycle === 'completed'); }
   function completedTopics() { return sortedTopics().filter(t => t.completed); }
 
+  function workbenchScheduleExportProjects() {
+    if (currentView !== 'edit') return activeTopics();
+    const topic = appState.topics.find(item => item.id === selectedTopicId);
+    return topic && !PocketWorkflow.isProjectDeferred(topic) ? [topic] : [];
+  }
 
 
   function calcProgress(t) {
@@ -3788,9 +3794,31 @@
       <p class="mt-3 text-sm text-coffee-light" role="status"></p>
     </form>
   </dialog>
+  <dialog id="export-image-dialog" class="form-dialog workbench-schedule-export" aria-labelledby="image-export-title">
+    <div class="form-heading">
+      <h2 id="image-export-title">导出排期表 PNG</h2>
+      <button type="button" class="editor-button form-close" data-image-close>关闭</button>
+    </div>
+    <form novalidate>
+      <p id="export-image-scope"></p>
+      <p id="export-image-help" class="workflow-help">按所选日期绘制排期表。筛选范围内没有排期的项目也会列出。</p>
+      <div class="form-grid" aria-describedby="export-image-help">
+        <label class="form-field">开始日期 <input name="from" type="date" class="form-control" required></label>
+        <label class="form-field">结束日期 <input name="to" type="date" class="form-control" required></label>
+      </div>
+      <div class="form-actions">
+        <button type="submit" name="action" value="preview" class="editor-button primary-action">在新页预览</button>
+        <button type="submit" name="action" value="download" class="editor-button">下载 PNG</button>
+      </div>
+      <p id="export-image-status" class="workflow-help" role="status"></p>
+    </form>
+  </dialog>
   <script src="/calendar-download.js"></script>
+  <script src="/schedule-image.js"></script>
+  <script src="/viewer-export.js"></script>
   <script>
     PocketCalendarDownload.bind(document.getElementById('sync-dialog'), document.getElementById('sync-calendar'), '/api/calendar.ics');
+    PocketScheduleImageExport.bind({ projects: workbenchScheduleExportProjects, projectScoped: () => currentView === 'edit' });
   </script>
 </body>
 </html>

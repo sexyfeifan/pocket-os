@@ -39,6 +39,10 @@ test('只读入口要求身份，管理凭证与查看凭证隔离',async()=>{
     assert.equal((await request(route)).status, 200, route);
   }
   assert.equal((await request('/view')).status,200);assert.equal((await request('/canbox')).status,200);
+  for (const route of ['/schedule-preview', '/schedule-preview.js', '/schedule-preview.css']) {
+    assert.equal((await fetch(base + route)).status, 401, route);
+    assert.equal((await request(route)).status, 200, route);
+  }
   assert.equal((await request('/timeline.js')).status,200);
   assert.equal((await request('/calendar-download.js')).status,200);
   assert.equal((await request('/icons/douyin-64.png')).status,200);
@@ -158,7 +162,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   await startServer({ editorPassword: 'test-editor-only', viewerPassword: '' });
   status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: true });
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', '/forms.css', '/publish-badge.css', '/viewer-export.js', '/schedule-image.js', '/html2canvas.min.js', path, ...aiGuideRoutes]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', '/forms.css', '/publish-badge.css', '/viewer-export.js', '/schedule-image.js', '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css', '/html2canvas.min.js', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 200, route);
   }
   const home = await (await fetch(base + '/')).text();
@@ -169,12 +173,18 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.match(home, /href="\/publish-badge\.css"/);
   assert.match(home, /id="export-view-image"/);
   assert.match(home, /id="export-image-dialog"/);
+  assert.match(home, /name="action" value="preview">在新页预览/);
+  const preview = await fetch(base + '/schedule-preview');
+  assert.equal(preview.headers.get('cache-control'), 'no-store');
+  assert.match(await preview.text(), /src="\/schedule-preview\.js"/);
   const locked = await fetch(base + '/admin');
   assert.equal(locked.status, 401);
   assert.match(locked.headers.get('www-authenticate'), /^Basic /);
   const admin = await request('/admin', 'editor');
   assert.equal(admin.status, 200);
   const adminPage = await admin.text();
+  assert.match(adminPage, /id="export-view-image"/);
+  assert.match(adminPage, /id="export-image-dialog"/);
   assert.match(adminPage, /id="edit-card-content"/);
   assert.match(adminPage, /href="\/ai" target="_blank" rel="noopener"[^>]*>AI 读取指南/);
   assert.match(adminPage, /class="workspace-view" href="\/view"[^>]*>只读看板/);

@@ -24,12 +24,12 @@
   <div class="form-heading"><h2 id="image-export-title">导出排期表 PNG</h2><button type="button" class="form-close" data-image-close>关闭</button></div>
   <form class="sync-content" novalidate>
     <p id="export-image-scope"></p>
-    <p class="help" id="export-image-help">按所选日期绘制排期表。筛选范围内没有排期的项目也会列出。</p>
+    <p class="help" id="export-image-help">按所选日期绘制排期表。选择在新页查看，或直接下载 PNG。</p>
     <div class="form-grid" aria-describedby="export-image-help">
       <label class="form-field">开始日期 <input class="form-control" name="from" type="date" required></label>
       <label class="form-field">结束日期 <input class="form-control" name="to" type="date" required></label>
     </div>
-    <div class="form-actions"><button type="submit" class="sync-download-btn">下载 PNG</button></div>
+    <div class="form-actions"><button type="submit" class="sync-download-btn" name="action" value="preview">在新页预览</button><button type="submit" name="action" value="download">下载 PNG</button></div>
     <p class="help sync-status" id="export-image-status" role="status"></p>
   </form>
 </dialog>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7f2">
+  <title>排期表预览 · Pocket OS</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/schedule-preview.css">
+  <script defer src="/schedule-preview.js"></script>
+</head>
+<body>
+<main class="schedule-preview">
+  <header class="preview-heading">
+    <div>
+      <h1>排期表预览</h1>
+      <p id="preview-scope" hidden></p>
+      <p id="preview-range" hidden></p>
+    </div>
+    <div id="preview-actions" class="preview-actions" role="group" aria-label="排期表操作" hidden>
+      <button id="preview-scale" type="button" aria-pressed="false" aria-controls="preview-image-frame">原始尺寸</button>
+      <a id="preview-download" class="preview-download" download>下载 PNG</a>
+    </div>
+  </header>
+  <p id="preview-status" role="status">正在准备排期表…</p>
+  <div id="preview-image-frame" class="preview-image-frame" role="region" aria-label="排期表图片" tabindex="0" hidden>
+    <img id="preview-image" alt="所选日期内的排期表">
+  </div>
+  <noscript>请开启 JavaScript 后重新打开排期表预览。</noscript>
+</main>
+</body>
+</html>

@@ -217,6 +217,7 @@ function projectEditorHtml(t) {
   const deferred = W.isProjectDeferred(t);
   return `<article id="card-${t.id}" class="project-editor topic-card">
   <div class="editor-top"><span>${deferred?'项目已延期':'编辑项目'}</span><div class="editor-top-actions">
+    ${deferred?'':'<button id="export-project-image" type="button" class="schedule-image-export-button" data-schedule-image-export aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目排期表</button>'}
     ${deferred||!t.completed?`<button type="button" class="project-defer-button" onclick="openProjectDeferral('${t.id}')">${deferred?'恢复项目':'延期项目'}</button>`:''}
     <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
   </div></div>

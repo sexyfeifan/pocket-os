@@ -80,6 +80,26 @@ test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节�
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');
 });
+test('工作台排期表沿用列表筛选，项目编辑只导出当前项目，延期项目排除', () => {
+  const a = app();
+  a.run(`appState.topics.push(
+    { ...appState.topics[0], id: 'other', title: '另一项目', publishDate: '2026-09-10' },
+    { ...appState.topics[0], id: 'done', title: 'Example 已完成', completed: true, publishDate: '2026-09-22' },
+    { ...appState.topics[0], id: 'deferred', title: 'Example 延期', projectDeferred: { at: '2026-12-07T00:00:00.000Z', reason: '' } }
+  );`);
+  const exportedIds = () => Array.from(a.run('workbenchScheduleExportProjects().map(topic => topic.id)'));
+  assert.deepEqual(exportedIds(), ['other', 'test']);
+  a.run(`currentView = 'card'; workbenchFilter.query = 'Example'; workbenchFilter.completed = true;`);
+  assert.deepEqual(exportedIds(), ['test', 'done']);
+  a.run(`workbenchFilter.completed = false; workbenchFilter.lifecycle = 'completed';`);
+  assert.deepEqual(exportedIds(), ['done']);
+  a.run(`currentView = 'edit'; selectedTopicId = 'other';`);
+  assert.deepEqual(exportedIds(), ['other']);
+  assert.match(a.run(`projectEditorHtml(appState.topics.find(topic => topic.id === selectedTopicId))`), /id="export-project-image"/);
+  a.run(`selectedTopicId = 'deferred';`);
+  assert.deepEqual(exportedIds(), []);
+  assert.doesNotMatch(a.run(`projectEditorHtml(appState.topics.find(topic => topic.id === selectedTopicId))`), /id="export-project-image"/);
+});
 test('修改和清除发片日会原地刷新编辑头部、日历与日期输入框', () => {
   const a = app();
   const header = a.element('editor-publish-date');
