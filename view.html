@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
 <title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/publish-badge.css"><link rel="stylesheet" href="/viewer.css">
-<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/schedule-panorama.js"></script><script defer src="/schedule-calendar.js"></script><script defer src="/viewer-export.js"></script><!-- internal-staff --><script defer src="/viewer.js"></script></head>
+<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/schedule-panorama.js"></script><script defer src="/schedule-calendar.js"></script><script defer src="/viewer-export.js"></script><script defer src="/tool-drawer.js"></script><!-- internal-staff --><script defer src="/viewer.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
@@ -42,8 +42,6 @@
   <div><h1>项目排期</h1><div class="viewer-status"><span id="connection" role="status">正在读取…</span><span id="version" class="muted"></span></div></div>
   <div class="viewer-tools" role="group" aria-label="看板工具">
     <button id="refresh">刷新</button><button id="fullscreen">全屏</button>
-    <button id="sync-calendar" type="button" class="sync-btn">导出制作日历</button>
-    <button id="export-view-image" type="button" aria-haspopup="dialog">导出排期表</button>
   </div>
 </div>
 <nav aria-label="看板视图"><button data-view="overview" aria-pressed="true">工作概览</button><button data-view="cards">项目卡片</button><button data-view="calendar">周 / 月日历</button><button data-view="panorama">全景时间轴</button></nav>
@@ -62,5 +60,18 @@
 <div id="content" aria-live="polite"><p class="empty">正在读取项目…</p></div>
 <footer>只读看板 · 日期以工作台保存的安排为准 · 重叠节点可并行进行</footer>
 </main>
+<details class="tool-drawer" data-tool-drawer>
+  <summary>导出工具</summary>
+  <div class="tool-drawer-panel">
+    <details open>
+      <summary>排期导出</summary>
+      <div class="tool-drawer-group">
+        <button id="export-view-image" type="button" data-drawer-action aria-haspopup="dialog" aria-controls="export-image-dialog">导出排期表 PNG</button>
+        <button id="export-current-view" type="button" data-drawer-action data-schedule-image-export aria-haspopup="dialog" aria-controls="export-image-dialog" hidden></button>
+        <button id="sync-calendar" type="button" data-drawer-action aria-haspopup="dialog" aria-controls="sync-dialog">导出制作日历 .ics</button>
+      </div>
+    </details>
+  </div>
+</details>
 <dialog id="detail"><div class="dialog-top"><span class="badge">仅查看</span><button id="close-detail" aria-label="关闭详情">关闭 ✕</button></div><div id="detail-content"></div></dialog>
 </body></html>

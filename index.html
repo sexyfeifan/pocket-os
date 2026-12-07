@@ -157,48 +157,51 @@
       </button>
     </div>
     <div id="topic-list" class="flex-1 overflow-y-auto px-2 pb-2"></div>
-    <div class="p-3 border-t border-beige-200 space-y-2">
-      <button onclick="openSettings()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-        工序设置
-      </button>
-      <button onclick="openCanboxImport()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-        从拍摄通告导入
-      </button>
-      <details class="sidebar-integrations">
-        <summary>飞书集成</summary>
-        <button type="button" onclick="PocketImports.open()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors">从飞书项目导入</button>
-      </details>
-      <button onclick="exportData()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-        导出备份
-      </button>
-      <button onclick="document.getElementById('import-file').click()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-        导入恢复
-      </button>
-      <input type="file" id="import-file" accept=".json" class="file-input-hidden" onchange="importData(event)">
-      <button type="button" onclick="exportData(true)" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors">
-        下载上次恢复前快照
-      </button>
-    </div>
-    <button id="sync-calendar" type="button" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-      导出日历
-    </button>
-    <button data-save-status onclick="flushSave()" class="px-3 py-2 text-xs text-sage-text" aria-live="polite">已保存</button>
-    <button id="review-settings-conflict" type="button" onclick="openSettingsConflict()" class="px-3 py-2 text-xs text-brand" hidden>处理设置冲突</button>
-    <button id="recover-browser-drafts" type="button" onclick="openBrowserDrafts()" class="px-3 py-2 text-xs text-brand" hidden>恢复本机草稿</button>
-    <p id="viewer-access-note" class="px-3 pb-2 text-xs text-coffee-light"></p>
-    <div id="system-info" class="px-3 py-2 border-t border-beige-200 text-xs text-coffee-light space-y-0.5"></div>
-    <div class="px-3 pb-3 border-t border-beige-200">
-      <button onclick="openLogViewer()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        操作日志
-      </button>
+    <div class="workbench-save-footer">
+      <button type="button" data-save-status onclick="flushSave()" class="px-3 py-2 text-xs text-sage-text" aria-live="polite">已保存</button>
+      <button id="review-settings-conflict" type="button" onclick="openSettingsConflict()" class="px-3 py-2 text-xs text-brand" hidden>处理设置冲突</button>
+      <button id="recover-browser-drafts" type="button" onclick="openBrowserDrafts()" class="px-3 py-2 text-xs text-brand" hidden>恢复本机草稿</button>
     </div>
   </aside>
+
+  <details class="tool-drawer" data-tool-drawer>
+    <summary>工作台工具</summary>
+    <div class="tool-drawer-panel">
+      <details name="workbench-tool-group" open>
+        <summary>排期导出</summary>
+        <div class="tool-drawer-group">
+          <button id="export-view-image" type="button" data-drawer-action aria-haspopup="dialog" aria-controls="export-image-dialog">导出排期表 PNG</button>
+          <button id="export-project-calendar" type="button" data-drawer-action data-schedule-image-export data-schedule-image-layout="calendar-month" aria-haspopup="dialog" aria-controls="export-image-dialog" hidden>导出本项目日历 PNG</button>
+          <button id="sync-calendar" type="button" data-drawer-action aria-haspopup="dialog" aria-controls="sync-dialog">导出制作日历 .ics</button>
+        </div>
+      </details>
+      <details name="workbench-tool-group">
+        <summary>导入与集成</summary>
+        <div class="tool-drawer-group">
+          <button type="button" data-drawer-action onclick="openCanboxImport()">从拍摄通告导入</button>
+          <button type="button" data-drawer-action onclick="PocketImports.open()">从飞书项目导入</button>
+        </div>
+      </details>
+      <details name="workbench-tool-group">
+        <summary>备份与恢复</summary>
+        <div class="tool-drawer-group">
+          <button type="button" data-drawer-action onclick="exportData()">导出备份</button>
+          <button type="button" data-drawer-action onclick="document.getElementById('import-file').click()">导入恢复</button>
+          <button type="button" data-drawer-action onclick="exportData(true)">下载上次恢复前快照</button>
+        </div>
+      </details>
+      <details name="workbench-tool-group">
+        <summary>系统设置</summary>
+        <div class="tool-drawer-group">
+          <button type="button" data-drawer-action onclick="openSettings()">工序设置</button>
+          <button type="button" data-drawer-action onclick="openLogViewer()">操作日志</button>
+          <p id="viewer-access-note" class="px-3 text-xs text-coffee-light"></p>
+          <div id="system-info" class="px-3 text-xs text-coffee-light space-y-0.5"></div>
+        </div>
+      </details>
+    </div>
+  </details>
+  <input type="file" id="import-file" accept=".json" class="file-input-hidden" onchange="importData(event)">
 
   <!-- 主内容区 -->
   <main id="workspace-main" class="flex-1 min-h-screen overflow-auto">
@@ -225,7 +228,6 @@
       <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
       <select id="workbench-phase" class="form-control" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
       <label><input id="workbench-completed" type="checkbox" onchange="setWorkbenchFilter()"> 包含已完成</label>
-      <button id="export-view-image" type="button" class="editor-button schedule-image-export-button" aria-haspopup="dialog" aria-controls="export-image-dialog">导出排期表</button>
     </div><div id="workflow-overview" class="workflow-overview"></div>
     <!-- 甘特图日历 -->
     <div id="view-calendar" class="hidden">
@@ -693,6 +695,12 @@
     return topic && !PocketWorkflow.isProjectDeferred(topic) ? [topic] : [];
   }
 
+  function refreshDrawerExports() {
+    const single = currentView === 'edit';
+    const imageExport = document.getElementById('export-view-image');
+    imageExport.textContent = single ? '导出本项目排期表 PNG' : '导出排期表 PNG';
+    document.getElementById('export-project-calendar').hidden = !single || !workbenchScheduleExportProjects().length;
+  }
 
   function calcProgress(t) {
     return PocketWorkflow.stats(t).percent;
@@ -1591,6 +1599,7 @@
         windowTop: window.scrollY || 0, left: document.getElementById('gantt-scroll-wrapper')?.scrollLeft || 0 };
     }
     currentView = view;
+    refreshDrawerExports();
     closeSidebar();
     document.getElementById('view-calendar').classList.toggle('hidden', view !== 'calendar');
     document.getElementById('view-card').classList.toggle('hidden', view !== 'card');
@@ -2109,6 +2118,7 @@
     ganttRefreshPending = false;
     renderWorkflowOverview();
     renderTopicList();
+    refreshDrawerExports();
     if (currentView === 'staff') {
       document.getElementById('empty-state').classList.add('hidden');
       return;
@@ -3806,6 +3816,7 @@
       <p id="export-image-status" class="workflow-help" role="status"></p>
     </form>
   </dialog>
+  <script src="/tool-drawer.js"></script>
   <script src="/calendar-download.js"></script>
   <script src="/schedule-image.js"></script>
   <script src="/schedule-panorama.js"></script>

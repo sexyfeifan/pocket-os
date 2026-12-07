@@ -93,3 +93,88 @@
 .export-image-files { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .export-image-files a { display: inline-flex; align-items: center; min-height: 40px; color: inherit; text-decoration: underline; }
 .export-image-option[hidden], .export-image-files[hidden] { display: none; }
+
+.tool-drawer {
+  position: fixed;
+  z-index: 45;
+  inset-inline-start: max(12px, env(safe-area-inset-left));
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  color: #43392f;
+}
+
+.tool-drawer summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.tool-drawer summary::-webkit-details-marker { display: none; }
+
+.tool-drawer > summary {
+  inline-size: max-content;
+  gap: 16px;
+  border: 1px solid #684f3e;
+  border-radius: 10px;
+  background: #684f3e;
+  color: #fff;
+  box-shadow: 0 3px 12px #43392f26;
+  font-size: 14px;
+}
+
+.tool-drawer summary:focus-visible,
+.tool-drawer button:focus-visible {
+  outline: 2px solid var(--form-focus);
+  outline-offset: 2px;
+}
+
+.tool-drawer summary::after {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.tool-drawer > summary::after,
+.tool-drawer details[open] > summary::after { transform: rotate(225deg); }
+.tool-drawer[open] > summary::after { transform: rotate(45deg); }
+
+.tool-drawer-panel {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: calc(100% + 8px);
+  inline-size: min(300px, calc(100vw - 24px));
+  max-block-size: min(65vh, 480px);
+  max-block-size: min(65dvh, 480px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid #ded8ce;
+  border-radius: 12px;
+  background: #fffdf9;
+  box-shadow: 0 8px 28px #43392f26;
+  font-size: 14px;
+}
+
+.tool-drawer-panel > details + details { border-block-start: 1px solid #ebe4da; }
+.tool-drawer-panel > details { padding-block: 3px; }
+.tool-drawer-panel > details > summary { border-radius: 6px; }
+.tool-drawer-panel > details > summary:hover { background: #f4eee6; }
+.tool-drawer-group { display: grid; gap: 2px; padding: 2px 4px 6px; }
+.tool-drawer-group > button {
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: start;
+}
+.tool-drawer-group > button:hover { background: #f4eee6; }
+.tool-drawer-group > [hidden] { display: none; }

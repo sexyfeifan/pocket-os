@@ -162,7 +162,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   await startServer({ editorPassword: 'test-editor-only', viewerPassword: '' });
   status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: true });
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', '/forms.css', '/publish-badge.css', '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css', '/html2canvas.min.js', path, ...aiGuideRoutes]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', '/forms.css', '/publish-badge.css', '/tool-drawer.js', '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css', '/html2canvas.min.js', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 200, route);
   }
   const home = await (await fetch(base + '/')).text();
@@ -172,6 +172,8 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.match(home, /href="\/forms\.css"/);
   assert.match(home, /href="\/publish-badge\.css"/);
   assert.match(home, /id="export-view-image"/);
+  assert.match(home, /<details class="tool-drawer" data-tool-drawer>[\s\S]+?id="sync-calendar"/);
+  assert.doesNotMatch(home.match(/<div class="viewer-tools"[^>]*>([\s\S]*?)<\/div>/)?.[1] || '', /导出/);
   assert.match(home, /id="export-image-dialog"/);
   assert.match(home, /name="layout"[^>]*><option value="table">排期明细表<\/option><option value="panorama">连续时间轴/);
   assert.match(home, /name="action" value="preview">在新页预览/);
@@ -185,6 +187,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.equal(admin.status, 200);
   const adminPage = await admin.text();
   assert.match(adminPage, /id="export-view-image"/);
+  assert.match(adminPage, /<details class="tool-drawer" data-tool-drawer>[\s\S]+?id="export-view-image"/);
   assert.match(adminPage, /id="export-image-dialog"/);
   assert.match(adminPage, /id="edit-card-content"/);
   assert.match(adminPage, /href="\/ai" target="_blank" rel="noopener"[^>]*>AI 读取指南/);

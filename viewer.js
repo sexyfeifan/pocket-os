@@ -80,14 +80,12 @@
     const start = S.addDays(first,-weekday), count = week ? 7 : 42, end = S.addDays(start,count-1);
     $('date-label').textContent = week ? `${start} ~ ${end}` : anchor.slice(0,7);
     const events = W.events(items,start,end,true);
-    const mode = week ? 'week' : 'month';
-    const period = PocketScheduleCalendar.periodBounds(anchor, mode);
-    const actions = `<div class="calendar-actions"><p class="help">点击日期查看当天全部安排，点击节点查看项目。</p><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-${mode}" data-schedule-image-from="${period.start}" data-schedule-image-to="${period.end}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出当前${week ? '周历' : '月历'}</button></div>`;
-    if (week && innerWidth <= 640) return `${actions}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
+    const help = '<p class="help calendar-help">点击日期查看当天全部安排，点击节点查看项目。</p>';
+    if (week && innerWidth <= 640) return `${help}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
       const day=S.addDays(start,i),rows=events.filter(e=>e.start<=day&&e.end>=day);
       return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3><button data-day="${day}">${day} · 周${['一','二','三','四','五','六','日'][i]}${day===today()?' · 今天':''}</button></h3>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无安排</p>'}</section>`;
     }).join('')}</div>`;
-    return `${actions}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
+    return `${help}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
       return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}"><button class="day-number" data-day="${day}" aria-label="查看 ${day} 的安排">${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}</button>${rows.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${rows.length>4 ? `<button class="event" data-day="${day}">另有 ${rows.length-4} 项，展开全部</button>` : ''}</div>`;
     }).join('')}</div></div>`;
@@ -98,8 +96,7 @@
     if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(initialDay,innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
     const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
-    const exportButton = single ? '' : '<button type="button" data-schedule-image-export data-schedule-image-layout="panorama" aria-haspopup="dialog" aria-controls="export-image-dialog">导出连续时间轴</button>';
-    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label>${exportButton}</div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
+    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
   function panorama(items) {
     return timelinePanel(panoramaOrder(items),'panorama');
@@ -118,8 +115,10 @@
     const base = team.length > 3 || team.some(role => role.people.length > 3)
       ? expandable('team', '项目班底', lines(team))
       : lines(team);
-    const dated = days.length ? expandable('days', '按日安排 · ' + days.length + ' 天', days.map(day => `<div class="timeline-staff-day"><time datetime="${esc(day.date)}">${esc(day.date)}</time>${lines(day.roles)}</div>`).join('')) : '';
-    return `<div class="timeline-staff">${base}${dated}</div>`;
+    const dayRow = day => `<div class="timeline-staff-day"><time datetime="${esc(day.date)}">${esc(day.date)}</time>${lines(day.roles)}</div>`;
+    const remaining = days.slice(0, -1);
+    const dated = days.length ? dayRow(days.at(-1)) : '';
+    return `<div class="timeline-staff">${base}${dated}${remaining.length ? expandable('days', '其他按日安排 · ' + remaining.length + ' 天', remaining.map(dayRow).join('')) : ''}</div>`;
   }
 
   if (internal) {
@@ -235,6 +234,21 @@
     const scroll = document.querySelector('#content .calendar-scroll');
     const position = scroll ? [scroll.scrollLeft,scroll.scrollTop] : [0,0];
     const items = filtered();
+    const exportCurrent = $('export-current-view');
+    exportCurrent.hidden = !items.length || !['calendar','panorama'].includes(view);
+    if (view === 'calendar') {
+      const mode = $('calendar-mode').value === 'week' ? 'week' : 'month';
+      const period = PocketScheduleCalendar.periodBounds(anchor, mode);
+      exportCurrent.textContent = mode === 'week' ? '导出当前周历' : '导出当前月历';
+      exportCurrent.dataset.scheduleImageLayout = 'calendar-' + mode;
+      exportCurrent.dataset.scheduleImageFrom = period.start;
+      exportCurrent.dataset.scheduleImageTo = period.end;
+    } else if (view === 'panorama') {
+      exportCurrent.textContent = '导出连续时间轴';
+      exportCurrent.dataset.scheduleImageLayout = 'panorama';
+      delete exportCurrent.dataset.scheduleImageFrom;
+      delete exportCurrent.dataset.scheduleImageTo;
+    }
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
     $('date-controls').hidden=!['calendar','panorama'].includes(view) || Boolean(projectScope && !items.length);
     $('calendar-mode').hidden=view!=='calendar'; $('zoom').hidden=view!=='panorama';

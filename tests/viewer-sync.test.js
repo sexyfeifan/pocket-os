@@ -16,7 +16,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        value: '', textContent: '', innerHTML: '', checked: false, classList: { toggle() {} },
+        value: '', textContent: '', innerHTML: '', checked: false, dataset: {}, classList: { toggle() {} },
         addEventListener() {}, querySelectorAll: () => [], querySelector: () => null
       });
     }
@@ -172,6 +172,11 @@ test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用�
   assert.equal(client.element('project-scope-name').textContent, '仅查看：同名项目');
   assert.equal(client.element('clear-project-scope').href, '/view?view=calendar');
   assert.deepEqual(client.imageProjectIds(), ['fictional-project']);
+  const exportCurrent = client.element('export-current-view');
+  assert.equal(exportCurrent.textContent, '导出当前月历');
+  assert.equal(exportCurrent.dataset.scheduleImageFrom, '2026-12-01');
+  assert.equal(exportCurrent.dataset.scheduleImageTo, '2026-12-31');
+  assert.doesNotMatch(client.element('content').innerHTML, /导出当前月历/);
 
   client.click({ dataset: { view: 'panorama' }, hasAttribute: () => false });
   assert.equal(client.address(), '/view?view=panorama&project=fictional-project');
@@ -180,6 +185,8 @@ test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用�
   assert.match(client.panorama.innerHTML, /data-topic="fictional-project"/);
   assert.doesNotMatch(client.panorama.innerHTML, /data-topic="other-project"/);
   assert.deepEqual(client.imageProjectIds(), ['fictional-project']);
+  assert.equal(exportCurrent.dataset.scheduleImageLayout, 'panorama');
+  assert.equal(exportCurrent.dataset.scheduleImageFrom, undefined);
 });
 
 test('不可见项目的直达范围不会展开所有项目，未知视图回到普通偏好', async () => {

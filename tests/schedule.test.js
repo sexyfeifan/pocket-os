@@ -95,10 +95,13 @@ test('工作台排期表沿用列表筛选，项目编辑只导出当前项目�
   assert.deepEqual(exportedIds(), ['done']);
   a.run(`currentView = 'edit'; selectedTopicId = 'other';`);
   assert.deepEqual(exportedIds(), ['other']);
-  assert.match(a.run(`projectEditorHtml(appState.topics.find(topic => topic.id === selectedTopicId))`), /id="export-project-image"/);
+  a.run('refreshDrawerExports()');
+  assert.equal(a.element('export-view-image').textContent, '导出本项目排期表 PNG');
+  assert.equal(a.element('export-project-calendar').hidden, false);
   a.run(`selectedTopicId = 'deferred';`);
   assert.deepEqual(exportedIds(), []);
-  assert.doesNotMatch(a.run(`projectEditorHtml(appState.topics.find(topic => topic.id === selectedTopicId))`), /id="export-project-image"/);
+  a.run('refreshDrawerExports()');
+  assert.equal(a.element('export-project-calendar').hidden, true);
 });
 test('修改和清除发片日会原地刷新编辑头部、日历与日期输入框', () => {
   const a = app();

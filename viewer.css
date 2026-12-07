@@ -10,7 +10,6 @@
 .viewer-actions a,.viewer-tools button{display:inline-flex;min-height:44px;align-items:center;font-size:13px;white-space:nowrap}
 .viewer-actions .viewer-login{color:#fff;background:#524235;border-color:#524235}
 .viewer-actions .viewer-login:hover{background:#684f3e;border-color:#684f3e}
-.viewer-tools .sync-btn:hover{background:#684f3e;color:#fff}
 #export-image-scope{margin:0;font-weight:600}
 @media(max-width:560px){#export-image-dialog .form-actions button{width:100%}}
 main{padding-block-start:18px}
@@ -63,9 +62,6 @@ dialog{width:min(1160px,96vw)}.dialog-top{position:sticky;top:-24px;padding:8px 
 @media(max-width:640px){.timeline-tools{gap:6px}.timeline-tools strong{width:100%}.timeline-tools button{font-size:12px;padding:6px 8px}.timeline-tools label{width:100%}.timeline-empty{left:125px;width:175px}.detail-project-card{padding:14px}.dialog-top{top:-18px}}
 .viewer-node-state{display:block;font-size:10px;font-weight:400;color:var(--muted);white-space:normal}.node time{overflow-wrap:anywhere}.time-label .viewer-node-state{color:var(--brand)}
 
-/* ===== 导出日历 ===== */
-.sync-btn{font-size:13px;padding:8px 14px;background:var(--brand);color:white;border:0;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.sync-btn:hover{opacity:0.9}
 .edit-login{border:1px solid var(--line);border-radius:9px;padding:8px 13px;color:var(--ink);background:var(--paper);text-decoration:none;white-space:nowrap}
 .edit-login:hover{background:var(--soft);border-color:#cdb8a4}
 .edit-login:focus-visible{outline:3px solid #caa281;outline-offset:2px}
@@ -111,9 +107,9 @@ dialog{width:min(1160px,96vw)}.dialog-top{position:sticky;top:-24px;padding:8px 
 .timeline-head{display:flex;align-items:stretch}
 .timeline-head .timeline-name{display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .timeline-date{display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
-.calendar-actions{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}
-.calendar-actions button,.detail-view-links button{min-height:44px}
-.calendar-actions .help{margin:0}
+.calendar-help{margin:0 0 10px}
+.detail-view-links button{min-height:44px}
+footer{padding-bottom:60px}
 .timeline-row{display:flex;align-items:stretch;min-height:80px}
 .tracks{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 

@@ -155,9 +155,6 @@
 .workflow-toolbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:36px}
 .workflow-toolbar input[type=checkbox]{flex:none;min-width:0;padding:0}
 .workflow-toolbar select.form-control{inline-size:auto}
-.workflow-toolbar .schedule-image-export-button{margin-inline-start:auto}
-.workflow-toolbar .schedule-image-export-button,.editor-top .schedule-image-export-button{min-height:44px;white-space:nowrap;background:#f7f1e8;color:#6e4931;border-color:#e5d6c8;font-weight:650}
-.workflow-toolbar .schedule-image-export-button:hover,.editor-top .schedule-image-export-button:hover{background:#eddfd1}
 .workbench-schedule-export{width:min(600px,94vw);border:1px solid #e8e4dc;border-radius:16px;background:#faf7f2;color:#4a3c31}
 .workbench-schedule-export::backdrop{background:#21170e66}
 .workbench-schedule-export h2{font-size:17px;font-weight:650}
@@ -165,25 +162,24 @@
 .workbench-schedule-export p{margin:0}
 .workbench-schedule-export #export-image-scope{font-size:14px;font-weight:650}
 .workbench-schedule-export #export-image-status:empty{display:none}
-.workbench-schedule-export button:focus-visible,.schedule-image-export-button:focus-visible{outline:2px solid #996b49;outline-offset:2px}
+.workbench-schedule-export button:focus-visible{outline:2px solid #996b49;outline-offset:2px}
 .deferred-projects{margin:0 0 8px;border:1px solid #e4d5c4;border-radius:8px;background:#f8f3eb}
 .deferred-projects summary{padding:10px 8px;min-height:44px;cursor:pointer;color:#644933;font-size:13px;font-weight:650}
 .deferred-projects summary span{margin-inline-start:4px;padding:1px 6px;background:#efe2d2;border-radius:10px;font-variant-numeric:tabular-nums}
 .deferred-projects .topic-item{width:calc(100% - 8px);margin-inline:4px}
-.sidebar-integrations summary{padding:8px;border-radius:8px;color:#6e5747;cursor:pointer;font-size:12px}
-.sidebar-integrations summary:hover{background:#f7f1e8}
+.workbench-save-footer{display:flex;flex-wrap:wrap;border-top:1px solid #e8e4dc;padding-bottom:62px}
+#workspace-main{padding-bottom:62px}
 #workflow-toolbar[hidden]{display:none}
 @media(max-width:768px){
   .workspace-header{padding-inline:10px}
   .workspace-menu{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;border:1px solid #e8e4dc}
+  .workbench-save-footer{padding-bottom:8px}
 }
 @media(max-width:640px){
   .workflow-toolbar{padding-inline:12px}
   .workflow-toolbar input[type=search]{flex-basis:100%}
 }
 @media(max-width:400px){
-  .editor-top:has(.schedule-image-export-button){align-items:flex-start;gap:8px;flex-wrap:wrap}
-  .editor-top:has(.schedule-image-export-button) .editor-top-actions{justify-content:flex-start}
   .workbench-schedule-export .form-actions>*{flex:1;white-space:nowrap}
 }
 

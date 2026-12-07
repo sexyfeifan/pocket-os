@@ -11,6 +11,7 @@
 .staff-directory-heading,
 .staff-directory-list > li,
 .staff-binding,
+.staff-day-header,
 .staff-actions {
   display: flex;
   flex-wrap: wrap;
@@ -20,7 +21,8 @@
 
 .staff-directory-heading,
 .staff-directory-list > li,
-.staff-binding {
+.staff-binding,
+.staff-day-header {
   justify-content: space-between;
 }
 
@@ -29,13 +31,15 @@
 .staff-directory-list { list-style: none; padding: 0; margin: 0; }
 .staff-directory-list > li { padding: 9px 0; border-block-end: 1px solid #eee8df; min-width: 0; }
 .staff-directory-list small,
-.staff-choice small {
+.staff-choice small,
+.staff-binding small {
   display: block;
   color: #70655a;
   font-size: 12px;
 }
 .staff-directory-list small:empty,
 .staff-choice small:empty,
+.staff-result:empty,
 .staff-dialog #staff-dialog-status:empty { display: none; }
 .staff-directory-list strong,
 .staff-choice span,
@@ -44,17 +48,25 @@
 .staff-directory-list > li > span,
 .staff-binding > span { flex: 1 1 180px; min-width: 0; }
 
-.staff-project .staff-actions { margin-block-start: 10px; }
-.staff-project #project-staff-summary:empty + .staff-actions { margin-block-start: 0; }
-.staff-project #project-staff-summary > strong { font-size: 13px; }
 .staff-project .editor-section__content { min-width: 0; }
+.staff-project, .staff-day { scroll-margin-block: 24px; }
+.staff-project:focus, .staff-day:focus { outline: 2px solid #a17351; outline-offset: 3px; }
+.staff-result { margin-block: 12px; padding: 8px 12px; border-radius: 8px; background: #eaf2e8; color: #375438; font-size: 13px; }
+.staff-empty { margin-block-start: 12px; }
+.staff-rosters { margin-block-start: 16px; }
+.staff-rosters h4 { font-size: 14px; font-weight: 650; margin: 0 0 8px; }
+.staff-rosters h4 small { padding-inline-start: 5px; color: #70655a; font-weight: 400; }
+.staff-day-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.staff-day { min-width: 0; padding: 10px 12px; border: 1px solid #e8e4dc; border-radius: 8px; background: #fbfaf7; }
+.staff-day-header h5 { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.staff-day-header .editor-button { padding-inline: 8px; }
 .staff-summary { margin: 5px 0 8px; font-size: 13px; }
 .staff-summary > div { display: grid; grid-template-columns: minmax(42px, 56px) minmax(0, 1fr); gap: 6px; padding: 3px 0; }
 .staff-summary dt { color: #70655a; }
 .staff-summary dd { margin: 0; font-weight: 550; }
 .staff-days { border-block-start: 1px solid #eee8df; padding-block-start: 7px; margin-block-start: 8px; }
 .staff-days > summary { cursor: pointer; display: list-item; }
-.staff-day, .staff-binding { padding: 8px 0; border-block-start: 1px solid #f2ede7; }
+.staff-binding { font-size: 13px; padding: 8px 0; border-block-start: 1px solid #f2ede7; }
 
 .staff-dialog {
   width: min(640px, 94vw);

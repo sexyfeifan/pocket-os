@@ -217,7 +217,6 @@ function projectEditorHtml(t) {
   const deferred = W.isProjectDeferred(t);
   return `<article id="card-${t.id}" class="project-editor topic-card">
   <div class="editor-top"><span>${deferred?'项目已延期':'编辑项目'}</span><div class="editor-top-actions">
-    ${deferred?'':'<button id="export-project-image" type="button" class="schedule-image-export-button" data-schedule-image-export aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目排期表</button>'}
     ${deferred||!t.completed?`<button type="button" class="project-defer-button" onclick="openProjectDeferral('${t.id}')">${deferred?'恢复项目':'延期项目'}</button>`:''}
     <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
   </div></div>
@@ -260,11 +259,12 @@ function projectEditorHtml(t) {
 
   ${typeof PocketStaffUI==='object'?PocketStaffUI.projectHtml(t):''}
   <section class="editor-calendar-section">
-    <div class="editor-section-head"><h3>项目日历</h3>${!PocketWorkflow.isProjectDeferred(t)?`<button type="button" class="editor-button" data-schedule-image-export data-schedule-image-layout="calendar-month">导出本项目日历</button>`:''}<button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
+    <div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
-      <button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步通告':'绑定拍摄通告'}</button>
+      <button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>
+      ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'导入通告人员',date:cb?.shootStart}):''}
       <button type="button" class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
     </div>
   </section>
@@ -290,11 +290,13 @@ function projectEditorHtml(t) {
 
   ${cb?`<details id="bound-canbox" class="accordion-row" data-remember>
     <summary class="accordion-row__title">
-      <span class="accordion-row__label">已绑定拍摄通告</span>
+      <span class="accordion-row__label">拍摄排期关联的通告</span>
     </summary>
     <p class="workflow-help">${escapeHtml(PocketWorkflow.rangeText(cb.shootSegments||cb.segments||detectShootSegments(cb.dates||[])))}</p>
     ${canboxMetadata(cb)}
+    <p class="workflow-help">名单以「项目实施人员」里按日期保存的记录为准。</p>
     <div class="workflow-fields">
+      ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'从已绑通告导入当天人员',date:cb.shootStart}):''}
       <button class="editor-button" onclick="importShootDates('${t.id}')">预览应用拍摄日期</button>
       <button class="editor-button" onclick="unlinkCanbox('${t.id}')">解除绑定</button>
     </div>
