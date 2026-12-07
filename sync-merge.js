@@ -1,10 +1,10 @@
 // Topic merge rules shared by the workbench and its regression tests.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./schedule'));
-  else root.PocketSyncMerge = factory(root.PocketSchedule);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (schedule) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./schedule'), require('./node-order'));
+  else root.PocketSyncMerge = factory(root.PocketSchedule, root.PocketNodeOrder);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (schedule, order) {
   const metadataKeys = [
-    'id', '_version', '_syncEpoch', 'createdAt', 'updatedAt', 'scheduleHistory',
+    'id', '_version', '_syncEpoch', 'createdAt', 'updatedAt', 'scheduleHistory', 'orderHistory',
     'feishuBinding', 'integrationHistory', 'integrationReceipts'
   ];
   const fieldLabels = {
@@ -78,7 +78,7 @@
   function scheduleDates(topic) {
     return {
       publishDate: topic.publishDate || '',
-      steps: Object.fromEntries(topic.productionSteps.map(step => [step.key, schedule.ranges(step)]))
+      steps: Object.fromEntries(topic.productionSteps.map(step => [step.key, schedule.ranges(step)]).filter(([, ranges]) => ranges.length))
     };
   }
 
@@ -125,27 +125,45 @@
     }
 
     const orders = sources.map(stepKeys);
+    const nodes = orders.every(Boolean) ? sources.map(topic => new Map(topic.productionSteps.map(step => [step.key, step]))) : null;
     const scheduleKeys = ['productionSteps', 'publishDate'];
-    if (!orders.every(Boolean) || !same(orders[0], orders[1]) || !same(orders[0], orders[2])) {
+    const removedWhileEdited = nodes && orders[0].some(key => {
+      const [before, current, remote] = nodes.map(map => map.get(key));
+      return (!current && remote && !same(before, remote)) || (!remote && current && !same(before, current));
+    });
+    if (!nodes || removedWhileEdited) {
       reconcile('schedule', '制作节点、顺序和发布日期', 'schedule', sources.map(topic => subset(topic, scheduleKeys)), value => {
         for (const key of scheduleKeys) set(result, key, value[key]);
       });
     } else {
-      if (!orders[0].includes('publish')) {
+      let nextOrder = orders[2];
+      reconcile('step-order', '制作节点顺序', 'order', orders, value => { nextOrder = value; });
+      const merged = new Map(nodes[2]);
+      const allKeys = [...new Set(orders.flat())];
+      if (!allKeys.includes('publish')) {
         reconcile('publishDate', '发布日期', 'field', sources.map(topic => topic.publishDate), value => set(result, 'publishDate', value));
       }
-      for (const [index, key] of orders[0].entries()) {
-        const steps = sources.map(topic => topic.productionSteps[index]);
-        const label = steps[1].name || steps[2].name || key;
+      for (const key of allKeys) {
+        const steps = nodes.map(map => map.get(key));
+        const contents = steps.map(step => step && Object.fromEntries(Object.entries(step).filter(([field]) => field !== 'orderRole')));
+        const label = steps[1]?.name || steps[2]?.name || steps[0]?.name || key;
+        let content = contents[2], identity = steps[2]?.orderRole;
         if (key === 'publish') {
-          const values = sources.map((topic, i) => ({ step: steps[i], publishDate: topic.publishDate }));
+          const values = sources.map((topic, i) => ({ step: contents[i], publishDate: topic.publishDate }));
           reconcile('step:publish', label + '节点和发布日期', 'publish', values, value => {
-            result.productionSteps[index] = clone(value.step);
+            content = value.step;
             set(result, 'publishDate', value.publishDate);
           });
         } else {
-          reconcile('step:' + key, label + '节点', 'step', steps, value => { result.productionSteps[index] = clone(value); });
+          reconcile('step:' + key, label + '节点', 'step', contents, value => { content = value; });
         }
+        reconcile('step-role:' + key, label + '的节点来源', 'field', steps.map(step => step?.orderRole), value => { identity = value; });
+        if (content) merged.set(key, identity === undefined ? content : { ...content, orderRole: identity });
+        else merged.delete(key);
+      }
+      result.productionSteps = nextOrder.filter(key => merged.has(key)).map(key => merged.get(key));
+      for (const [key, step] of merged) {
+        order.insertStep(result.productionSteps, step, orders[1].includes(key) ? orders[1] : orders[2]);
       }
     }
     if (conflicts.length) return { conflicts };

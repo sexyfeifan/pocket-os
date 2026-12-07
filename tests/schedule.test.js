@@ -24,7 +24,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', dataset: {},
-      style: {}, classList: { add() {}, remove() {}, toggle() {} }, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelectorAll: () => [] });
+      style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelectorAll: () => [] });
     return elements.get(id);
   }
   function createElement(tag) {
@@ -37,8 +37,8 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
     };
   }
   const context = vm.createContext({ console, PocketSchedule: schedule, PocketWorkflow: require('../workflow'),
-    PocketSyncMerge: require('../sync-merge'), PocketDraftStore: require('../draft-store'),
-    PocketCanbox: require('../canbox-model'), structuredClone,
+    PocketSyncMerge: require('../sync-merge'), PocketNodeOrder: require('../node-order'), PocketDraftStore: require('../draft-store'),
+    PocketCanbox: require('../canbox-model'), PocketTimeline: require('../timeline'), structuredClone,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, requestAnimationFrame() {},
     document: { addEventListener() {}, removeEventListener() {}, activeElement: null,
       getElementById: element, querySelector: () => element('query'), querySelectorAll: () => [],
@@ -58,7 +58,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
       {key:'script',name:'脚本',startDate:'2026-09-01',endDate:'2026-09-02',duration:2,done:true},
       {key:'shoot',name:'拍摄',startDate:'2026-09-03',endDate:'2026-09-08',duration:3,segments:[{start:'2026-09-03',end:'2026-09-04'},{start:'2026-09-08',end:'2026-09-08'}]},
       {key:'acopy',name:'ACO',startDate:'2026-09-09',endDate:'2026-09-11',duration:3},
-      {key:'custom_review',name:'审片',startDate:'2026-09-12',endDate:'2026-09-12',duration:1},
+      {key:'custom_review',name:'审片',orderRole:'custom',startDate:'2026-09-12',endDate:'2026-09-12',duration:1},
       {key:'publish',name:'发布',startDate:'2026-09-20',endDate:'2026-09-20',duration:1}
     ]}]; selectedTopicId = 'test';`, context);
   return { context, element, realEditorRender, run: code => vm.runInContext(code, context),
@@ -98,9 +98,9 @@ test('具体延期只改当前节点并撤回其人工确认，无效日期不�
   assert.equal(a.data().publishDate,'2026-09-20');
 });
 test('标为不适用可恢复原日期，发布字段一致；日期撤销保留后来添加的暂停',()=>{
-  const a=app();a.run("setNodeSkipped('test',4)");assert.equal(a.data().publishDate,'');
-  a.run("setNodeSkipped('test',4)");assert.equal(a.data().publishDate,'2026-09-20');
-  a.run("updateStepDate('test',2,'startDate','2026-09-10');appState.topics[0].productionSteps[2].exception={kind:'paused'};undoSchedule('test')");
+  const a=app();a.run("setNodeSkipped('test','publish')");assert.equal(a.data().publishDate,'');
+  a.run("setNodeSkipped('test','publish')");assert.equal(a.data().publishDate,'2026-09-20');
+  a.run("updateStepDate('test','acopy','startDate','2026-09-10');appState.topics[0].productionSteps[2].exception={kind:'paused'};undoSchedule('test')");
   assert.equal(a.data().productionSteps[2].exception.kind,'paused');
 });
 test('工作台色块与概览一致，多段拍摄尚有后续段不误报前段延期',()=>{
@@ -223,19 +223,23 @@ test('模板和复制项目只保留结构，不复制日期、完成状态、�
 test('逐项预览只修改勾选节点，过期预览不能覆盖更新后的排期',()=>{
   const a=app(),before=a.data();
   a.run("openScheduleReview(appState.topics[0],{script:{name:'脚本',ranges:[{start:'2026-10-01',end:'2026-10-02'}]},acopy:{name:'ACO',ranges:[{start:'2026-10-03',end:'2026-10-03'}]}})");
-  a.context.document.querySelectorAll=()=>[{dataset:{reviewIndex:'1'}}];
+  a.context.document.querySelectorAll=selector=>selector==='[data-review-index]:checked'?[{dataset:{reviewIndex:'1'}}]:[];
   a.run('applyScheduleReview()');
   assert.deepEqual(a.data().productionSteps[0],before.productionSteps[0]);
   assert.equal(a.data().productionSteps[2].startDate,'2026-10-03');
-  a.run("openScheduleReview(appState.topics[0],{script:{name:'脚本',ranges:[{start:'2026-11-01',end:'2026-11-02'}]}}); updateStepDate('test',2,'endDate','2026-10-05')");
-  a.context.document.querySelectorAll=()=>[{dataset:{reviewIndex:'0'}}];a.run('applyScheduleReview()');
+  a.run("openScheduleReview(appState.topics[0],{script:{name:'脚本',ranges:[{start:'2026-11-01',end:'2026-11-02'}]}}); updateStepDate('test','acopy','endDate','2026-10-05')");
+  a.context.document.querySelectorAll=selector=>selector==='[data-review-index]:checked'?[{dataset:{reviewIndex:'0'}}]:[];a.run('applyScheduleReview()');
   assert.deepEqual(a.data().productionSteps[0],before.productionSteps[0]);
 });
 
 test('排期确认不会更改项目状态；改期撤回确认，排序不撤回确认',()=>{
   const a=app();a.run("appState.topics[0].lifecycle='feedback';confirmNewSchedule('test')");
   assert.equal(a.data().scheduleConfirmed,true);assert.equal(a.data().lifecycle,'feedback');
-  a.run("moveStepOrder('test',0,1)");assert.equal(a.data().scheduleConfirmed,true);
+  const original = a.data();
+  a.run("moveStepOrder('test','shoot','script')");assert.deepEqual(a.data(), original);
+  a.run("moveStepOrder('test','custom_review','shoot')");assert.equal(a.data().scheduleConfirmed,true);
+  assert.deepEqual(a.data().productionSteps, [original.productionSteps[0], original.productionSteps[3], original.productionSteps[1], original.productionSteps[2], original.productionSteps[4]]);
+  a.run("undoSchedule('test')");assert.deepEqual(a.data().productionSteps,original.productionSteps);assert.equal(a.data().scheduleConfirmed,true);
   a.run("updatePublishDate('test','2026-10-01')");assert.equal(a.data().scheduleConfirmed,false);assert.equal(a.data().lifecycle,'feedback');
 });
 
@@ -273,7 +277,7 @@ test('拖动第二拍摄段只移动所选段，支持自定义节点，禁止�
 
 test('直接日期编辑、前后移和缩放只修改当前节点，撤销恢复日期', () => {
   const a = app(), before = a.data();
-  a.run("updateStepDate('test',2,'endDate','2026-09-25'); delayStep('test',2,-1)");
+  a.run("updateStepDate('test','acopy','endDate','2026-09-25'); delayStep('test','acopy',-1)");
   assert.deepEqual(a.data().productionSteps.filter(s => s.key !== 'acopy'), before.productionSteps.filter(s => s.key !== 'acopy'));
   a.run("ganttResizeStart({preventDefault(){},stopPropagation(){},clientX:0},'test','acopy','right'); ganttResizeMove({clientX:CELL_W*2}); ganttResizeEnd()");
   assert.equal(a.data().productionSteps[2].endDate, '2026-09-26');
@@ -283,19 +287,19 @@ test('直接日期编辑、前后移和缩放只修改当前节点，撤销恢�
 
 test('发布节点在所有操作后保持同一天且与发布日期一致', () => {
   const a = app(), before = a.data().productionSteps.slice(0,4);
-  a.run("updatePublishDate('test','2026-09-05'); delayStep('test',4,1)");
+  a.run("updatePublishDate('test','2026-09-05'); delayStep('test','publish',1)");
   assert.equal(a.data().publishDate, '2026-09-06');
   assert.equal(a.data().productionSteps[4].endDate, '2026-09-06');
-  a.run("clearStep('test',4)"); assert.equal(a.data().publishDate, '');
+  a.run("clearStep('test','publish')"); assert.equal(a.data().publishDate, '');
   a.run("undoSchedule('test')"); assert.equal(a.data().publishDate, '2026-09-06');
   assert.deepEqual(a.data().productionSteps.slice(0,4), before);
 });
 
 test('无效日期或拍摄段重叠会拒绝，原排期不变；清空不会留下幽灵拍摄段', () => {
   const a = app(), before = a.data();
-  a.run("updateStepDate('test',0,'endDate','2026-02-30'); updateStepSegmentDate('test',1,1,'start','2026-09-04')");
+  a.run("updateStepDate('test','script','endDate','2026-02-30'); updateStepSegmentDate('test','shoot',1,'start','2026-09-04')");
   assert.deepEqual(a.data(), before);
-  a.run("clearStep('test',1)");
+  a.run("clearStep('test','shoot')");
   assert.equal(schedule.ranges(a.data().productionSteps[1]).length, 0);
   a.run("undoSchedule('test')");
   assert.deepEqual(a.data().productionSteps, before.productionSteps);
@@ -303,7 +307,7 @@ test('无效日期或拍摄段重叠会拒绝，原排期不变；清空不会�
 
 test('节点可任意顺序完成；删除和排序在重新加载时不会还原', async () => {
   const a = app();
-  a.run("toggleStep('test',3); moveStepOrder('test',3,-1); deleteStep('test','script')");
+  a.run("toggleStep('test',3); moveStepOrder('test','custom_review','acopy'); deleteStep('test','script')");
   assert.equal(a.data().productionSteps.find(s => s.key === 'custom_review').done, true);
   const saved = a.data();
   a.context.fetch = async () => ({ ok: true, json: async () => ({topics:[saved],settings:{}}) });
@@ -333,7 +337,7 @@ test('保存中继续编辑会顺序保存，版本号连续，不取消在途�
   };
   a.run("markDirty('test')");
   const first = a.run('flushSave()');
-  a.run("updateStepDate('test',2,'endDate','2026-09-24')");
+  a.run("updateStepDate('test','acopy','endDate','2026-09-24')");
   const coalesced = a.run('flushSave()');
   assert.equal(requests.length, 1);
   release(); await first; await coalesced;
@@ -392,12 +396,12 @@ test('跨设备调整节点顺序和名称时，保留聚焦的输入并核对�
   a.context.actualEditorRender = a.realEditorRender;
   a.run("renderedTopicId = 'test'; ganttStartDate = '2026-09-01'; renderAll = renderEditPage = actualEditorRender; _sseSource = {}");
   const steps = structuredClone(base.productionSteps);
-  const [renamed] = steps.splice(2, 1);
-  renamed.name = '远端剪辑';
-  steps.splice(1, 0, renamed);
+  steps.find(step => step.key === 'acopy').name = '远端剪辑';
+  const [moved] = steps.splice(3, 1);
+  steps.splice(1, 0, moved);
   a.context.fetch = async () => reply({ topics: [{ ...base, _version: 2, productionSteps: steps }] });
   await a.run("refreshSyncedTopics(_sseSource, { id:'test' })");
-  assert.equal(a.data().productionSteps[1].key, 'acopy');
+  assert.equal(a.data().productionSteps[1].key, 'custom_review');
   assert.equal(newInput.value, oldInput.value);
   assert.equal(newInput.dataset.nodeBaseline, 'ACO');
   assert.deepEqual(newInput.selection, [3, 4]);
@@ -407,11 +411,11 @@ test('跨设备调整节点顺序和名称时，保留聚焦的输入并核对�
   a.run('commitEditorNodeName(renamedNode)');
   assert.match(confirmation, /远端剪辑/);
   assert.equal(newInput.value, '远端剪辑');
-  assert.equal(a.data().productionSteps[1].name, '远端剪辑');
+  assert.equal(a.data().productionSteps.find(step => step.key === 'acopy').name, '远端剪辑');
   a.context.document.activeElement = null;
   newInput.value = '确认采用本机名称';
   a.run('commitEditorNodeName(renamedNode)');
-  assert.equal(a.data().productionSteps[1].name, newInput.value);
+  assert.equal(a.data().productionSteps.find(step => step.key === 'acopy').name, newInput.value);
   assert.equal(a.data().productionSteps[2].name, '拍摄');
 });
 
@@ -440,7 +444,7 @@ test('409 后使用最新版本重试独立变更，其他设备的备注和多�
     return writes.length === 1 ? reply({serverTopic: server}, 409) : reply({topic: {...posted, _version: 3}});
   };
   await a.run('loadData()');
-  a.run("updateStepSegmentDate('test',1,1,'end','2026-09-09')");
+  a.run("updateStepSegmentDate('test','shoot',1,'end','2026-09-09')");
   await a.run('flushSave()');
   assert.equal(a.run('_topicConflicts.size'), 0);
   assert.equal(a.data()._version, 2);
@@ -654,14 +658,14 @@ test('通告绑定只补空拍摄节点，不覆盖现有拍摄或其他节点',
   const a = app(), before = a.data();
   a.run("canboxProjects=[{name:'通告',dates:['2026-10-01','2026-10-03']}]; canboxSelected=new Set([0]); bindCanboxSelected()");
   assert.deepEqual(a.data().productionSteps, before.productionSteps);
-  a.run("clearStep('test',1); bindCanboxSelected()");
+  a.run("clearStep('test','shoot'); bindCanboxSelected()");
   assert.equal(a.data().productionSteps[1].segments.length, 2);
   assert.deepEqual(a.data().productionSteps.filter(s=>s.key!=='shoot'), before.productionSteps.filter(s=>s.key!=='shoot'));
 });
 
 test('撤销日期修改保留随后更改的节点名称和完成状态', () => {
   const a = app();
-  a.run("delayStep('test',2,1); updateStepName('test','acopy','剪辑初版'); toggleStep('test',2); undoSchedule('test')");
+  a.run("delayStep('test','acopy',1); updateStepName('test','acopy','剪辑初版'); toggleStep('test',2); undoSchedule('test')");
   assert.equal(a.data().productionSteps[2].name, '剪辑初版');
   assert.equal(a.data().productionSteps[2].done, true);
   assert.equal(a.data().productionSteps[2].startDate, '2026-09-09');
@@ -805,7 +809,7 @@ test('TML 兼容旧跨年、月日、简写和旧版重叠工序导出的重复�
 
 test('改动 TML 文本后须重新预览，选择导入不适用节点也保留其状态', () => {
   const a = app();
-  a.run("setNodeSkipped('test',2); openTmlModal('test')");
+  a.run("setNodeSkipped('test','acopy'); openTmlModal('test')");
   a.element('tml-input').value = 'ACO 2028-04-15';
   a.run('parseTml()');
   assert.equal(a.run('tmlParsed.steps.acopy.selected'), false);
@@ -822,9 +826,9 @@ test('改动 TML 文本后须重新预览，选择导入不适用节点也保留
 test('旧排期历史保留不适用日期，新历史可还原当时的适用性和发布约束', () => {
   const a = app(), original = a.data();
   a.run(`const t = appState.topics[0];
-    setNodeSkipped('test',4);
+    setNodeSkipped('test','publish');
     const skipped = PocketWorkflow.snapshot(t);
-    setNodeSkipped('test',4);
+    setNodeSkipped('test','publish');
     const active = PocketWorkflow.snapshot(t);
     t.scheduleHistory = [
       {id:'new-skipped',before:skipped,changes:PocketWorkflow.diff(skipped,active)},
@@ -849,7 +853,7 @@ test('应用通告日期预览对不适用节点默认不勾选，勾选也只�
   const a = app();
   a.run(`const t = appState.topics[0];
     t.canboxImport = { shootSegments: [{start:'2026-10-10',end:'2026-10-11'}] };
-    setNodeSkipped('test',1);
+    setNodeSkipped('test','shoot');
     importShootDates('test')`);
   const dialog = a.element('schedule-review');
   assert.doesNotMatch(dialog.innerHTML.match(/<input[^>]+>/)[0], /checked/);
@@ -858,7 +862,7 @@ test('应用通告日期预览对不适用节点默认不勾选，勾选也只�
   a.run('applyScheduleReview()');
   assert.equal(a.data().productionSteps[1].skipped, true);
   assert.deepEqual(schedule.ranges(a.data().productionSteps[1]), []);
-  a.run("setNodeSkipped('test',1)");
+  a.run("setNodeSkipped('test','shoot')");
   assert.deepEqual(schedule.ranges(a.data().productionSteps[1]), [{start:'2026-10-10',end:'2026-10-11'}]);
 });
 

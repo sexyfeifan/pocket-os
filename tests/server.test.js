@@ -60,6 +60,59 @@ test.after(async () => {
   await fsp.rm(dataDir, { recursive: true, force: true });
 });
 
+test(' v1.9.27 排序校验保护原始节点、兼容旧页面普通保存并完整恢复顺序', async () => {
+  const id = 'order_edit';
+  const path = '/api/topic/' + id;
+  const write = (topic, modern = true) => json(path, { method:'POST', headers:{ 'Content-Type':'application/json',
+    ...(modern ? { 'X-Pocket-Node-Order':'1' } : {}) }, body:JSON.stringify(topic) });
+  const keys = topic => topic.productionSteps.map(step => step.key);
+  let result = await write({ id, title:'示例', scheduleConfirmed:true, productionSteps:[
+    { key:'script', name:'脚本', orderRole:'original', startDate:'2026-12-10', endDate:'2026-12-10' },
+    { key:'custom_old', name:'历史节点', cleared:true },
+    { key:'publish', name:'发布', orderRole:'original', startDate:'2026-12-15', endDate:'2026-12-15' }
+  ] });
+  assert.equal(result.res.status, 200);
+  const topic = result.body.topic;
+  topic.productionSteps[1].orderRole = 'custom';
+  const [script, custom, publish] = topic.productionSteps;
+  topic.productionSteps = [custom, script, publish];
+  result = await write(topic);
+  assert.equal(result.res.status, 200);
+  const sorted = result.body.topic;
+  assert.equal(sorted.scheduleConfirmed, true);
+  assert.deepEqual(sorted.orderHistory.at(-1).before, ['script', 'custom_old', 'publish']);
+  const previousClient = structuredClone(sorted);
+  previousClient.title = '旧页面改名';
+  for (const step of previousClient.productionSteps) delete step.orderRole;
+  result = await write(previousClient, false);
+  assert.equal(result.res.status, 200);
+  const preserved = result.body.topic;
+  assert.equal(preserved.title, '旧页面改名');
+  assert.deepEqual(preserved.productionSteps.map(step => step.orderRole), ['custom','original','original']);
+  const [first, second, third] = preserved.productionSteps;
+  result = await write({ ...preserved, productionSteps:[second, first, third] }, false);
+  assert.equal(result.res.status, 409);
+  assert.equal(result.body.error, 'node-order-refresh');
+  assert.deepEqual(keys(result.body.serverTopic), ['custom_old', 'script', 'publish']);
+  for (const productionSteps of [[first, third, second], [first, third], [first, {...second, orderRole:'custom'}, third]]) {
+    result = await write({ ...preserved, productionSteps });
+    assert.equal(result.res.status, 409);
+    assert.equal(result.body.error, 'node-order-invalid');
+  }
+  result = await write({ ...preserved, productionSteps:[first, second, { key:'custom_pending', name:'待排节点', cleared:true, orderRole:'custom' }, third] });
+  assert.equal(result.res.status, 200);
+  assert.equal(result.body.topic.scheduleConfirmed, true);
+  const apiView = await json('/api/view/data');
+  const publicTopic = apiView.body.topics.find(item => item.id === id);
+  assert.deepEqual(keys(publicTopic), ['custom_old', 'script', 'custom_pending', 'publish']);
+  assert(!publicTopic.orderHistory);
+  assert(publicTopic.productionSteps.every(step => !step.orderRole));
+  const { topicsForRestore } = require('../backup-store');
+  const [restored] = topicsForRestore({ topics:[result.body.topic] });
+  assert.deepEqual(keys(restored), keys(publicTopic));
+  assert.deepEqual(restored.orderHistory, preserved.orderHistory);
+});
+
 test('完整恢复会删除备份中不存在的旧选题', async () => {
   const first = {
     settings: {},

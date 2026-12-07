@@ -41,7 +41,7 @@
       : 0;
     return { total: steps.length, done, planned, settled, skipped:all.length-steps.length,
       scheduled: hasDates.filter(Boolean).length,
-      unscheduled: hasDates.filter((dated, i) => !dated && states[i] !== 'done').length,
+      unscheduled: states.filter(state => state === 'undated').length,
       percent };
   }
   function progressText(topic, today) {
@@ -91,7 +91,10 @@
     if(exceptions.length)parts.unshift(exceptions.map(s=>s.name+' · '+stateLabels[stepState(topic,s,today)]).join('；'));
     if(topic.projectStatus==='pending')parts.unshift('项目调整中'+(topic.pendingReason?'：'+topic.pendingReason:''));
     if(lifecycle(topic)==='feedback')parts.unshift('项目等待反馈');
-    return parts.join('。') || '暂无后续日期安排，不代表排期未完成';
+    if (!parts.length) parts.push('暂无后续日期安排，不代表排期未完成');
+    const undated = stats(topic, today).unscheduled;
+    if (undated) parts.push(`${undated} 个节点待排`);
+    return parts.join('。');
   }
   function attention(topics, today) {
     const active = topics.filter(t => !t.completed);
@@ -105,13 +108,27 @@
   }
   function overviewPanels(topics, today) {
     const a = attention(topics, today);
-    const eventRow = (e,text) => ({ id:e.topicId, title:`${e.title} · ${e.name}`, text });
-    return [
+    const completed = topics.filter(t => t.completed);
+    const undated = new Map(topics.filter(t => !t.completed).map(t => [t.id, stats(t, today).unscheduled]));
+    const eventRow = (e,text) => ({ id:e.topicId, title:`${e.title} · ${e.name}`,
+      text: undated.get(e.topicId) ? `${text} · 另有 ${undated.get(e.topicId)} 个节点待排` : text });
+    const panels = [
       { title:'当前节点 · 结束时间', empty:'当前没有日期覆盖今天的未完成节点', rows:a.today.map(e => eventRow(e, `${e.end} 结束 · ${e.start} 开始`)) },
       { title:'下一节点 · 开始时间', empty:'暂无后续日期安排，不代表排期未完成', rows:a.upcoming.map(e => eventRow(e, `${e.start} 开始 · ${e.end === e.start ? '当天' : e.end}结束`)) },
       { title:'已过结束日 · 待核对', empty:'没有已过结束日的未完成节点', rows:a.overdue.map(e => eventRow(e, `${e.end} 已过结束日 · 尚未标记完成`)) },
       { title:'异常 · 延期 / 暂停 / 等待', empty:'没有人工标记的异常', rows:[...a.exceptions,...a.unresolved.map(t => ({id:t.id,title:t.title,text:[lifecycle(t)==='feedback'?'待反馈':'',t.projectStatus==='pending'?'调整中':'',t.pendingReason||''].filter(Boolean).join(' · ')}))] }
     ];
+    if (a.quiet.length) panels.push({title:'暂无后续安排',rows:a.quiet.map(t => ({
+      id:t.id,title:t.title,text:undated.get(t.id) ? `${undated.get(t.id)} 个节点待排` : progressText(t,today)
+    }))});
+    if (completed.length) {
+      const archived = {title:'已完成项目',rows:completed.map(t => ({
+        id:t.id,title:t.title,text:t.publishDate ? '发布 ' + t.publishDate : '项目已完成'
+      }))};
+      if (completed.length === topics.length) return [archived];
+      panels.push(archived);
+    }
+    return panels;
   }
   function snapshot(topic) {
     return (topic.productionSteps || []).map(s => ({
@@ -128,6 +145,11 @@
         beforeSkipped: !!a?.skipped, afterSkipped: !!b?.skipped,
         added: !a, removed: !b }];
     });
+  }
+  function confirmedDatesChanged(before, after) {
+    const dated = steps => steps.filter(step => !step.skipped && step.ranges.length)
+      .map(step => ({ key: step.key, ranges: step.ranges }));
+    return diff(dated(before), dated(after)).length > 0;
   }
   function rangeText(ranges) { return ranges.length ? ranges.map(r => r.start === r.end ? r.start : `${r.start} ~ ${r.end}`).join('，') : '未安排'; }
   function plannedRangeText(ranges, skipped) {
@@ -202,5 +224,5 @@
     }).join('');
   }
 
-  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons };
+  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons };
 });

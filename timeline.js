@@ -10,6 +10,7 @@
   const add = (d,n) => date(number(d) + n);
   function windowStart(left, count = 180) { return date(Math.min(MAX-count+1, Math.max(MIN,number(left)-45))); }
   function cellWidth(width, titleWidth, zoom) { return Math.max(zoom === 42 ? 28 : 72, (width-titleWidth) / zoom); }
+  function pageDays(width, titleWidth, cell) { return Math.max(1, Math.floor((width - titleWidth) / cell + 1e-8)); }
   function bounds(events) {
     return events.length ? { first:events.reduce((d,e)=>e.start<d?e.start:d,events[0].start), last:events.reduce((d,e)=>e.end>d?e.end:d,events[0].end) } : null;
   }
@@ -31,5 +32,5 @@
       move(x,y){if(!active)return null;const dx=lastX-x,dy=lastY-y;if(moved||Math.abs(dx)>4||Math.abs(dy)>4){moved=true;lastX=x;lastY=y;return {dx,dy};}return null;},
       end(){active=false;return moved;} };
   }
-  return {number,date,add,windowStart,cellWidth,bounds,layout,gesture};
+  return {number,date,add,windowStart,cellWidth,pageDays,bounds,layout,gesture};
 });

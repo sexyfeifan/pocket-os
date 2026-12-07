@@ -16,9 +16,16 @@ function renderWorkflowOverview() {
   const toolbar=document.getElementById('workflow-toolbar');if(!toolbar)return;
   toolbar.hidden=currentView==='edit';
   const box=document.getElementById('workflow-overview');box.hidden=currentView==='edit';
-  const entries=PocketWorkflow.overviewPanels(filteredWorkbenchTopics());
+  const items = filteredWorkbenchTopics().filter(t => !t.completed || workbenchFilter.completed || workbenchFilter.lifecycle === 'completed');
+  const entries = PocketWorkflow.overviewPanels(items);
+  const expanded = new Set([...box.querySelectorAll('[data-overview-more][open]')].map(item => item.dataset.overviewMore));
+  const rowHtml = r => `<button onclick="selectTopic('${r.id}')">${escapeHtml(r.title)}<small>${escapeHtml(r.text)}</small></button>`;
   const open=box.querySelector('details')?.open ?? true;
-  box.innerHTML=`<details ${open?'open':''}><summary>工作概览 · 按实际日期查看进展</summary><p class="workflow-help">未填日期不代表排期未完成。下一节点按日期查找，跳过未设置日期的节点；并行节点分别显示。提醒不会自动改期。</p><div class="attention-grid">${entries.map(({title,rows,empty})=>`<section><h4>${title} · ${rows.length}</h4>${rows.slice(0,5).map(r=>`<button onclick="selectTopic('${r.id}')">${escapeHtml(r.title)}<small>${escapeHtml(r.text)}</small></button>`).join('')}${!rows.length?`<p class="workflow-help">${empty}</p>`:''}${rows.length>5?'<a href="/view" target="_blank" rel="noopener" class="workflow-help">在只读看板查看全部 ↗</a>':''}</section>`).join('')}</div></details>`;
+  box.innerHTML = `<details ${open?'open':''}><summary>工作概览 · 按实际日期查看进展</summary>
+    <div class="attention-grid">${entries.map(({title,rows,empty},i)=>`<section><h4>${title} · ${rows.length}</h4>
+    ${rows.slice(0,5).map(rowHtml).join('')}${rows.length?'':`<p class="workflow-help">${empty}</p>`}
+    ${rows.length>5?`<details data-overview-more="${i}" ${expanded.has(String(i))?'open':''}><summary>查看更多（${rows.length-5}）</summary>${rows.slice(5).map(rowHtml).join('')}</details>`:''}
+    </section>`).join('')}</div></details>`;
 }
 function workflowEditorHtml(t) {
   const mode = PocketWorkflow.mode(t);
@@ -45,7 +52,7 @@ function workflowEditorHtml(t) {
       <div class="settings-cell">
         <label class="settings-cell__label">排期</label>
         <span class="settings-cell__value">${escapeHtml(status)}</span>
-        <button class="settings-cell__action" onclick="confirmNewSchedule('${t.id}')">确认当前排期</button>
+        <button class="settings-cell__action" onclick="confirmNewSchedule('${t.id}')" ${t.projectStatus!=='pending'&&(!PocketWorkflow.stats(t).scheduled||t.scheduleConfirmed)?'disabled':''}>${t.projectStatus==='pending'&&!PocketWorkflow.stats(t).scheduled?'结束调整':'确认当前排期'}</button>
       </div>
       <div class="settings-cell">
         <label class="settings-cell__label">推进方式</label>
@@ -93,7 +100,7 @@ function workflowHistoryHtml(t) {
     ${history.map(h=>`<div class="history-entry"><time>${escapeHtml(new Date(h.at).toLocaleString('zh-CN'))}</time>${(h.changes||[]).map(c=>`<p><strong>${escapeHtml(c.name)}</strong>：${c.added?'新增节点 · ':c.removed?'删除节点 · ':''}${escapeHtml(PocketWorkflow.plannedRangeText(c.before,c.beforeSkipped))} → ${escapeHtml(PocketWorkflow.plannedRangeText(c.after,c.afterSkipped))}</p>`).join('')}<button class="editor-button" onclick="previewHistory('${t.id}','${h.id}')">预览恢复修改前</button></div>`).join('')||'<p class="workflow-help">暂无记录；下次保存排期变化后会出现在这里。</p>'}
   </details>
 
-  <details class="accordion-row" data-remember>
+  <details id="save-project-template" class="accordion-row" data-remember>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">保存为项目模板</span>
     </summary>
@@ -113,7 +120,7 @@ function refreshWorkflowStatus(t) {
 }
 function toggleCompact(enabled){workbenchCompact=enabled;try{localStorage.setItem('pocket-workbench-compact',String(enabled));}catch{}document.getElementById('edit-card-content').classList.toggle('workflow-compact',enabled);}
 function setLifecycle(id,value){const t=appState.topics.find(t=>t.id===id);if(!t)return;if(value==='completed'){completeProject(id);return;}t.lifecycle=value;t.completed=false;delete t.completedAt;markUpdated(t);saveData();logAction('topic.status',id,{lifecycle:value});renderAll();}
-function duplicateProject(id,title='',progressionMode='calendar'){if(!title){openNewProject('',id);return;}const source=appState.topics.find(t=>t.id===id);if(!source)return;const copy=PocketWorkflow.copyStructure(source);const now=nowISO();const t={id:genId(),title,progressionMode,timeZone:PocketWorkflow.DEFAULT_ZONE,category:copy.category,platforms:copy.platforms,productionSteps:copy.productionSteps,preparationTasks:copy.tasks.map((text,i)=>({id:'prep_'+Date.now()+'_'+i,text,done:false})),publishDate:'',completed:false,lifecycle:progressionMode==='manual'?'preparation':undefined,projectStatus:'normal',createdAt:now,updatedAt:now};appState.topics.push(t);markDirty(t.id);saveData();selectTopic(t.id);logAction('topic.duplicate',t.id,{sourceId:id});}
+function duplicateProject(id,title='',progressionMode='calendar'){if(!title){openNewProject('',id);return;}const source=appState.topics.find(t=>t.id===id);if(!source)return;const copy=PocketWorkflow.copyStructure(source);const now=nowISO();const t={id:genId(),title,progressionMode,timeZone:PocketWorkflow.DEFAULT_ZONE,category:copy.category,platforms:copy.platforms,productionSteps:copy.productionSteps.map((step,i)=>({...step,orderRole:PocketNodeOrder.role(source.productionSteps[i])})),preparationTasks:copy.tasks.map((text,i)=>({id:'prep_'+Date.now()+'_'+i,text,done:false})),publishDate:'',completed:false,lifecycle:progressionMode==='manual'?'preparation':undefined,projectStatus:'normal',createdAt:now,updatedAt:now};appState.topics.push(t);markDirty(t.id);saveData();selectTopic(t.id);logAction('topic.duplicate',t.id,{sourceId:id});}
 function saveProjectTemplate(id){const t=appState.topics.find(t=>t.id===id),name=document.getElementById('template-name').value.trim();if(!t||!name){showToast('请输入模板名称','warn');return;}const list=appState.settings.projectTemplates||=[];if(list.length>=20){showToast('最多保存 20 个自定义模板','warn');return;}list.push({id:'template_'+Date.now(),name,steps:t.productionSteps.map(s=>({key:s.key,name:s.name,color:s.color})),tasks:t.preparationTasks.map(p=>p.text)});markSettingsDirty('projectTemplates');saveData();renderAll();showToast('模板改动已加入保存队列','info');}
 function deleteProjectTemplate(id){if(!confirm('删除此模板？已创建的项目不会受到影响。'))return;appState.settings.projectTemplates=(appState.settings.projectTemplates||[]).filter(t=>t.id!==id);markSettingsDirty('projectTemplates');saveData();renderAll();}
 
@@ -122,19 +129,26 @@ function openScheduleReview(topic, incoming, options={}) {
   const current = PocketWorkflow.snapshot(topic);
   const rows = Object.entries(incoming).map(([key, item]) => {
     const before = current.find(s => s.key === key);
-    if (item === null) return { key, item, current: before };
+    if (item === null) {
+      const locked = topic.productionSteps.some(s => s.key === key && s.orderRole === 'original');
+      return { key, item, current: before, locked };
+    }
     const skipped = item.skipped ?? before?.skipped;
     const ranges = options.source === 'history' && item.skipped === undefined && skipped && !item.ranges.length
       ? before.ranges : item.ranges;
-    return { key, item: { ...item, skipped, ranges }, current: before };
+    const reference = options.reference || PocketNodeOrder.referenceOrder(topic, key);
+    const position = !before && PocketNodeOrder.placement(topic.productionSteps, key, reference);
+    return { key, item: { ...item, skipped, ranges }, current: before, reference, position };
   });
   scheduleReview={topicId:topic.id,epoch:topic._syncEpoch,baseline:JSON.stringify(current),rows,options};
   let dialog=document.getElementById('schedule-review');
   if(!dialog){dialog=document.createElement('dialog');dialog.id='schedule-review';dialog.className='workflow-review';document.body.appendChild(dialog);}
   const rangeText = step => PocketWorkflow.plannedRangeText(step?.ranges || [], step?.skipped);
-  const rowHtml = rows.map(({key, item, current}, i) => {
-    const checked = !options.unchecked && !(options.source === 'canbox' && current?.skipped);
-    return `<label class="review-row"><input type="checkbox" data-review-index="${i}" ${checked?'checked':''}><div><strong>${escapeHtml(item?.name||current?.name||key)}</strong><p>当前：${escapeHtml(rangeText(current))}</p><p>应用后：${item===null?'删除该节点':escapeHtml(rangeText(item))}</p></div></label>`;
+  const rowHtml = rows.map(({key, item, current, locked, position}, i) => {
+    const checked = !locked && !options.unchecked && !(options.source === 'canbox' && current?.skipped);
+    const result = item === null ? (locked?'保留原始节点':'删除该节点') : escapeHtml(rangeText(item));
+    return `<label class="review-row"><input type="checkbox" data-review-index="${i}" ${locked?'disabled':''} ${checked?'checked':''}><div><strong>${escapeHtml(item?.name||current?.name||key)}</strong><p>当前：${escapeHtml(rangeText(current))}</p><p>应用后：${result}</p></div></label>
+      ${position?.ambiguous?`<label class="node-insert-label">插入位置<select data-review-position="${key}">${nodePositionOptions(topic, '', position.beforeKey)}</select></label>`:''}`;
   }).join('');
   dialog.innerHTML=`<h2>${escapeHtml(options.title||'确认排期变化')}</h2><p class="workflow-help">只应用勾选的节点。</p>${rowHtml}${!rows.length?'<p class="workflow-help">没有日期需要应用。</p>':''}<div class="review-actions"><button class="editor-button" onclick="document.getElementById('schedule-review').close()">取消</button><button class="editor-button" onclick="applyScheduleReview()">确认应用所选</button></div>`;
   dialog.showModal();
@@ -144,15 +158,16 @@ function applyScheduleReview(){
   if(_topicConflicts.has(topic.id)||topic._syncEpoch!==review.epoch||JSON.stringify(PocketWorkflow.snapshot(topic))!==review.baseline){showToast('预览后排期已变化，请关闭后重新预览','warn');return;}
   const selected=[...document.querySelectorAll('[data-review-index]:checked')].map(el=>review.rows[Number(el.dataset.reviewIndex)]);
   if(!selected.length&&!review.options.onApplied){showToast('请至少勾选一个节点','warn');return;}
-  const applied=changeSchedule(topic,()=>selected.forEach(({key,item})=>{
+  const positions = new Map([...document.querySelectorAll('[data-review-position]')].map(input => [input.dataset.reviewPosition, input.value || null]));
+  const applied=changeSchedule(topic,()=>selected.forEach(({key,item,reference})=>{
     const idx=topic.productionSteps.findIndex(s=>s.key===key);
     if(item===null){if(idx>=0)topic.productionSteps.splice(idx,1);return;}
-    let step=topic.productionSteps[idx];if(!step){step=PocketSchedule.blankSteps([{key,name:item.name,color:item.color||'#B8D4E3'}])[0];topic.productionSteps.push(step);}
+    let step=topic.productionSteps[idx];if(!step){step=PocketSchedule.blankSteps([{key,name:item.name,color:item.color||'#B8D4E3'}])[0];PocketNodeOrder.insertStep(topic.productionSteps, step, reference, positions.get(key));}
     PocketSchedule.setPlannedRanges(step,item.ranges,item.skipped);
   }),{source:review.options.source||'history',steps:selected.map(s=>s.key)});
   if(!applied)return;document.getElementById('schedule-review').close();review.options.onApplied?.();scheduleReview=null;
 }
-function previewHistory(id,historyId){const t=appState.topics.find(t=>t.id===id),h=t?.scheduleHistory?.find(h=>h.id===historyId);if(!h)return;const incoming={};for(const c of h.changes)incoming[c.key]=h.before.find(s=>s.key===c.key)||null;openScheduleReview(t,incoming,{title:'恢复前预览 · '+new Date(h.at).toLocaleString('zh-CN'),source:'history'});}
+function previewHistory(id,historyId){const t=appState.topics.find(t=>t.id===id),h=t?.scheduleHistory?.find(h=>h.id===historyId);if(!h)return;const incoming={};for(const c of h.changes)incoming[c.key]=h.before.find(s=>s.key===c.key)||null;openScheduleReview(t,incoming,{title:'恢复前预览 · '+new Date(h.at).toLocaleString('zh-CN'),source:'history',reference:h.before});}
 function previewCanboxBinding(){
   if(canboxSelected.size!==1){showToast('请选择一个通告','warn');return;}
   const p=canboxProjects[[...canboxSelected][0]],t=appState.topics.find(t=>t.id===selectedTopicId);if(!p||!t)return;

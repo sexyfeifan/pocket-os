@@ -9,8 +9,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY server.js schedule.js sync-merge.js workflow.js timeline.js workbench.js workbench.css editor.js view.html viewer.js viewer.css index.html canbox.html manifest.json html2canvas.min.js ./
-COPY draft-store.js canbox-model.js ./
+COPY draft-store.js canbox-model.js node-order.js ./
 COPY backup-store.js calendar-export.js calendar-download.js ./
+COPY ai-guide.html ai-guide.css ai-guide.js ./
 COPY import-model.js imports-server.js import-openapi.json imports.js imports.css ./
 COPY icon-192.png icon-512.png apple-touch-icon.png favicon.ico ./
 COPY icons ./icons

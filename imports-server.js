@@ -507,7 +507,7 @@ module.exports = function createImportService({ dataDir, passwordEnabled, lock, 
         if (next.feishuBinding) checkBinding({ ...next, feishuBinding: undefined }, { source: next.feishuBinding.source }, topics);
       }
       addHistory(next, { id: crypto.randomUUID(), kind: p.action, at: new Date().toISOString(), changes: p.history?.changes || [] });
-      const saved = await saveTopic(topic, next);
+      const saved = await saveTopic(topic, next, { allowRemoval: p.action === 'undo' });
       announce(saved); previews.delete(p.id);
       return { topicId: saved.id, version: saved._version };
     });

@@ -7,6 +7,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('node:util');
 const Workflow = require('./workflow');
+const NodeOrder = require('./node-order');
 const ImportModel = require('./import-model');
 const CalendarExport = require('./calendar-export');
 const Canbox = require('./canbox-model');
@@ -37,6 +38,7 @@ const PUBLIC_VIEW_ENABLED = !VIEW_PASSWORD && (process.env.POCKET_OS_PUBLIC_VIEW
 const platformIcons = ['weibo', 'douyin', 'bilibili', 'wechat', 'xiaohongshu', 'orientation'];
 const viewPaths = new Set([
   '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/events', '/api/view/calendar.ics',
+  '/ai', '/ai-guide.css', '/ai-guide.js',
   '/schedule.js', '/workflow.js', '/timeline.js', '/viewer.js', '/viewer.css', '/calendar-download.js',
   '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico',
   ...platformIcons.map(icon => '/icons/' + icon + '-64.png')
@@ -142,8 +144,19 @@ app.get('/', (req, res) => {
   return res.sendFile(path.join(__dirname, 'view.html'));
 });
 app.get(['/view','/canbox'], (req, res) => res.sendFile(path.join(__dirname, 'view.html')));
+const aiGuideTemplate = fsSync.readFileSync(path.join(__dirname, 'ai-guide.html'), 'utf8');
+app.get('/ai', (req, res) => {
+  // Leave the link relative. The text also works in readers that never execute JS.
+  const host = req.get('host') || '';
+  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(host)) return res.sendStatus(400);
+  const secure = req.secure || req.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
+  const dataUrl = (secure ? 'https://' : 'http://') + host + '/api/view/data';
+  res.set('Cache-Control', 'no-store').type('html').send(aiGuideTemplate.replace('{{DATA_URL}}', dataUrl));
+});
+for (const file of ['ai-guide.css','ai-guide.js'])
+  app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','sync-merge.js','draft-store.js','canbox-model.js'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));
@@ -205,7 +218,9 @@ function broadcastSSE(event, data) {
 app.get('/api/view/data', async (req, res) => {
   try {
     const topics = await withMutationLock(readAllTopics);
-    res.json({ version: BUILD_VERSION, fetchedAt: new Date().toISOString(), serverTime:new Date().toISOString(), topics: topics.map(Workflow.publicTopic) });
+    const data = { version: BUILD_VERSION, fetchedAt: new Date().toISOString(), serverTime:new Date().toISOString(), topics: topics.map(Workflow.publicTopic) };
+    if (req.query.download === '1') res.attachment('pocket-os-public.json');
+    res.json(data);
   } catch { res.status(500).json({ error: '看板数据读取失败' }); }
 });
 app.get('/api/view/events', (req, res) => {
@@ -293,18 +308,28 @@ function withMutationLock(task) {
 }
 
 // Both human edits and confirmed imports share the same commit/version/history path.
-async function persistTopic(existing, topic) {
-  const saved = { ...topic, _version: (existing?._version || 0) + 1, updatedAt: new Date().toISOString() };
+async function persistTopic(existing, topic, orderOptions) {
+  const existingSteps = existing ? existing.productionSteps || [] : null;
+  const incoming = topic.productionSteps === undefined ? existingSteps || [] : topic.productionSteps;
+  const order = NodeOrder.checkedSteps(existingSteps, incoming, orderOptions);
+  if (order.error) throw Object.assign(new Error(order.message), { orderConflict: order.error, serverTopic: existing });
+  const saved = { ...topic, productionSteps: order.steps, _version: (existing?._version || 0) + 1, updatedAt: new Date().toISOString() };
   if (existing?._syncEpoch) saved._syncEpoch = existing._syncEpoch;
   else delete saved._syncEpoch;
   saved.scheduleHistory = (Array.isArray(existing?.scheduleHistory) ? existing.scheduleHistory : []).slice(-30);
+  saved.orderHistory = (Array.isArray(existing?.orderHistory) ? existing.orderHistory : []).slice(-30);
+  if (existingSteps && NodeOrder.orderChanged(existingSteps, saved.productionSteps)) {
+    saved.orderHistory.push({ id: crypto.randomUUID(), at: saved.updatedAt,
+      before: NodeOrder.keys(existingSteps), after: NodeOrder.keys(saved.productionSteps) });
+    saved.orderHistory = saved.orderHistory.slice(-30);
+  }
   const before = Workflow.snapshot(existing || {}), after = Workflow.snapshot(saved);
   const changes = Workflow.diff(before, after);
   if (changes.length) {
     saved.scheduleHistory.push({ id: crypto.randomUUID(), at: saved.updatedAt, before, after, changes });
     saved.scheduleHistory = saved.scheduleHistory.slice(-30);
-    if (existing?.scheduleConfirmed) saved.scheduleConfirmed = false;
   }
+  if (existing?.scheduleConfirmed && Workflow.confirmedDatesChanged(before, after)) saved.scheduleConfirmed = false;
   await atomicWrite(path.join(TOPICS_DIR, saved.id + '.json'), saved);
   return saved;
 }
@@ -365,7 +390,7 @@ app.post('/api/topic/:id', async (req, res) => {
         const bound = Canbox.existingBinding(await readAllTopics(), binding, topic.id);
         if (bound) return { duplicateCanbox: true, existing, bound };
       }
-      const saved = await persistTopic(existing, topic);
+      const saved = await persistTopic(existing, topic, { modern: req.get('X-Pocket-Node-Order') === '1' });
       return { saved };
     });
 
@@ -388,9 +413,11 @@ app.post('/api/topic/:id', async (req, res) => {
     // 广播变更
     broadcastSSE('topic-update', { id: saved.id, _version: saved._version, updatedAt: saved.updatedAt, title: saved.title });
 
-    res.json({ success: true, _version: saved._version, updatedAt: saved.updatedAt, scheduleHistory: saved.scheduleHistory,
+    res.json({ success: true, _version: saved._version, updatedAt: saved.updatedAt, scheduleHistory: saved.scheduleHistory, orderHistory: saved.orderHistory,
       scheduleConfirmed: saved.scheduleConfirmed, topic: saved });
   } catch (err) {
+    if (err.orderConflict) return res.status(err.serverTopic ? 409 : 400).json({ success: false,
+      error: 'node-order-' + err.orderConflict, message: err.message, serverTopic: err.serverTopic });
     res.status(err.status || 500).json({ success: false, error: err.message });
   }
 });

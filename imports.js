@@ -271,6 +271,8 @@ var PocketImports = (() => {
         '</p>' + (r.previous !== null ? '<p><small>上次读取的飞书值</small>' + esc(valueText(r.previous)) + '</p>' : '') + '</div>' +
         (r.options ? '<label>两处发布日期不同，请选择<select data-import-choice="' + i + '"><option value="">请选择来源</option>' +
           r.options.map(o => '<option value="' + o.id + '">' + esc(o.label + '：' + valueText(o.value)) + '</option>').join('') + '</select></label>' : '') +
+        (r.positions ? '<label>补回此节点的位置<select data-import-position="' + i + '"><option value="">请选择位置</option>' +
+          r.positions.map(o => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('') + '</select></label>' : '') +
         '<p class="workflow-help">来源：' + esc((r.sourceName || '') + ' ' + r.sourceKey) +
         (r.sourceStatus ? ' · 飞书状态：' + esc(nodeStatuses[r.sourceStatus] || r.sourceStatus) + '（参考，不自动应用）' : '') + '</p>' +
         (r.clear ? '<p class="import-warning">勾选会清空当前值，需要下方额外确认。</p>' : '') +
@@ -338,9 +340,10 @@ var PocketImports = (() => {
       if (action === 'dismiss') { await request('/imports/' + state.item.id + '/dismiss', 'POST', {}); return await list(); }
       if (action === 'apply') {
         const p = state.preview, selected = [...dialog.querySelectorAll('[data-import-row]:checked')].map(el => p.rows[Number(el.dataset.importRow)].id);
-        const choices = {};
+        const choices = {}, positions = {};
         dialog.querySelectorAll('[data-import-choice]').forEach(el => { choices[p.rows[Number(el.dataset.importChoice)].id] = el.value; });
-        const body = { previewId:p.previewId, selected, choices, allowClear:$('import-allow-clear').checked, allowMappingChange:$('import-allow-mapping').checked };
+        dialog.querySelectorAll('[data-import-position]').forEach(el => { positions[p.rows[Number(el.dataset.importPosition)].id] = el.value; });
+        const body = { previewId:p.previewId, selected, choices, positions, allowClear:$('import-allow-clear').checked, allowMappingChange:$('import-allow-mapping').checked };
         await settled();
         if (current !== generation) return;
         const result = await request('/imports/' + state.item.id + '/apply', 'POST', body);

@@ -254,8 +254,8 @@
           返回日历
         </button>
         <div id="edit-card-content" class="mx-auto" style="max-width:1100px"></div>
-        <!-- 项目通告单日历 -->
-        <div id="project-calendar-section" class="max-w-3xl mx-auto mt-6">
+        <details id="project-calendar-section" class="max-w-3xl mx-auto mt-6 notice-calendar">
+          <summary>月历、日期备注与通告单</summary>
           <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
               <button onclick="projectCalPrev()" class="p-1 rounded hover:bg-beige-100 transition-colors">
@@ -270,7 +270,7 @@
             <button onclick="exportCalendarImage()" class="text-xs text-brand border border-brand rounded-lg px-3 py-1.5 hover:bg-brand hover:text-white transition-colors">导出通告单</button>
           </div>
           <div id="project-calendar" class="bg-white rounded-xl shadow-sm border border-beige-200 overflow-hidden"></div>
-        </div>
+        </details>
       </div>
     </div>
 
@@ -465,9 +465,11 @@
 
   <script src="/schedule.js"></script>
   <script src="/canbox-model.js"></script>
+  <script src="/node-order.js"></script>
   <script src="/sync-merge.js"></script>
   <script src="/draft-store.js"></script>
   <script src="/workflow.js"></script>
+  <script src="/timeline.js"></script>
   <script src="/workbench.js"></script>
   <script src="/editor.js"></script>
   <script src="/imports.js"></script>
@@ -570,7 +572,7 @@
     if (!publish && date) {
       const def = getStepDefs().find(d => d.key === 'publish') || { key: 'publish', name: '发布', color: '#B37D56' };
       publish = PocketSchedule.blankSteps([def])[0];
-      (topic.productionSteps ||= []).push(publish);
+      PocketNodeOrder.insertStep(topic.productionSteps ||= [], publish, getStepDefs());
     }
     if (publish) PocketSchedule.updateDate(publish, 'startDate', date);
     syncPublishFromStep(topic);
@@ -652,8 +654,8 @@
   }
 
   // 延期工序
-  function delayStep(id, idx, days) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[idx];
+  function delayStep(id, key, days) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
     if (!step || !getStepRanges(step).length) return;
     changeSchedule(topic, () => shiftStepDates(step, days || 1), { step: step.name, action: 'move', days: days || 1 });
   }
@@ -684,9 +686,9 @@
 
   const scheduleHistory = new Map();
   function scheduleSnapshot(topic) { return JSON.parse(JSON.stringify({ productionSteps: topic.productionSteps, publishDate: topic.publishDate || '' })); }
-  const scheduleFields = ['startDate', 'endDate', 'segments', 'duration', 'cleared', 'skipped', 'delayed', '_prevStart', '_prevEnd'];
-  function stepSchedule(step) {
-    return step && Object.fromEntries(scheduleFields.filter(key => Object.hasOwn(step, key)).map(key => [key, step[key]]));
+  const scheduleFields = ['startDate', 'endDate', 'segments', 'duration', 'cleared', 'skipped', 'delayed', '_prevStart', '_prevEnd', 'exception', 'done'];
+  function stepSchedule(step, fields = scheduleFields) {
+    return step && Object.fromEntries(fields.filter(key => Object.hasOwn(step, key)).map(key => [key, step[key]]));
   }
   function rememberSchedule(topic, before, after) {
     const beforeSteps = new Map(before.productionSteps.map(step => [step.key, step]));
@@ -698,8 +700,9 @@
     for (const key of new Set([...order, ...afterOrder])) {
       const earlier = beforeSteps.get(key), later = afterSteps.get(key);
       if (!earlier || !later) changes.push({ key, before: earlier, after: later, structural: true });
-      else if (!PocketSyncMerge.same(stepSchedule(earlier), stepSchedule(later))) {
-        changes.push({ key, before: stepSchedule(earlier), after: stepSchedule(later) });
+      else {
+        const fields = scheduleFields.filter(field => !PocketSyncMerge.same(earlier[field], later[field]));
+        if (fields.length) changes.push({ key, fields, before: stepSchedule(earlier, fields), after: stepSchedule(later, fields) });
       }
     }
     const publishChanged = before.publishDate !== after.publishDate;
@@ -720,7 +723,7 @@
     const after = scheduleSnapshot(topic);
     if (!PocketSyncMerge.same(before, after)) {
       rememberSchedule(topic, before, after);
-      if (PocketWorkflow.diff(PocketWorkflow.snapshot(before), PocketWorkflow.snapshot(topic)).length) topic.scheduleConfirmed = false;
+      if (PocketWorkflow.confirmedDatesChanged(PocketWorkflow.snapshot(before), PocketWorkflow.snapshot(topic))) topic.scheduleConfirmed = false;
       markUpdated(topic); saveData(); logAction('step.update', topic.id, detail);
     }
     if (renderCard) renderAll(); else refreshScheduleViews();
@@ -737,7 +740,7 @@
       || !!entry.publish && (topic.publishDate || '') !== entry.publish.after
       || entry.changes.some(change => {
         const step = current.get(change.key);
-        return !PocketSyncMerge.same(change.structural ? step : stepSchedule(step), change.after);
+        return !PocketSyncMerge.same(change.structural ? step : stepSchedule(step, change.fields), change.after);
       });
     if (stale) {
       history.pop();
@@ -751,7 +754,7 @@
       else if (change.structural) current.set(change.key, structuredClone(change.before));
       else {
         const step = current.get(change.key);
-        for (const field of scheduleFields) {
+        for (const field of change.fields) {
           if (Object.hasOwn(change.before, field)) step[field] = structuredClone(change.before[field]);
           else delete step[field];
         }
@@ -760,28 +763,34 @@
     if (entry.order) topic.productionSteps = entry.order.before.map(key => current.get(key));
     if (entry.publish) topic.publishDate = entry.publish.before;
     history.pop();
-    if (PocketWorkflow.diff(before, PocketWorkflow.snapshot(topic)).length || entry.publish) topic.scheduleConfirmed = false;
+    if (PocketWorkflow.confirmedDatesChanged(before, PocketWorkflow.snapshot(topic)) || entry.publish) topic.scheduleConfirmed = false;
     markUpdated(topic); saveData();
     logAction('step.update', id, { action: 'undo' }); renderAll();
   }
-  function moveStepOrder(id, index, direction) {
-    const topic = appState.topics.find(t => t.id === id), next = index + direction;
-    if (!topic || next < 0 || next >= topic.productionSteps.length) return;
-    changeSchedule(topic, () => {
-      const [moved] = topic.productionSteps.splice(index, 1);
-      topic.productionSteps.splice(next, 0, moved);
-    }, { action: 'reorder', from: index, to: next });
+  function moveStepOrder(id, key, beforeKey) {
+    const topic = appState.topics.find(t => t.id === id);
+    if (!topic || !PocketNodeOrder.canMove(topic.productionSteps.find(step => step.key === key))) return;
+    changeSchedule(topic, () => PocketNodeOrder.moveStep(topic.productionSteps, key, beforeKey), {
+      action: 'reorder', key, beforeKey
+    });
   }
-  function addShootSegment(id, index) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[index];
-    const input = document.getElementById('new-segment-' + index), date = input?.value;
+  function classifyLegacyStep(id, key) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
+    if (!step || PocketNodeOrder.role(step) !== 'legacy') return;
+    if (!confirm(`确认「${step.name}」是后来手动添加的节点？确认后可移动它。`)) return;
+    step.orderRole = 'custom';
+    markUpdated(topic); saveData(); renderAll();
+  }
+  function addShootSegment(id, key) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
+    const input = document.getElementById('new-segment-' + key), date = input?.value;
     if (!step || !date) { input?.focus(); return; }
     if (changeSchedule(topic, () => PocketSchedule.setRanges(step, [...getStepRanges(step), { start: date, end: date }]), { action: 'add-segment' })) {
-      const field = document.getElementById('new-segment-' + index); if (field) field.value = '';
+      const field = document.getElementById('new-segment-' + key); if (field) field.value = '';
     }
   }
-  function deleteShootSegment(id, index, rangeIndex) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[index]; if (!step) return;
+  function deleteShootSegment(id, key, rangeIndex) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key); if (!step) return;
     changeSchedule(topic, () => PocketSchedule.setRanges(step, getStepRanges(step).filter((_, i) => i !== rangeIndex)), { action: 'delete-segment' });
   }
   function refreshScheduleViews() {
@@ -794,15 +803,15 @@
         renderGanttTable('edit-gantt-container', dates, [topic], false, true);
         renderProjectCalendar();
         document.querySelectorAll('#edit-card-content [data-schedule-date]').forEach(input => {
-          const step = topic.productionSteps[Number(input.dataset.step)];
+          const step = topic.productionSteps.find(item => item.key === input.dataset.step);
           const range = getStepRanges(step)[Number(input.dataset.range || 0)];
           input.value = input.dataset.field === 'publishDate' ? topic.publishDate || ''
             : range?.[input.dataset.field] || '';
         });
-        topic.productionSteps.forEach((step, i) => {
-          const label = document.getElementById('step-duration-' + i);
+        topic.productionSteps.forEach(step => {
+          const label = document.getElementById('step-duration-' + step.key);
           if (label) label.textContent = getStepRanges(step).length ? calculateStepDuration(step) + '天' : '';
-          const row = document.getElementById('step-row-' + i);
+          const row = document.getElementById('step-row-' + step.key);
           if (row) {
             row.querySelectorAll('[data-needs-date]').forEach(button => { button.disabled = !getStepRanges(step).length; });
           }
@@ -1129,26 +1138,27 @@
       try {
         const sent = JSON.parse(JSON.stringify(topic));
         const res = await fetch('/api/topic/' + id, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent)
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1' }, body: JSON.stringify(sent)
         });
         if (res.status === 409) {
           const data = await res.json();
           if (!('serverTopic' in data)) throw new Error('Missing conflict snapshot');
           const remote = data.serverTopic ? prepareSyncedTopic(data.serverTopic) : null;
           const duplicateCanbox = data.error === 'canbox-already-bound';
-          reconcileRemoteTopic(id, remote, { forceReview: duplicateCanbox ? 'canbox-already-bound' : '' });
-          if (duplicateCanbox) showToast(data.message, 'warn');
+          const blockedOrder = ['node-order-refresh', 'node-order-invalid'].includes(data.error);
+          reconcileRemoteTopic(id, remote, { forceReview: duplicateCanbox || blockedOrder ? data.error : '' });
+          if (duplicateCanbox || blockedOrder) showToast(data.message, 'warn');
           renderAll();
         } else if (res.ok) {
           const data = await res.json();
           const saved = prepareSyncedTopic(data.topic || { ...sent, ...Object.fromEntries(
-            ['_version', 'updatedAt', 'scheduleHistory', 'scheduleConfirmed'].filter(key => key in data).map(key => [key, data[key]])
+            ['_version', 'updatedAt', 'scheduleHistory', 'orderHistory', 'scheduleConfirmed'].filter(key => key in data).map(key => [key, data[key]])
           ) });
           _topicBases.set(id, PocketSyncMerge.baseSnapshot(saved));
           _topicCommits++;
           // New edits during the request stay in the draft and use the actual
           // committed snapshot as their base on the next save.
-          for (const key of ['_version', '_syncEpoch', 'scheduleHistory', 'feishuBinding', 'integrationHistory', 'integrationReceipts']) {
+          for (const key of ['_version', '_syncEpoch', 'scheduleHistory', 'orderHistory', 'feishuBinding', 'integrationHistory', 'integrationReceipts']) {
             if (key in saved) topic[key] = saved[key]; else delete topic[key];
           }
           if (!_dirtyTopics.has(id)) {
@@ -1465,7 +1475,7 @@
     };
     // 所有工序默认「未安排」，等用户手动设置发布日期后只联动发布节点
     const blueprint = PocketWorkflow.blueprint(templateId, getStepDefs(), appState.settings.projectTemplates || []);
-    topic.productionSteps = blueprint.productionSteps;
+    topic.productionSteps = PocketNodeOrder.markOriginal(blueprint.productionSteps);
     topic.preparationTasks = blueprint.tasks.map((text,i) => ({id:'prep_'+Date.now()+'_'+i,text,done:false}));
     if(progressionMode === 'manual')topic.lifecycle = 'preparation';
     appState.topics.push(topic);
@@ -1791,14 +1801,20 @@
     setTimeout(() => document.addEventListener('click', closeStepPopupOnOutside), 0);
   }
 
-  function addStepFromPopup(topicId, stepKey, date) {
+  function addStepFromPopup(topicId, stepKey, date, beforeKey) {
     const topic = appState.topics.find(t => t.id === topicId); if (!topic) return;
     const def = getStepDefs().find(s => s.key === stepKey);
     const existing = topic.productionSteps.find(s => s.key === stepKey);
     if (!existing && !def) return;
+    const reference = PocketNodeOrder.referenceOrder(topic, stepKey);
+    if (!existing && beforeKey === undefined && PocketNodeOrder.placement(topic.productionSteps, stepKey, reference).ambiguous) {
+      closeStepPopup();
+      openNodePosition(topic, def, position => addStepFromPopup(topicId, stepKey, date, position), '安排节点');
+      return;
+    }
     changeSchedule(topic, () => {
       const step = existing || PocketSchedule.blankSteps([def])[0];
-      if (!existing) topic.productionSteps.push(step);
+      if (!existing) PocketNodeOrder.insertStep(topic.productionSteps, step, reference, beforeKey);
       PocketSchedule.move(step, date);
     }, { stepKey, date, source: 'calendar-cell' });
     closeStepPopup();
@@ -1987,7 +2003,7 @@
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-1.5 mb-0.5">
             <span class="inline-block bg-sage-bg text-sage-text text-xs rounded px-1.5 py-0.5 font-medium">${escapeHtml(topic.category || '内容')}</span>
-            ${plats.map(p => `<span class="text-xs text-coffee-light">${p}</span>`).join('')}
+            ${plats.map(p => `<span class="text-xs text-coffee-light">${escapeHtml(p)}</span>`).join('')}
             ${isPend ? '<span class="text-xs text-orange-500 font-medium">变动中</span>' : ''}
             ${topic.completed ? '<span class="completed-badge">已完成</span>' : ''}
           </div>
@@ -2201,10 +2217,13 @@
     document.getElementById('back-to-calendar').lastChild.textContent=workbenchReturn.view==='card'?'返回选题卡':'返回日历';
     renderedTopicId=topic.id;
     if(!ganttStartDate)initGanttRange();
+    if (!sameTopic) document.getElementById('project-calendar-section').open = false;
     refreshScheduleViews();
     if(sameTopic)document.getElementById('edit-gantt-wrapper').scrollLeft=x;
     else scrollEditorCalendar('first');
-    document.getElementById('edit-gantt-wrapper').onscroll=onEditorGanttScroll;
+    const editorTimeline = document.getElementById('edit-gantt-wrapper');
+    editorTimeline.onscroll = onEditorGanttScroll;
+    mountEditorTimelinePan(editorTimeline);
     if(focused){const input=document.getElementById(focused);input?.focus({preventScroll:true});if(selection?.[0]!==null){try{input?.setSelectionRange(...selection);}catch{}}}
   }
 
@@ -2269,13 +2288,14 @@
 
   function confirmNewSchedule(id) {
     const t = appState.topics.find(t => t.id === id); if (!t) return;
-    if (!PocketWorkflow.stats(t).scheduled) { showToast('请先安排至少一个节点日期', 'warn'); return; }
-    t.scheduleConfirmed = true;
+    const hasDates = !!PocketWorkflow.stats(t).scheduled;
+    if (!hasDates && t.projectStatus !== 'pending') { showToast('请先安排至少一个节点日期', 'warn'); return; }
+    t.scheduleConfirmed = hasDates;
     t.projectStatus = 'normal';
     delete t.pendingReason;
     delete t.pendingAt;
     markUpdated(t); saveData(); logAction('topic.resolved', id); renderAll();
-    showToast(`「${t.title}」排期已确认`, 'success');
+    showToast(hasDates ? `「${t.title}」排期已确认` : '已结束调整，可稍后填写日期', 'success');
   }
 
   function isPending(t) { return t.projectStatus === 'pending'; }
@@ -2302,7 +2322,7 @@
   }
   function toggleStep(id, idx) {
     const t = appState.topics.find(t => t.id === id), step = t?.productionSteps[idx];
-    if (!step) return;
+    if (!step || step.skipped) return;
     step.done = !step.done;
     if (step.done) { delete step.exception; step.skipped = false; syncPublishFromStep(t); }
     if (!step.done && t.completed) { t.completed = false; delete t.completedAt; }
@@ -2337,20 +2357,21 @@
   function deleteStep(id, stepKey) {
     const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(s => s.key === stepKey);
     if (!step) return;
+    if (step.orderRole === 'original') { showToast('可在节点的「更多」中将原始节点标为不适用。', 'warn'); return; }
     changeSchedule(topic, () => {
       topic.productionSteps = topic.productionSteps.filter(s => s.key !== stepKey);
       if (stepKey === 'publish') topic.publishDate = '';
     }, { action: 'delete', step: step.name });
     showToast('工序已删除，可点击“撤销排期修改”恢复', 'info');
   }
-  function clearStep(id, idx) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[idx];
+  function clearStep(id, key) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
     if (!step) return;
     changeSchedule(topic, () => PocketSchedule.clear(step), { action: 'clear', step: step.name });
   }
-  function restoreStep(id, idx) {
+  function restoreStep(id, key) {
     selectTopic(id);
-    const input = document.getElementById('step-start-' + idx);
+    const input = document.getElementById('step-start-' + key);
     if (input) { input.focus(); try { input.showPicker(); } catch {} }
   }
   const CUSTOM_STEP_COLORS = ['#D4A574','#A3D9A5','#A5C8E1','#F2D98B','#E8C97A','#C8A2E8','#D9A5E1','#E1A5A5','#B8D4E3','#85CDCA','#E8A87C','#7EB5C4'];
@@ -2360,9 +2381,10 @@
     changeSchedule(topic, () => {
       const used = topic.productionSteps.map(s => s.color);
       const color = CUSTOM_STEP_COLORS.find(c => !used.includes(c)) || '#B8D4E3';
-      const def = { key: 'custom_' + Date.now(), name, color, duration: 1 };
-      const publishIndex = topic.productionSteps.findIndex(s => s.key === 'publish');
-      topic.productionSteps.splice(publishIndex < 0 ? topic.productionSteps.length : publishIndex, 0, PocketSchedule.blankSteps([def])[0]);
+      const randomId = [...crypto.getRandomValues(new Uint32Array(4))].map(n => n.toString(16).padStart(8, '0')).join('');
+      const def = { key: 'custom_' + randomId, name, color, duration: 1 };
+      const step = { ...PocketSchedule.blankSteps([def])[0], orderRole: 'custom' };
+      PocketNodeOrder.insertStep(topic.productionSteps, step, undefined, document.getElementById('new-step-position').value || null);
     }, { action: 'add', name });
     const next = document.getElementById('new-step-name'); if (next) { next.value = ''; next.focus(); }
   }
@@ -2389,49 +2411,44 @@
     else { t.formats = t.formats.filter(f => f !== format); }
     markUpdated(t); saveData(); logAction('topic.update', id, { field: 'formats', value: t.formats }); renderAll();
   }
-  function updateStepDate(id, idx, field, value) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[idx];
+  function updateStepDate(id, key, field, value) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
     if (!step) return;
     changeSchedule(topic, () => PocketSchedule.updateDate(step, field, value), { step: step.name, field, value }, false);
   }
 
-  function updateStepSegmentDate(id, idx, segmentIdx, field, value) {
-    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps[idx];
+  function updateStepSegmentDate(id, key, segmentIdx, field, value) {
+    const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(item => item.key === key);
     if (!step) return;
     changeSchedule(topic, () => PocketSchedule.updateSegment(step, segmentIdx, field, value), { step: step.name, segment: segmentIdx, field, value }, false);
   }
 
 
-  // ── 工序拖拽排序 (R06) ──
-  let stepDragIdx = null;
-  let stepDragTopicId = null;
-  function stepDragStart(e, topicId, idx) {
-    stepDragIdx = idx;
-    stepDragTopicId = topicId;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', idx);
-    e.target.closest('.wf-row').style.opacity = '0.4';
+  let draggedNode = null;
+  function stepDragStart(event, id, key) {
+    if (!event.dataTransfer) return;
+    draggedNode = { id, key };
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', key);
+    document.getElementById('step-row-' + key)?.classList.add('node-dragging');
   }
-  function stepDragOver(e) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    e.currentTarget.style.borderTop = '2px solid #B37D56';
+  function stepDragOver(event, id) {
+    if (draggedNode?.id !== id) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    event.currentTarget.classList.add('node-drop-target');
   }
-  function stepDrop(e, topicId, targetIdx) {
-    e.preventDefault(); e.currentTarget.style.borderTop = '';
-    if (stepDragIdx === null || stepDragIdx === targetIdx || stepDragTopicId !== topicId) return;
-    const topic = appState.topics.find(t => t.id === topicId); if (!topic) return;
-    const from = stepDragIdx;
-    changeSchedule(topic, () => {
-      const [moved] = topic.productionSteps.splice(from, 1);
-      topic.productionSteps.splice(targetIdx, 0, moved);
-    }, { action: 'reorder', from, to: targetIdx });
-    stepDragIdx = null; stepDragTopicId = null;
+  function stepDrop(event, id, beforeKey) {
+    if (draggedNode?.id !== id) return;
+    event.preventDefault();
+    const { key } = draggedNode;
+    stepDragEnd();
+    if (key !== beforeKey) moveStepOrder(id, key, beforeKey);
   }
-  function stepDragEnd(e) {
-    stepDragIdx = null;
-    stepDragTopicId = null;
-    document.querySelectorAll('.wf-row').forEach(r => { r.style.opacity = ''; r.style.borderTop = ''; });
+  function stepDragEnd() {
+    draggedNode = null;
+    document.querySelectorAll('.node-dragging,.node-drop-target').forEach(row =>
+      row.classList.remove('node-dragging', 'node-drop-target'));
   }
 
   // ── 设置弹窗 ──
@@ -2686,7 +2703,7 @@
       const platforms = p.platforms || [];
 
       // 只应用通告已提供的拍摄日期。
-      const productionSteps = stepsFromCanbox(shootSegments);
+      const productionSteps = PocketNodeOrder.markOriginal(stepsFromCanbox(shootSegments));
       const publishDate = productionSteps.find(s => s.key === 'publish')?.startDate || '';
 
       const topic = {
@@ -2727,7 +2744,7 @@
     if (applyDates && (!shoot || (!shoot.skipped && !getStepRanges(shoot).length))) {
       if (!changeSchedule(t, () => {
         const target = shoot || stepsFromCanbox([]).find(s => s.key === 'shoot');
-        if (!shoot) t.productionSteps.push(target);
+        if (!shoot) PocketNodeOrder.insertStep(t.productionSteps, target, PocketNodeOrder.referenceOrder(t, 'shoot'));
         PocketSchedule.setPlannedRanges(target, shootSegments);
       }, { source: 'canbox', action: 'bindDates' }, false)) return;
     }
@@ -3492,10 +3509,12 @@
         const duplicate = previous && current.some(item => item.key !== key && String(item.name || '').toLowerCase() === name.toLowerCase());
         const label = duplicate ? name + '（第 ' + (current.indexOf(previous) + 1) + ' 个节点）' : name;
         const ranges = s.segments || [{ start: s.startDate, end: s.endDate }];
+        const position = !previous && PocketNodeOrder.placement(topic.productionSteps, key, PocketNodeOrder.referenceOrder(topic, key));
         s.selected = !previous?.skipped;
         const before = PocketWorkflow.plannedRangeText(previous?.ranges || [], previous?.skipped);
         const after = PocketWorkflow.plannedRangeText(ranges, previous?.skipped);
         html += `<label class="review-row"><input type="checkbox" ${s.selected?'checked':''} onchange="tmlParsed.steps['${escapeHtml(key)}'].selected=this.checked"><div><strong>${escapeHtml(label)}</strong><p>当前：${escapeHtml(before)}</p><p>应用后：${escapeHtml(after)}</p></div></label>`;
+        if (position?.ambiguous) html += `<label class="node-insert-label">插入「${escapeHtml(name)}」的位置<select data-tml-insert="${key}">${nodePositionOptions(topic, '', position.beforeKey)}</select></label>`;
       });
       html += '</div></div>';
     }
@@ -3540,11 +3559,15 @@
     }
     const selectedSteps = Object.entries(parsed.steps).filter(([,item]) => item.selected !== false);
     const selectedNotes = Object.entries(parsed.notes).filter(([date]) => parsed.selectedNotes?.[date] !== false);
+    const positions = new Map([...document.querySelectorAll('[data-tml-insert]')].map(input => [input.dataset.tmlInsert, input.value || null]));
     const applied = changeSchedule(topic, () => {
       selectedSteps.forEach(([key, item]) => {
         let step = topic.productionSteps.find(s => s.key === key);
         const def = getStepDefs().find(d => d.key === key) || DEFAULT_STEP_DEFS.find(d => d.key === key);
-        if (!step && def) { step = PocketSchedule.blankSteps([def])[0]; topic.productionSteps.push(step); }
+        if (!step && def) {
+          step = PocketSchedule.blankSteps([def])[0];
+          PocketNodeOrder.insertStep(topic.productionSteps, step, PocketNodeOrder.referenceOrder(topic, key), positions.get(key));
+        }
         if (!step) return;
         PocketSchedule.setPlannedRanges(step, key === 'publish' ? [{ start: item.startDate, end: item.startDate }]
           : item.segments || [{ start: item.startDate, end: item.endDate }]);

@@ -9,7 +9,17 @@ function openNewProject(templateId='',sourceId=null) {
   const source=appState.topics.find(t=>t.id===sourceId);
   newProjectDraft={sourceId:source?.id};
   const dialog=workflowDialog('new-project-dialog');
-  dialog.innerHTML=`<form onsubmit="event.preventDefault();submitNewProject()"><h2>${source?'复制为新项目':'新建项目'}</h2><p class="workflow-help">先记下项目名称，只安排已经确定的日期。取消不会创建空项目。</p><label class="editor-field">项目名称<input id="new-project-name" aria-label="新项目名称" required maxlength="200" placeholder="例如：秋季品牌拍摄" value="${escapeHtml(source?source.title+' · 副本':'')}"></label>${source?'<p class="workflow-help">复制工序结构与准备事项，日期、状态、备注和通告绑定不会复制。</p>':`<label class="editor-field">工序模板<select id="create-template" aria-label="工序模板"><option value="">标准工序</option>${[...PocketWorkflow.templates,...(appState.settings.projectTemplates||[])].map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===templateId?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`}<label class="editor-field">推进方式<select id="create-progression" aria-label="新项目推进方式"><option value="calendar">按日期自动推进（推荐）</option><option value="manual">手动确认完成</option></select></label><p class="workflow-help">自动推进：结束日过后显示“按计划结束”，不代表实际验收。出现延期、暂停或等待反馈时再干预。默认时区：Asia/Shanghai，可在项目管理中修改。</p><div class="review-actions"><button type="button" onclick="document.getElementById('new-project-dialog').close()">取消</button><button class="editor-button" type="submit">创建并安排日期</button></div></form>`;
+  dialog.innerHTML=`<form onsubmit="event.preventDefault();submitNewProject()">
+    <h2>${source?'复制为新项目':'新建项目'}</h2>
+    <label class="editor-field">项目名称<input id="new-project-name" aria-label="新项目名称" required maxlength="200" placeholder="例如：秋季品牌拍摄" value="${escapeHtml(source?source.title+' · 副本':'')}"></label>
+    ${source?'<p class="workflow-help">复制工序结构与准备事项。新项目的日期、完成状态和通告可以稍后填写。</p>':''}
+    <details class="new-project-options" ${templateId?'open':''}><summary>模板与推进方式</summary>
+      ${source?'':`<label class="editor-field">工序模板<select id="create-template" aria-label="工序模板"><option value="">标准工序</option>${[...PocketWorkflow.templates,...(appState.settings.projectTemplates||[])].map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===templateId?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`}
+      <label class="editor-field">推进方式<select id="create-progression" aria-label="新项目推进方式"><option value="calendar">按日期自动推进</option><option value="manual">手动确认完成</option></select></label>
+      <p class="workflow-help">结束日过后显示“按计划结束”。人工确认仍可随时补记。</p>
+    </details>
+    <div class="review-actions"><button type="button" onclick="document.getElementById('new-project-dialog').close()">取消</button><button class="editor-button primary-action" type="submit">创建项目</button></div>
+  </form>`;
   dialog.showModal();document.getElementById('new-project-name').focus();
 }
 function submitNewProject() {
@@ -28,24 +38,68 @@ function nodeCompletionIcon(t,s) {
   const state=PocketWorkflow.stepState(t,s);
   return `<span class="node-completion status-${state}" aria-label="${PocketWorkflow.stateLabels[state]}">${state==='done'?'✓':state==='elapsed'?'◷':state==='skipped'?'—':''}</span>`;
 }
-function editorStepHtml(t,s,index) {
-  const W=PocketWorkflow,rs=getStepRanges(s),multi=rs.length>1;
-  const input=(r,i,field)=>{
-    const isStart=field==='start',fn=multi?`updateStepSegmentDate('${t.id}',${index},${i},'${field}',this.value)`:`updateStepDate('${t.id}',${index},'${isStart?'startDate':'endDate'}',this.value)`;
-    return `<label class="date-label">${s.key==='publish'?'日期':isStart?'开始':'结束'}<input id="${isStart?'step-start-'+index+(i?'-'+i:''):'step-end-'+index+'-'+i}" type="date" aria-label="${escapeHtml(s.name)} ${multi?'第'+(i+1)+'段 ':''}${s.key==='publish'?'日期':isStart?'开始':'结束'}" data-schedule-date data-step="${index}" data-range="${i}" data-field="${field}" value="${r[field]}" onchange="${fn}" class="date-input"></label>`;
+function nodePositionOptions(topic, movingKey, selectedKey) {
+  const others = topic.productionSteps.filter(s => s.key !== movingKey);
+  return others.map((s, i) => `<option value="${escapeHtml(s.key)}" ${s.key===selectedKey?'selected':''}>${escapeHtml(i ? '在「'+s.name+'」之前' : '列表首位 · 在「'+s.name+'」之前')}</option>`).join('')
+    + `<option value="" ${selectedKey==null?'selected':''}>列表末尾</option>`;
+}
+
+function openNodePosition(topic, step, apply, title = '移动节点') {
+  const dialog = workflowDialog('node-position-dialog');
+  const keys = topic.productionSteps.map(item => item.key);
+  const index = keys.indexOf(step.key);
+  const selected = index < 0
+    ? PocketNodeOrder.placement(topic.productionSteps, step.key, PocketNodeOrder.referenceOrder(topic, step.key)).beforeKey
+    : keys[index + 1] || null;
+
+  dialog.innerHTML = `<form><h2>${title} · ${escapeHtml(step.name)}</h2>
+    <p class="workflow-help">只调整节点在流程中的位置。</p>
+    <label class="editor-field">位置<select id="node-position">${nodePositionOptions(topic, step.key, selected)}</select></label>
+    <div class="review-actions"><button type="button" onclick="this.closest('dialog').close()">取消</button><button type="submit" class="editor-button primary-action">确认位置</button></div></form>`;
+  dialog.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    const current = appState.topics.find(item => item.id === topic.id);
+    if (!current || !PocketSyncMerge.same(keys, current.productionSteps.map(item => item.key))) {
+      dialog.close(); showToast('节点顺序已更新，请重新选择位置。', 'warn'); return;
+    }
+    const beforeKey = dialog.querySelector('select').value || null;
+    dialog.close();
+    apply(beforeKey);
+    document.getElementById('node-name-' + step.key)?.focus({preventScroll:true});
   };
-  const dates=(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="node-dates">${multi?'<small>第 '+(i+1)+' 段</small>':''}${input(r,i,'start')}${s.key==='publish'?'':input(r,i,'end')}${multi?`<button class="editor-button" onclick="deleteShootSegment('${t.id}',${index},${i})" aria-label="移除${escapeHtml(s.name)}第${i+1}段">移除此段</button>`:''}</div>`).join('');
-  return `<div id="step-row-${index}" data-step-idx="${index}" class="wf-row node-editor ${s.skipped?'node-skipped':''}">
-    <div class="node-heading"><input id="node-name-${escapeHtml(s.key)}" aria-label="${escapeHtml(s.name)} 节点名称" value="${escapeHtml(s.name)}" data-node-name="${escapeHtml(s.key)}" data-node-topic="${escapeHtml(t.id)}" data-node-baseline="${escapeHtml(s.name)}" onblur="commitEditorNodeName(this)" onkeydown="if(event.key==='Enter' && !event.isComposing)this.blur()" class="node-name"><span id="step-duration-${index}" class="workflow-help">${rs.length?calculateStepDuration(s)+'天':''}</span>${statusBadge(t,s)}</div>
+  dialog.showModal();
+}
+
+function openMoveNode(id, key) {
+  const topic = appState.topics.find(t => t.id === id), step = topic?.productionSteps.find(s => s.key === key);
+  if (step && PocketNodeOrder.canMove(step)) openNodePosition(topic, step, beforeKey => moveStepOrder(id, key, beforeKey));
+}
+
+function editorStepHtml(t,s) {
+  const W=PocketWorkflow,rs=getStepRanges(s),multi=rs.length>1,key=s.key;
+  const role=PocketNodeOrder.role(s),movable=PocketNodeOrder.canMove(s);
+  const input=(r,i,field)=>{
+    const isStart=field==='start';
+    const fn=multi?`updateStepSegmentDate('${t.id}','${key}',${i},'${field}',this.value)`:`updateStepDate('${t.id}','${key}','${isStart?'startDate':'endDate'}',this.value)`;
+    return `<label class="date-label">${key==='publish'?'日期':isStart?'开始':'结束'}<input id="step-${field}-${key}${i?'-'+i:''}" type="date" aria-label="${escapeHtml(s.name)} ${multi?'第'+(i+1)+'段 ':''}${key==='publish'?'日期':isStart?'开始':'结束'}" data-schedule-date data-step="${key}" data-range="${i}" data-field="${field}" value="${r[field]}" onchange="${fn}" class="date-input"></label>`;
+  };
+  const dates=(rs.length?rs:[{start:'',end:''}]).map((r,i)=>`<div class="node-dates">${multi?'<small>第 '+(i+1)+' 段</small>':''}${input(r,i,'start')}${key==='publish'?'':input(r,i,'end')}${multi?`<button class="editor-button" onclick="deleteShootSegment('${t.id}','${key}',${i})" aria-label="移除${escapeHtml(s.name)}第${i+1}段">移除此段</button>`:''}</div>`).join('');
+  return `<div id="step-row-${key}" class="wf-row node-editor ${s.skipped?'node-skipped':''}"
+    ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}','${key}')">
+    <div class="node-heading">
+      ${movable?`<button type="button" class="node-grip" draggable="true" ondragstart="stepDragStart(event,'${t.id}','${key}')" ondragend="stepDragEnd()" onclick="openMoveNode('${t.id}','${key}')" aria-label="移动${escapeHtml(s.name)}" title="拖动调整顺序">⠿</button>`:''}
+      <input id="node-name-${key}" aria-label="${escapeHtml(s.name)} 节点名称" value="${escapeHtml(s.name)}" data-node-name="${key}" data-node-topic="${escapeHtml(t.id)}" data-node-baseline="${escapeHtml(s.name)}" onblur="commitEditorNodeName(this)" onkeydown="if(event.key==='Enter' && !event.isComposing)this.blur()" class="node-name">
+      <span id="step-duration-${key}" class="workflow-help">${rs.length?calculateStepDuration(s)+'天':''}</span>${statusBadge(t,s)}
+    </div>
     ${s.skipped?'<p class="workflow-help">不计入进度；恢复适用时保留原来的日期。</p>':`<div class="node-date-area">${W.exceptionKinds.includes(s.exception?.kind)?`<p class="node-exception">原计划仅供参考 · ${escapeHtml(s.exception.reason||'未填写原因')}。修改日期不会自动解除异常。</p>`:''}${dates}</div>`}
-    <div class="node-actions">${s.skipped?'':`<button class="editor-button primary-action" onclick="toggleStep('${t.id}',${index})">${s.done?'撤回确认':'确认完成'}</button><button class="editor-button" onclick="openNodeException('${t.id}','${s.key}')">延期 / 暂停</button>${s.exception?`<button class="editor-button" onclick="resumeNode('${t.id}','${s.key}')">恢复推进</button>`:''}`}
-    <details id="node-more-${index}" data-remember class="node-more"><summary>更多</summary><div class="node-more-actions">
-      <button class="editor-button" onclick="toggleStep('${t.id}',${index})">${s.done?'撤回人工确认':'确认实际完成'}</button>
-      <button class="editor-button" onclick="setNodeSkipped('${t.id}',${index})">${s.skipped?'恢复适用':'标为不适用'}</button>
-      <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}',${index},-1)">前移一天</button><button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}',${index},1)">后移一天</button>
-      <button class="editor-button" onclick="moveStepOrder('${t.id}',${index},-1)" ${index?'':'disabled'}>上移顺序</button><button class="editor-button" onclick="moveStepOrder('${t.id}',${index},1)" ${index===t.productionSteps.length-1?'disabled':''}>下移顺序</button>
-      <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="clearStep('${t.id}',${index})">清空日期</button><button class="editor-button danger-action" onclick="deleteStep('${t.id}','${s.key}')">删除节点</button>
-      ${s.key==='shoot'?`<label class="date-label">新增拍摄段<input type="date" id="new-segment-${index}" data-draft aria-label="新增拍摄段日期" class="date-input"></label><button class="editor-button" onclick="addShootSegment('${t.id}',${index})">添加拍摄段</button>`:''}
+    <div class="node-actions">${s.skipped?'':`<button class="editor-button primary-action" onclick="toggleStepByKey('${t.id}','${key}')">${s.done?'撤回确认':'确认完成'}</button><button class="editor-button" onclick="openNodeException('${t.id}','${key}')">延期 / 暂停</button>${s.exception?`<button class="editor-button" onclick="resumeNode('${t.id}','${key}')">恢复推进</button>`:''}`}
+    <details id="node-more-${key}" data-remember class="node-more"><summary>更多</summary><div class="node-more-actions">
+      ${movable?`<button class="editor-button" onclick="openMoveNode('${t.id}','${key}')">移动到…</button>`:role==='legacy'?`<button class="editor-button" onclick="classifyLegacyStep('${t.id}','${key}')">标记为我添加的节点</button>`:''}
+      <button class="editor-button" onclick="setNodeSkipped('${t.id}','${key}')">${s.skipped?'恢复适用':'标为不适用'}</button>
+      <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',-1)">前移一天</button><button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',1)">后移一天</button>
+      <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="clearStep('${t.id}','${key}')">清空日期</button>
+      ${s.orderRole==='original'?'':`<button class="editor-button danger-action" onclick="deleteStep('${t.id}','${key}')">删除节点</button>`}
+      ${key==='shoot'?`<label class="date-label">新增拍摄段<input type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期" class="date-input"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
     </div></details></div></div>`;
 }
 
@@ -56,6 +110,7 @@ function topicConflictHtml(topic, conflict) {
       <button class="editor-button" onclick="openTopicConflictReview('${topic.id}')">对比并合并</button></div>`;
   }
   const message = plan.reason === 'canbox-already-bound' ? '此通告已关联到其他项目。本机草稿可以另存，但副本不会保留通告关联。'
+    : ['node-order-refresh','node-order-invalid'].includes(plan.reason) ? '节点结构已更新，本机草稿已保留。可以刷新后核对，或另存本机草稿。'
     : !conflict.serverTopic ? '服务器没有这个项目。本机草稿可另存为新项目。'
     : '两份数据缺少可核对的共同版本。本机草稿可另存为新项目。';
   return `<div class="node-exception sync-conflict"><p>${message}</p><div class="workflow-fields">
@@ -101,9 +156,10 @@ function openTopicConflictReview(id) {
   if (plan.reason) { renderAll(); return; }
   topicConflictReview = { id, conflict, local: structuredClone(topic), rows: plan.conflicts };
   const dialog = workflowDialog('topic-conflict-review');
+  const nodeNames = new Map([...(conflict.serverTopic?.productionSteps || []), ...topic.productionSteps].map(step => [step.key, step.name]));
   const renderChoice = (index, side, label, kind, value) => `<label class="sync-choice">
     <input type="radio" name="sync-${index}" data-sync-index="${index}" value="${side}" required>
-    <span><strong>${label}</strong><span class="sync-value">${escapeHtml(describeSyncValue(kind, value))}</span></span></label>`;
+    <span><strong>${label}</strong><span class="sync-value">${escapeHtml(kind === 'order' ? value.map(key => nodeNames.get(key) || key).join('\n') : describeSyncValue(kind, value))}</span></span></label>`;
   dialog.innerHTML = `<form onsubmit="event.preventDefault();applyTopicConflictReview()">
     <h2>对比同步冲突</h2><p class="workflow-help">${escapeHtml(topic.title)} · 独立修改会一起保留。</p>
     ${plan.conflicts.map((row, index) => `<fieldset class="sync-comparison"><legend>${escapeHtml(row.label)}</legend>
@@ -183,8 +239,7 @@ function projectEditorHtml(t) {
     </div>
     <div class="editor-section__content">
       <div class="action-buttons">
-        <button class="editor-button" onclick="focusSchedule()">手动安排</button>
-        <button class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步通告':'绑定拍摄通告'}</button>
+          <button class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步通告':'绑定拍摄通告'}</button>
         <button class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
         <button class="editor-button feishu-import-btn" onclick="PocketImports.open('${t.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg> 从飞书导入</button>
       </div>
@@ -194,11 +249,11 @@ function projectEditorHtml(t) {
   <!-- 区域3: 项目资料 -->
   ${typeof PocketImports==='object'?PocketImports.businessHtml(t):''}
 
-  <section class="editor-calendar-section"><div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div><p class="workflow-help">横向滚动查看日期；拖动色块只修改该节点，其他节点不会移动。</p><div id="edit-gantt-wrapper" class="gantt-scroll"><div id="edit-gantt-container"></div></div></section>
+  <section class="editor-calendar-section"><div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div><p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p><div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div></section>
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
-  <div class="node-list">${t.productionSteps.map((s,i)=>editorStepHtml(t,s,i)).join('')}</div>
-  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="workflow-fields"><input id="new-step-name" data-draft aria-label="新工序名称" placeholder="新节点，如：审片、调色"><button class="editor-button">添加节点</button></form></section>
+  <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}${t.productionSteps.some(PocketNodeOrder.canMove)?`<div class="node-drop-end" ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}',null)">拖到列表末尾</div>`:''}</div>
+  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="workflow-fields"><input id="new-step-name" data-draft aria-label="新工序名称" placeholder="新节点，如：审片、调色"><label class="node-insert-label">插入位置<select id="new-step-position" data-draft>${nodePositionOptions(t,'',t.productionSteps.find(s=>s.key==='publish')?.key)}</select></label><button class="editor-button">添加节点</button></form></section>
   <details id="prep-section" class="accordion-row" data-remember ${tasks.length?'open':''}>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">准备事项</span>
@@ -250,7 +305,6 @@ function projectEditorHtml(t) {
   </div>
 </article>`;
 }
-function focusSchedule(){document.querySelector('.node-list input[type=date]')?.focus();}
 function quickStepAction(id,key) {
   const t=appState.topics.find(t=>t.id===id),s=t?.productionSteps.find(s=>s.key===key);
   if(!s)return;
@@ -276,8 +330,41 @@ function onEditorGanttScroll() {
   wrapper.dataset.extending='true';renderGanttTable('edit-gantt-container',getGanttDates(),[topic],false,true);wrapper.scrollLeft=left;
   requestAnimationFrame(()=>delete wrapper.dataset.extending);
 }
-function setNodeSkipped(id,index) {
-  const t=appState.topics.find(t=>t.id===id),s=t?.productionSteps[index];if(!s)return;
+function mountEditorTimelinePan(wrapper) {
+  const gesture = PocketTimeline.gesture();
+  let pointer = null, moved = false;
+  wrapper.onpointerdown = event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.target.closest('[draggable=true],button,input,.resize-handle')) return;
+    pointer = event.pointerId;
+    moved = false;
+    gesture.start(event.clientX, event.clientY);
+  };
+  wrapper.onpointermove = event => {
+    if (pointer !== event.pointerId) return;
+    const delta = gesture.move(event.clientX, event.clientY);
+    if (!delta) return;
+    if (!moved) wrapper.setPointerCapture(pointer);
+    moved = true;
+    wrapper.classList.add('is-panning');
+    wrapper.scrollLeft += delta.dx;
+  };
+  const end = () => { pointer = null; gesture.end(); wrapper.classList.remove('is-panning'); };
+  wrapper.onpointerup = wrapper.onpointercancel = wrapper.onlostpointercapture = end;
+  wrapper.onpointerleave = () => { if (!moved) end(); };
+  wrapper.addEventListener('click', event => {
+    if (!moved) return;
+    moved = false;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, true);
+  wrapper.onkeydown = event => {
+    if (event.target !== wrapper || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    wrapper.scrollLeft += (event.key === 'ArrowLeft' ? -1 : 1) * CELL_W * (event.shiftKey ? 14 : 1);
+  };
+}
+function setNodeSkipped(id,key) {
+  const t=appState.topics.find(t=>t.id===id),s=t?.productionSteps.find(item=>item.key===key);if(!s)return;
   changeSchedule(t,()=>{s.skipped=!s.skipped;},{action:'applicability',step:s.name});
 }
 function openNodeException(id,key,forceDates=false) {
@@ -300,15 +387,14 @@ function applyNodeException() {
     if(!changeSchedule(t,()=>{PocketSchedule.setRanges(s,ranges);s.done=false;delete s.exception;},{action:'reschedule',step:s.name,reason}))return;
   }else{
     if(!PocketWorkflow.exceptionKinds.includes(kind))return;
-    s.exception={kind,reason,at:nowISO()};s.done=false;
-    markUpdated(t);saveData();renderAll();
+    if(!changeSchedule(t,()=>{s.exception={kind,reason,at:nowISO()};s.done=false;},{action:kind,step:s.name,reason}))return;
   }
   logAction('step.exception',t.id,{step:s.name,kind,reason,before:JSON.parse(before),after:s});document.getElementById('node-exception-dialog').close();nodeExceptionDraft=null;
 }
 function resumeNode(id,key) {
   const t=appState.topics.find(t=>t.id===id),s=t?.productionSteps.find(s=>s.key===key);if(!s?.exception)return;
   if(PocketWorkflow.mode(t)==='calendar'&&getStepRanges(s).at(-1)?.end<PocketWorkflow.day(t)){openNodeException(id,key,true);return;}
-  delete s.exception;markUpdated(t);saveData();logAction('step.exception',id,{step:s.name,kind:'resume'});renderAll();
+  changeSchedule(t,()=>delete s.exception,{action:'resume',step:s.name});
 }
 function openProgressionSettings(id) {
   const t=appState.topics.find(t=>t.id===id);if(!t)return;progressionDraft={id,version:t._version};

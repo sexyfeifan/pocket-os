@@ -45,8 +45,7 @@
     }).join('')}</div>`;
   }
   function overview(items) {
-    const panels = W.overviewPanels(items), quiet = W.attention(items).quiet;
-    return `<p class="help">未填日期不代表排期未完成。下一节点按实际日期查找，跳过没有日期的前置节点；并行节点分别显示。</p><div class="overview-grid">${panels.map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${esc(r.title)}<small>${esc(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>${quiet.length ? `<details class="quiet-projects"><summary>另有 ${quiet.length} 个项目暂无后续日期安排 · 不作为待处理事项</summary>${quiet.map(t=>`<button class="attention-row" data-topic="${esc(t.id)}">${esc(t.title)}<small>${esc(W.progressText(t))} · 可在项目详情查看全部节点</small></button>`).join('')}</details>` : ''}`;
+    return `<div class="overview-grid">${W.overviewPanels(items).map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${esc(r.title)}<small>${esc(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>`;
   }
   function calendar(items) {
     const week = $('calendar-mode').value === 'week';
@@ -68,7 +67,8 @@
     const events = W.events(items,'0001-01-01','9999-12-31',true), bounds = T.bounds(events);
     if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(single && bounds ? bounds.first : today(),innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
-    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong><button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">按住鼠标左右拖动、触控板横滑或使用 ← → 键浏览；这里只移动视野，不改变日期。<span data-timeline-range></span></p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
+    const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
+    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。<span data-timeline-range></span></p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
   function panorama(items) { return timelinePanel(items,'panorama'); }
   function timelineState(root) { return timelineStates.get(root.dataset.timelineKey); }
@@ -84,6 +84,7 @@
     const count=180, titleW=innerWidth<=640?120:180, cell=T.cellWidth(root.clientWidth,titleW,data.single?14:Number($('zoom').value)||14);
     const start=T.windowStart(state.date,count), dates=Array.from({length:count},(_,i)=>T.add(start,i));
     Object.assign(state,{start,cell,titleW});
+    root.style.setProperty('--timeline-title-width',titleW+'px');
     const rows=data.single ? data.items[0].productionSteps.filter(s=>S.ranges(s).length).map(s=>({title:s.name,subtitle:W.stateLabels[W.stepState(data.items[0],s)],subtitleHtml:'',events:data.events.filter(e=>!e.note&&e.key===s.key)})) : data.items.map(t=>{
       const st = W.stats(t);
       const platformIconsHtml = W.platformIcons(t.platforms, 14);
@@ -99,25 +100,13 @@
       const layout=T.layout(row.events,start,count,cell,Math.max(80,Math.min(220,root.clientWidth-titleW-14)));
       return `<div class="timeline-row">${row.id?`<button class="timeline-name" style="width:${titleW}px" data-topic="${esc(row.id)}">`:`<div class="timeline-name" style="width:${titleW}px">`}<span class="timeline-title">${esc(row.title)}</span><span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>${row.id?'</button>':'</div>'}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
     }).join('')}</div>`;
-    // Measure wrapped labels so even long custom names never overlap the next lane.
-    // Calculate max height across all rows to ensure uniform row height
-    let maxHeight = 80;
-    root.querySelectorAll('.tracks').forEach(track=>{
-      const blocks=[...track.querySelectorAll('.time-item')], heights=[];
-      blocks.forEach(b=>{const i=Number(b.dataset.lane);heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);});
-      const rowHeight = heights.reduce((sum, h) => sum + h, 12) || 80;
-      maxHeight = Math.max(maxHeight, rowHeight);
-    });
-    // Apply uniform height to all rows
-    root.querySelectorAll('.timeline-row').forEach(row=>{
-      row.style.minHeight = maxHeight + 'px';
-    });
+    // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
       const blocks=[...track.querySelectorAll('.time-item')], heights=[];
       blocks.forEach(b=>{const i=Number(b.dataset.lane);heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);});
       const offsets=[];let height=12;heights.forEach((h,i)=>{offsets[i]=height;height+=h;});
       blocks.forEach(b=>b.style.top=offsets[Number(b.dataset.lane)]+'px');
-      track.style.height=maxHeight+'px';
+      track.style.minHeight=Math.max(80,height)+'px';
     });
     root.scrollLeft=(T.number(state.date)-T.number(start)+state.fraction)*cell;root.scrollTop=state.top;
     rememberTimeline(root);
@@ -161,6 +150,11 @@
   }
   function jumpTimeline(root,target) {
     const data=timelineData.get(root.dataset.timelineKey),state=timelineState(root);
+    if (target==='prev'||target==='next') {
+      const days=T.pageDays(root.clientWidth,state.titleW,state.cell);
+      state.date=T.add(state.date,target==='prev'?-days:days);state.fraction=0;
+      drawTimeline(root);return;
+    }
     const date=target==='first'?data.bounds?.first:target==='last'?data.bounds?.last:target==='today'?(data.single?W.day(data.items[0]):today()):target;
     if(!S.validDate(date))return;
     state.date=T.add(date,innerWidth<=640?0:-2);state.fraction=0;drawTimeline(root);
@@ -279,7 +273,7 @@
   $('reset').onclick=()=>{['search','phase','category'].forEach(id=>$(id).value='');$('completed').checked=false;savePrefs();render();};
   $('refresh').onclick=()=>load(true);
   $('today').onclick=()=>{anchor=today();if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,'today');return;}render();const agenda=document.querySelector('[data-agenda-date="'+today()+'"]');if(agenda)agenda.scrollIntoView({block:'start',behavior:'smooth'});else{const day=document.querySelector('.day.today');if(day)day.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});}};
-  function shift(dir){if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root){const state=timelineState(root);state.date=T.add(state.date,dir*Number($('zoom').value));drawTimeline(root);}return;}if(view==='calendar' && $('calendar-mode').value==='month'){const d=new Date(anchor.slice(0,8)+'01T12:00:00');d.setMonth(d.getMonth()+dir);anchor=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}else anchor=S.addDays(anchor,dir*(view==='panorama'?Number($('zoom').value):7));render();}
+  function shift(dir){if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,dir<0?'prev':'next');return;}if(view==='calendar' && $('calendar-mode').value==='month'){const d=new Date(anchor.slice(0,8)+'01T12:00:00');d.setMonth(d.getMonth()+dir);anchor=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}else anchor=S.addDays(anchor,dir*7);render();}
   $('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{$('fullscreen').textContent='当前浏览器不支持全屏';}};
   function disconnect() {

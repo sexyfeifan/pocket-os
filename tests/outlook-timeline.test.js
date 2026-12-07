@@ -19,6 +19,23 @@ test('下一节点按日期而非工序顺序查找，超过七天、并行自�
   const panels=W.overviewPanels([p],'2026-09-06');
   assert.equal(panels[1].rows.length,2);assert.match(panels[1].rows[0].text,/2026-10-01 开始/);
 });
+test('部分排期的下一步显示待排数量，已确认、暂停和不适用的节点不催排',()=>{
+  const topic=project([{key:'outline',cleared:true},{key:'draft',cleared:true},
+    {key:'done',done:true},{key:'pause',exception:{kind:'paused'}},{key:'skip',skipped:true},
+    step('shoot','2026-09-12')]);
+  const panels=W.overviewPanels([topic],'2026-09-06');
+  assert.match(panels[1].rows[0].text,/2026-09-12 开始.*另有 2 个节点待排/);
+  assert.match(W.outlookText(topic,'2026-09-06'),/2 个节点待排/);
+});
+test('已完成和没有后续日期的项目都能在相应概览中打开，不进入待处理列表',()=>{
+  const current=project([{key:'script',cleared:true}]);
+  const archived={...project([step('publish','2026-09-01')]),id:'archive',completed:true,publishDate:'2026-09-01'};
+  const panels=W.overviewPanels([current,archived],'2026-09-06');
+  assert.deepEqual(panels.find(p=>p.title==='暂无后续安排').rows.map(r=>r.id),['p']);
+  assert.deepEqual(panels.find(p=>p.title==='已完成项目').rows.map(r=>r.id),['archive']);
+  const only=W.overviewPanels([archived],'2026-09-06');
+  assert.equal(only.length,1);assert.equal(only[0].rows[0].id,'archive');
+});
 test('当前节点提示结束日期，多段拍摄的空档展示下一段而不是连续进行中',()=>{
   const p=project([{key:'shoot',name:'拍摄',segments:[{start:'2026-09-01',end:'2026-09-02'},{start:'2026-09-06',end:'2026-09-07'}]}]);
   assert.equal(W.outlook(p,'2026-09-03').current.length,0);
@@ -67,6 +84,11 @@ test('连续窗口可越过两周和六周范围，日期上下界不会溢出',
   assert.equal(T.add('9999-12-31',2),'9999-12-31');
   assert.equal(T.cellWidth(1188,180,14),72);
   assert.equal(T.cellWidth(350,120,14),72);
+});
+test('窄屏逐屏翻页保持日期连续，宽屏支持两周和六周',()=>{
+  for(const [width,title,zoom,expected] of [[375,120,14,3],[1200,180,14,14],[1700,180,42,42],[170,120,14,1]]){
+    assert.equal(T.pageDays(width,title,T.cellWidth(width,title,zoom)),expected);
+  }
 });
 test('鼠标轻点可打开详情，横拖或来回拖动后不会误触打开，也不包含日期写入',()=>{
   const g=T.gesture();g.start(200,50);assert.equal(g.move(202,51),null);assert.equal(g.end(),false);

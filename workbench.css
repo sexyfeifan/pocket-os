@@ -138,3 +138,39 @@
 .sync-choice:has(input:checked){border-color:#b37d56;background:#faf1e8}
 .sync-value{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#65584c}
 @media(max-width:640px){.sync-options{grid-template-columns:1fr}}
+
+/* Keep the native select behavior, with a predictable inset for its indicator. */
+.workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select{
+  appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23574739' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;
+  background-position:right 12px center;
+  background-size:16px;
+  padding-inline-end:36px;
+  min-height:36px;
+  max-width:100%;
+  text-overflow:ellipsis;
+}
+.editor-section__content--small .editor-field select,.settings-cell select{padding-inline-end:36px}
+.node-heading .node-name{flex:1 1 65%;width:auto}
+.node-grip{min-width:32px;min-height:36px;color:#6e5747;background:#f8f4ee;border:1px solid #e8e4dc;border-radius:8px;font-size:20px;cursor:grab}
+.node-dragging{opacity:.55}.node-drop-target{box-shadow:inset 0 3px #996b49}
+.node-drop-end{display:none;min-height:40px;align-items:center;justify-content:center;border:1px dashed #d2c2b2;border-radius:8px;color:#6e5747;font-size:12px}
+.node-list:has(.node-dragging) .node-drop-end{display:flex}
+.node-insert-label{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
+.node-insert-label select{max-width:min(100%,300px)}
+.new-project-options summary,.notice-calendar summary{cursor:pointer;padding:8px 0;font-weight:600}
+.notice-calendar{border-top:1px solid #e8e4dc;padding-top:8px}
+.editor-calendar-section .gantt-scroll{cursor:grab}
+.editor-calendar-section .gantt-scroll.is-panning{cursor:grabbing;user-select:none}
+@media(max-width:640px){
+  .node-grip,.node-actions .editor-button,.node-more summary{min-height:44px}
+  .node-actions .editor-button{white-space:normal}
+  .node-heading{min-width:0}
+  .node-insert-label{flex-wrap:wrap}
+  .workflow-fields>.node-insert-label{width:100%}
+  .workflow-fields>.node-insert-label select{flex:1}
+}
+@media(forced-colors:active){
+  .workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select{appearance:auto;background-image:none;padding-inline-end:8px}
+}

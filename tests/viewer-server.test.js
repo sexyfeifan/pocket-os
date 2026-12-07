@@ -1,6 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process');
 let child,dir,base;
+const aiGuideRoutes = ['/ai', '/ai-guide.css', '/ai-guide.js', '/api/view/data?download=1'];
 const headers=role=>({Authorization:'Basic '+Buffer.from(role+':'+(role==='editor'?'test-editor-only':'test-viewer-only')).toString('base64'),'Content-Type':'application/json'});
 async function request(url,role='viewer',method='GET',body){const res=await fetch(base+url,{method,headers:headers(role),...(body?{body:JSON.stringify(body)}:{})});return res;}
 async function startServer({ editorPassword, viewerPassword, publicView }) {
@@ -33,6 +34,10 @@ test.before(async()=>{
 test.after(async()=>{await stopServer();if(dir)await fs.rm(dir,{recursive:true,force:true});});
 test('只读入口要求身份，管理凭证与查看凭证隔离',async()=>{
   assert.equal((await fetch(base+'/view')).status,401);
+  for (const route of aiGuideRoutes) {
+    assert.equal((await fetch(base + route)).status, 401, route);
+    assert.equal((await request(route)).status, 200, route);
+  }
   assert.equal((await request('/view')).status,200);assert.equal((await request('/canbox')).status,200);
   assert.equal((await request('/timeline.js')).status,200);
   assert.equal((await request('/calendar-download.js')).status,200);
@@ -144,7 +149,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   let status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: false });
   const path = '/api/view/calendar.ics?from=2026-12-30&to=2027-01-03';
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/api/view/events', path]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/api/view/events', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 401, route);
   }
   assert.equal((await request('/view', 'editor')).status, 200);
@@ -153,12 +158,13 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   await startServer({ editorPassword: 'test-editor-only', viewerPassword: '' });
   status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: true });
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', path]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/icons/douyin-64.png', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 200, route);
   }
   const home = await (await fetch(base + '/')).text();
   assert.match(home, /<title>Pocket OS · 只读看板<\/title>/);
   assert.match(home, /href="\/admin">登录编辑/);
+  assert.match(home, /href="\/ai">AI 读取指南/);
   const locked = await fetch(base + '/admin');
   assert.equal(locked.status, 401);
   assert.match(locked.headers.get('www-authenticate'), /^Basic /);
@@ -188,4 +194,44 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.equal((await fetch(base + '/admin')).status, 503);
   assert.equal((await fetch(base + '/api/calendar/events')).status, 503);
   assert.equal((await request(editPath, 'editor', 'POST', topic)).status, 503);
+});
+
+test('公开 AI 指南无需运行脚本即可读取，JSON 下载与看板使用相同的字段和顺序', async () => {
+  await stopServer();
+  await startServer({ editorPassword: 'test-editor-only', viewerPassword: '', publicView: 'true' });
+  const fixture = { id: 'ai-guide-sample', title: '公开示例', completed: true, internalSecret: 'SECRET',
+    productionSteps: [{ key: 'shoot', name: '拍摄' }, { key: 'publish', name: '发布' }] };
+  assert.equal((await request('/api/topic/' + fixture.id, 'editor', 'POST', fixture)).status, 200);
+  const page = await fetch(base + '/ai');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  const html = await page.text();
+  assert.ok(html.includes(base + '/api/view/data'));
+  for (const text of ['请作为我的 Pocket OS 项目排期助手', '我的问题是：', '未来两周有哪些项目要发片',
+    '哪些项目已经有排期', '这个月有哪些拍摄日期重叠', 'href="/api/view/data?download=1"', 'href="/">返回只读看板']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.doesNotMatch(html, /\{\{DATA_URL\}\}|\/api\/agent\/v1|\/api\/export/);
+  const forwardedPage = await new Promise((resolve, reject) => {
+    require('node:http').get(base + '/ai', { headers: { Host: 'schedule.example:8443', 'X-Forwarded-Proto': 'https' } }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => resolve(body));
+      res.on('error', reject);
+    }).on('error', reject);
+  });
+  assert.ok(forwardedPage.includes('https://schedule.example:8443/api/view/data'));
+  const api = await fetch(base + '/api/view/data');
+  const file = await fetch(base + '/api/view/data?download=1');
+  assert.equal(api.headers.get('content-disposition'), null);
+  assert.match(file.headers.get('content-disposition'), /attachment; filename="pocket-os-public\.json"/);
+  assert.match(file.headers.get('content-type'), /^application\/json/);
+  const snapshot = await file.json();
+  assert.deepEqual(snapshot.topics, (await api.json()).topics);
+  const returned = snapshot.topics.find(topic => topic.id === fixture.id);
+  assert.equal(returned.completed, true);
+  assert.deepEqual(returned.productionSteps.map(step => step.key), ['shoot', 'publish']);
+  assert.ok(Number.isFinite(Date.parse(snapshot.fetchedAt)));
+  assert.ok(!JSON.stringify(snapshot).includes('SECRET'));
 });

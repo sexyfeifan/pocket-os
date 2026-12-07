@@ -2,6 +2,7 @@
 
 // A deliberately small, versioned contract. Agent input never becomes a topic directly.
 const S = require('./schedule');
+const Order = require('./node-order');
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const clone = value => JSON.parse(JSON.stringify(value));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -154,6 +155,15 @@ function rowsFor(topic, payload, mode) {
     rows.push(row);
   }
   for (const row of rows) {
+    if (row.kind === 'step' && !(topic.productionSteps || []).some(step => step.key === row.key)) {
+      const current = topic.productionSteps || [];
+      row.referenceOrder = Order.referenceOrder(topic, row.key);
+      const location = Order.placement(current, row.key, row.referenceOrder);
+      if (location.ambiguous) {
+        row.positions = current.map((step, index) => ({ id: String(index), beforeKey: step.key, label: '放在「' + step.name + '」之前' }));
+        row.positions.push({ id: String(current.length), beforeKey: null, label: '放在最后' });
+      }
+    }
     row.previous = own(base, row.id) ? base[row.id] : null;
     row.changed = !same(row.current, row.incoming);
     row.clear = empty(row.incoming) && !empty(row.current);
@@ -166,8 +176,8 @@ function rowsFor(topic, payload, mode) {
   return rows;
 }
 function newTopic(topicId, title, now) {
-  return { id: topicId, title, category: '内容', platforms: [], productionSteps: S.blankSteps(
-    Object.entries(steps).map(([key, [name, color]]) => ({ key, name, color }))),
+  return { id: topicId, title, category: '内容', platforms: [], productionSteps: Order.markOriginal(S.blankSteps(
+    Object.entries(steps).map(([key, [name, color]]) => ({ key, name, color })))),
   preparationTasks: [], publishDate: '', progressionMode: 'calendar', timeZone: 'Asia/Shanghai',
   projectStatus: 'normal', completed: false, createdAt: now, updatedAt: now, _version: 0 };
 }
@@ -191,7 +201,12 @@ function applyRows(topic, rows, selected, options = {}) {
     if (row.kind === 'field') out[row.key] = clone(incoming);
     else {
       let step = out.productionSteps.find(s => s.key === row.key);
-      if (!step) { step = S.blankSteps([{ key: row.key, name: steps[row.key][0], color: steps[row.key][1] }])[0]; out.productionSteps.push(step); }
+      if (!step) {
+        const position = row.positions?.find(choice => choice.id === options.positions?.[row.id]);
+        if (row.positions && !position) fail('请选择「' + row.label + '」补回的位置');
+        step = S.blankSteps([{ key: row.key, name: steps[row.key][0], color: steps[row.key][1] }])[0];
+        if (!Order.insertStep(out.productionSteps, step, row.referenceOrder, position?.beforeKey)) fail('节点位置已变更，请重新预览', 409);
+      }
       const flags = {};
       for (const key of ['skipped', 'delayed', '_prevStart', '_prevEnd']) if (own(step, key)) flags[key] = clone(step[key]);
       S.setRanges(step, incoming);

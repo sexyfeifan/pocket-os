@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Schedule = require('../schedule');
+const Order = require('../node-order');
 const { mergeTopic, sameTopicContent } = require('../sync-merge');
 
 function versions() {
@@ -88,6 +89,32 @@ test('节点结构或顺序改变时按整组排期确认，保留独立的资�
   const { topic } = mergeTopic(base, local, server, { schedule: 'server' });
   assert.deepEqual(topic.productionSteps, server.productionSteps);
   assert.equal(topic.projectCode, local.projectCode);
+});
+
+test('自加节点移动与另一设备改期按节点标识合并，不会覆盖同一节点的日期', () => {
+  const [base, local, server] = versions();
+  const review = { key:'custom_review', name:'内景拍摄', color:'#AABBCC', orderRole:'custom' };
+  Schedule.setRanges(review, [{ start:'2026-12-14', end:'2026-12-18' }]);
+  for (const topic of [base, local, server]) topic.productionSteps.push(structuredClone(review));
+  assert(Order.moveStep(local.productionSteps, review.key, 'shoot'));
+  Schedule.move(server.productionSteps[3], '2026-12-20');
+  const { topic, conflicts } = mergeTopic(base, local, server);
+  assert.deepEqual(conflicts, []);
+  assert.deepEqual(Order.keys(topic.productionSteps), ['script', review.key, 'shoot', 'publish']);
+  assert.equal(topic.productionSteps[1].startDate, '2026-12-20');
+  assert.equal(topic.productionSteps[1].orderRole, 'custom');
+  assert.equal(topic.scheduleConfirmed, true);
+});
+
+test('新增未排节点与普通编辑合并，保留已确认的日期', () => {
+  const [base, local, server] = versions();
+  Order.insertStep(local.productionSteps, { key:'custom_new', name:'补拍待定', orderRole:'custom', cleared:true }, undefined, 'publish');
+  server.title = '另一设备改名';
+  const { topic, conflicts } = mergeTopic(base, local, server);
+  assert.deepEqual(conflicts, []);
+  assert.equal(topic.title, '另一设备改名');
+  assert.equal(topic.productionSteps[2].key, 'custom_new');
+  assert.equal(topic.scheduleConfirmed, true);
 });
 
 test('确认状态只用于实际核对过的日期，未改日期的双方合并保留确认', () => {

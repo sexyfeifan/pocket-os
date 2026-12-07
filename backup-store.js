@@ -5,6 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const Schedule = require('./schedule');
 const ImportModel = require('./import-model');
+const NodeOrder = require('./node-order');
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
@@ -97,6 +98,8 @@ function topicsForRestore(payload) {
     if (item.title != null && typeof item.title !== 'string') invalid(label, '项目名称应为文字');
     const topic = { ...item, title: item.title?.trim() || '未命名选题' };
     topic.productionSteps = steps(item.productionSteps, label + '制作节点');
+    const order = NodeOrder.checkedSteps(null, topic.productionSteps);
+    if (order.error) invalid(label + '制作节点', order.message);
     topic.preparationTasks = array(item.preparationTasks, label + '准备事项').map(task => {
       if (typeof task === 'string') return { text: task, done: false };
       record(task, label + '准备事项');
@@ -139,6 +142,14 @@ function topicsForRestore(payload) {
         return { ...row, before: dates(row.before, label + '历史日期'), after: dates(row.after, label + '历史日期') };
       });
       return { ...change, before, after, changes };
+    });
+    if (item.orderHistory != null) topic.orderHistory = array(item.orderHistory, label + '顺序历史').map(change => {
+      record(change, label + '顺序历史');
+      if (!validId(change.id)) invalid(label, '顺序历史 ID 无效');
+      for (const order of [change.before, change.after]) {
+        if (!Array.isArray(order) || !order.every(validId) || new Set(order).size !== order.length) invalid(label, '顺序历史节点无效或重复');
+      }
+      return change;
     });
     for (const entry of array(item.integrationHistory, label + '飞书历史')) {
       record(entry, label + '飞书历史');

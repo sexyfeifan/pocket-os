@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const M = require('../import-model'), S = require('../schedule'), W = require('../workflow'), fixture = require('./import-fixture');
+const M = require('../import-model'), S = require('../schedule'), W = require('../workflow'), Order = require('../node-order'), fixture = require('./import-fixture');
 const fresh = () => M.newTopic('local','本地名称','2026-01-01T00:00:00Z');
 test('导入字段严格白名单，广告三态、横竖屏多选和渠道分离', () => {
   const p = fixture(), out = M.normalize(p);
@@ -109,6 +109,25 @@ test('清空导入日期保留旧版延期与当前异常，不影响其他节�
   assert.equal(out.productionSteps[1]._prevStart,'2026-01-03'); assert.deepEqual(out.productionSteps[1].exception,step.exception);
   assert.deepEqual(out.productionSteps[0],topic.productionSteps[0]);
 });
+test('飞书补回缺失节点时保留相邻节点与排期，存在多个位置需明确选择', () => {
+  const topic = fresh(), payload = M.normalize(fixture());
+  const old = topic.productionSteps.splice(2, 1)[0];
+  const script = topic.productionSteps[1], acopy = topic.productionSteps[2];
+  let rows = M.rowsFor(topic, payload, 'bind');
+  assert.deepEqual(Order.keys(M.applyRows(topic, rows, ['step:shoot']).topic.productionSteps),
+    ['outline', 'script', 'shoot', 'acopy', 'bcopy', 'publish']);
+  topic.productionSteps.splice(2, 0, { key:'custom_legacy', name:'现场检查', done:true });
+  rows = M.rowsFor(topic, payload, 'bind');
+  const row = rows.find(item => item.id === 'step:shoot');
+  assert.throws(() => M.applyRows(topic, rows, [row.id]), /请选择.*位置/);
+  const choice = row.positions.find(item => item.beforeKey === 'acopy');
+  const out = M.applyRows(topic, rows, [row.id], { positions: { [row.id]: choice.id } }).topic;
+  assert.deepEqual(Order.keys(out.productionSteps), ['outline', 'script', 'custom_legacy', 'shoot', 'acopy', 'bcopy', 'publish']);
+  assert.deepEqual(out.productionSteps[1], script);
+  assert.deepEqual(out.productionSteps[4], acopy);
+  assert.equal(out.productionSteps[3].name, old.name);
+  assert.equal(out.productionSteps[3].segments.length, 2);
+});
 test('新建人工名称锁定时仍保留真实的来源名称基线', () => {
   const topic=fresh(), p=M.normalize(fixture()), rows=M.rowsFor(topic,p,'create');
   const row=rows.find(r=>r.id==='field:title'); row.locked=true; row.selected=false;
@@ -158,7 +177,7 @@ test('项目编辑显示导入的自定义渠道和平台，分别修改并保�
   const t = { ...fresh(), productionSteps: [], platforms: ['团队官网'], cooperationPlatforms: ['抖音', '合作方自有渠道'] };
   const saves = [];
   const context = vm.createContext({
-    PocketWorkflow: W, PLATFORMS: ['抖音', '小红书'], CATEGORIES: ['内容'],
+    PocketWorkflow: W, PocketNodeOrder: Order, PLATFORMS: ['抖音', '小红书'], CATEGORIES: ['内容'],
     appState: { topics: [t] }, _topicConflicts: new Map(), scheduleHistory: new Map(),
     escapeHtml: value => String(value ?? ''),
     workflowEditorHtml: () => '', workflowHistoryHtml: () => '', shortTime: () => '',
