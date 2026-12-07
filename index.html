@@ -1841,6 +1841,11 @@
         <span class="text-sm text-coffee flex-1">${note ? '编辑备注' : '添加备注'}</span>
         ${note ? `<span class="text-xs text-coffee-light truncate max-w-[80px]">${escapeHtml(note).slice(0,10)}</span>` : ''}
       </button>
+      ${currentView === 'edit' && selectedTopicId === topicId ? `<button type="button" onclick="closeStepPopup()" data-staff="edit-day"
+        data-project="${escapeHtml(topicId)}" data-date="${escapeHtml(date)}" class="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-beige-100 text-left transition-colors">
+        <svg aria-hidden="true" class="w-3.5 h-3.5 text-coffee-light" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m5-3.87a4 4 0 0 1 0 7.74"/></svg>
+        <span class="text-sm text-coffee flex-1">安排当天人员</span>
+      </button>` : ''}
     </div>`;
 
     const rect = e.currentTarget.getBoundingClientRect();

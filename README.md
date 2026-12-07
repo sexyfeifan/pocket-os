@@ -6,10 +6,10 @@
 
 | 版本 | 来源 | 适用场景 |
 | --- | --- | --- |
-| 源码 **v1.9.40** | `main` 或 GitHub 标签 `v1.9.40` | 从源码构建及验证当前版本。 |
-| Docker 镜像 **1.9.40** | `sexyfeifan/pocket-os:1.9.40`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
+| 源码 **v1.9.41** | `main` 或 GitHub 标签 `v1.9.41` | 从源码构建及验证当前版本。 |
+| Docker 镜像 **1.9.41** | `sexyfeifan/pocket-os:1.9.41`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
 
-功能、权限和配置说明以 v1.9.40 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
+功能、权限和配置说明以 v1.9.41 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
 
 ## 功能特性
 
@@ -34,23 +34,23 @@
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.40 .
+docker build -t pocket-os:1.9.41 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.40
+  pocket-os:1.9.41
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.40`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.41`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.40
+    image: sexyfeifan/pocket-os:1.9.41
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -79,13 +79,13 @@ docker compose up -d
 docker run -d -p 8080:8080 --name pocket-os \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.40
+  sexyfeifan/pocket-os:1.9.41
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.40 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.41 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -100,7 +100,7 @@ POCKET_OS_PASSWORD=local-test-password npm start
 docker run -d -p 8080:8080 --name pocket-os \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.40
+  sexyfeifan/pocket-os:1.9.41
 ```
 
 ### 威联通 QTS
@@ -109,7 +109,7 @@ docker run -d -p 8080:8080 --name pocket-os \
 docker run -d -p 8080:8080 --name pocket-os \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.40
+  sexyfeifan/pocket-os:1.9.41
 ```
 
 ## Canbox 通告集成
@@ -247,7 +247,7 @@ docker compose up -d pocket-os
 
 ## 项目实施人员
 
-工作台的「工作人员」按全部岗位展示候选，可直接搜索姓名和增补人员。项目内可以在同一表单为导演、制片、摄影、声音、研发、运营、商务、剪辑、调色分别选择多人，也可手填姓名并存入名录。原有「设计」安排可在内部查看。项目班底和按日安排分别保存。
+工作台的「工作人员」按全部岗位展示候选，可直接搜索姓名和增补人员。项目内可以在同一表单为导演、制片、摄影、声音、研发、运营、商务、剪辑、调色分别选择多人，也可手填姓名并存入名录。原有「设计」安排可在内部查看。项目班底和按日安排分别保存。在项目日历先选好日期，然后用「安排当天人员」填写当天名单。编辑已有的每日名单时，弹窗直接沿用当前记录的日期。
 
 在项目内选择拍摄日期后，可以沿用已有的 Plan B 连接预览这一日的通告人员，选择「确认导入当天人员」后，项目编辑页的「按日人员名单」会直接显示日期、岗位和姓名。「仅保存关联」可稍后再导入。重复导入会对照来源变更，保留手工安排。解除通告绑定后，已确认的名单继续可查。
 
@@ -280,8 +280,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.40`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.38 → 1.9.39 → 1.9.40`
+- 当前版本：`1.9.41`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.39 → 1.9.40 → 1.9.41`
 
 ## 检查与发布
 

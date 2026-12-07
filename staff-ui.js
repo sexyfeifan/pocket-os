@@ -102,7 +102,6 @@ globalThis.PocketStaffUI = (() => {
         <div class="staff-actions">
           ${importButton(project.id, { primary: true })}
           <button type="button" class="editor-button" data-staff="edit-team" data-project="${esc(project.id)}">编辑项目班底</button>
-          <button type="button" class="editor-button" data-staff="edit-day" data-project="${esc(project.id)}">按日安排</button>
           <button type="button" class="editor-button" data-staff="open-bind" data-project="${esc(project.id)}">关联通告</button>
         </div>
         <p id="project-staff-status" class="staff-result" role="status"></p>
@@ -326,8 +325,8 @@ globalThis.PocketStaffUI = (() => {
     const saved = projectStaff(projectId, date, date);
     const legacyKeys = new Set(displayRoles().filter(role => role.legacy).map(role => role.key));
     const historical = (date ? saved.days[0]?.roles || [] : saved.team).filter(row => legacyKeys.has(row.role));
-    return dialogFrame(date ? '按日安排工作人员' : '编辑项目班底', `
-      ${date ? `<label class="form-field">安排日期<input class="form-control" type="date" data-staff-field="roster-date" value="${esc(date)}"></label>` : ''}
+    return dialogFrame(date ? '编辑当天人员' : '编辑项目班底', `
+      ${date ? `<p class="staff-roster-date"><time datetime="${esc(date)}">${esc(dateWeek(date))}</time></p>` : ''}
       <div class="staff-roster-roles">${roles().map(({ key, label }) => `
         <section class="staff-roster-row" data-staff-roster-role="${esc(key)}" aria-labelledby="staff-roster-${esc(key)}">
           <h3 id="staff-roster-${esc(key)}">${esc(label)}</h3>
@@ -424,7 +423,8 @@ globalThis.PocketStaffUI = (() => {
     if (staff === 'add-person' || staff === 'edit-person') {
       openModal({ kind: 'person', person: snapshot.people.find(item => item.id === person), initialRole: role });
     } else if (staff === 'edit-team' || staff === 'edit-day') {
-      const assignmentDate = staff === 'edit-day' ? date || suggestedDate(project) : '';
+      if (staff === 'edit-day' && !PocketSchedule.validDate(date)) return;
+      const assignmentDate = staff === 'edit-day' ? date : '';
       const assignments = assigned(assignmentDate, project);
       openModal({ kind: 'roster', projectId: project, date: assignmentDate, assignments,
         savedAssignments: JSON.stringify(assignments), newPeople: [] });
@@ -640,19 +640,7 @@ globalThis.PocketStaffUI = (() => {
   document.addEventListener('change', event => {
     const { target } = event;
     const field = target.dataset.staffField;
-    if (field === 'roster-date') {
-      if (!target.value) { target.value = modal.date; return; }
-      if (rosterDirty() && !window.confirm('当前日期有未保存修改，确认切换日期？')) {
-        target.value = modal.date;
-        return;
-      }
-      modal.date = target.value;
-      modal.assignments = assigned(modal.date, modal.projectId);
-      modal.savedAssignments = JSON.stringify(modal.assignments);
-      modal.newPeople = [];
-      paintModal();
-      modalRoot().querySelector('[data-staff-field="roster-date"]').focus();
-    } else if (field === 'notice-date') {
+    if (field === 'notice-date') {
       if (!target.value) { target.value = modal.date; return; }
       modal.date = target.value;
       modal.noticeId = '';

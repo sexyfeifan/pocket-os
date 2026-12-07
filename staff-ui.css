@@ -105,6 +105,7 @@
 }
 .staff-role-options label, .staff-active { display: flex; align-items: center; gap: 5px; min-height: 35px; }
 .staff-roster-dialog { width: min(780px, 94vw); }
+.staff-roster-date { margin: 0 0 12px; color: #6d6256; font-size: 13px; font-variant-numeric: tabular-nums; }
 .staff-roster-dialog > .form-heading {
   position: sticky;
   z-index: 1;
