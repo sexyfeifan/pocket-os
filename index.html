@@ -163,10 +163,10 @@
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         从拍摄通告导入
       </button>
-      <button onclick="PocketImports.open()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-        从飞书项目导入
-      </button>
+      <details class="sidebar-integrations">
+        <summary>飞书集成</summary>
+        <button type="button" onclick="PocketImports.open()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors">从飞书项目导入</button>
+      </details>
       <button onclick="exportData()" class="w-full py-1.5 text-xs text-coffee-light hover:text-coffee border border-beige-300 rounded-lg hover:bg-beige-200 transition-colors flex items-center justify-center gap-1">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         导出备份
@@ -187,7 +187,6 @@
     <button data-save-status onclick="flushSave()" class="px-3 py-2 text-xs text-sage-text" aria-live="polite">已保存</button>
     <button id="review-settings-conflict" type="button" onclick="openSettingsConflict()" class="px-3 py-2 text-xs text-brand" hidden>处理设置冲突</button>
     <button id="recover-browser-drafts" type="button" onclick="openBrowserDrafts()" class="px-3 py-2 text-xs text-brand" hidden>恢复本机草稿</button>
-    <a href="/view" target="_blank" rel="noopener" class="block px-3 py-2 text-sm text-brand">打开只读看板 ↗</a>
     <p id="viewer-access-note" class="px-3 pb-2 text-xs text-coffee-light"></p>
     <div id="system-info" class="px-3 py-2 border-t border-beige-200 text-xs text-coffee-light space-y-0.5"></div>
     <div class="px-3 pb-3 border-t border-beige-200">
@@ -207,7 +206,10 @@
         </button>
         <span>工作台</span>
       </div>
-      <a class="workspace-guide" href="/ai" target="_blank" rel="noopener" aria-label="AI 读取指南，在新标签页打开">AI 读取指南 <span aria-hidden="true">↗</span></a>
+      <nav class="workspace-links" aria-label="工作台导航">
+        <a class="workspace-guide" href="/ai" target="_blank" rel="noopener" aria-label="AI 读取指南，在新标签页打开">AI 读取指南 <span aria-hidden="true">↗</span></a>
+        <a class="workspace-view" href="/view" onclick="openReadonlyBoard(event)">只读看板</a>
+      </nav>
     </header>
     <div id="workflow-toolbar" class="workflow-toolbar">
       <input id="workbench-search" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
@@ -1117,6 +1119,15 @@
     persistLocalDraft(); updateSaveStatus();
     clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300);
   }
+  async function openReadonlyBoard(event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const address = event.currentTarget.href;
+    event.preventDefault();
+    document.activeElement?.blur();
+    if (_dirtyTopics.size || _settingsDirty || savingPromise) await flushSave();
+    if (_dirtyTopics.size || _settingsDirty) await flushSave();
+    window.location.assign(address);
+  }
   async function flushSave() {
     if (savingPromise) return savingPromise;
     clearTimeout(saveTimer);
@@ -1143,7 +1154,7 @@
       try {
         const sent = JSON.parse(JSON.stringify(topic));
         const res = await fetch('/api/topic/' + id, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1' }, body: JSON.stringify(sent)
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1', 'X-Pocket-Project-Deferred': '1' }, body: JSON.stringify(sent)
         });
         if (res.status === 409) {
           const data = await res.json();
@@ -2092,10 +2103,15 @@
     if (!appState.topics.length) { list.innerHTML = '<p class="text-xs text-coffee-light text-center mt-8">暂无选题</p>'; return; }
     const active = sortedTopics().filter(t => !t.completed);
     const completed = completedTopics();
-
-    let html = '';
-    // 进行中
-    html += active.map(t => renderTopicItem(t)).join('');
+    const deferred = appState.topics.filter(PocketWorkflow.isProjectDeferred)
+      .sort((a, b) => b.projectDeferred.at.localeCompare(a.projectDeferred.at) || a.title.localeCompare(b.title));
+    const deferredOpen = list.querySelectorAll('#deferred-projects[open]').length > 0 ||
+      deferred.some(topic => topic.id === selectedTopicId && currentView === 'edit');
+    let html = deferred.length ? `<details id="deferred-projects" class="deferred-projects" ${deferredOpen?'open':''}>
+      <summary>延期项目 <span>${deferred.length}</span></summary>
+      ${deferred.map(renderTopicItem).join('')}
+    </details>` : '';
+    html += active.map(renderTopicItem).join('');
     // 已完成（折叠）
     if (completed.length) {
       const thisMonth = completed.filter(t => t.completedAt && t.completedAt.slice(0,7) === new Date().toISOString().slice(0,7)).length;
@@ -2118,12 +2134,12 @@
     const formatIconsHtml = typeof PocketWorkflow !== 'undefined' ? PocketWorkflow.formatIcons(t.formats, 10) : '';
     const isDone = t.completed;
     const isPend = t.projectStatus === 'pending';
-    return `<div onclick="selectTopic('${t.id}')" class="topic-item ${act?'active':''} rounded-lg px-3 py-2.5 mb-1 cursor-pointer relative ${isDone?'opacity-60':''} ${isPend?'border-l-2 border-l-orange-400':''}">
-      <div class="flex items-center justify-between"><span class="text-sm font-medium truncate flex-1 ${act?'':'text-coffee'}">${escapeHtml(t.title)}</span>${isDone?'<span class="completed-badge">已完成</span>':''}${isPend?'<span class="text-xs text-orange-500 ml-1">变动中</span>':''}${conflict.hasConflict?'<svg class="w-4 h-4 text-red-500 flex-shrink-0 ml-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>':''}</div>
-      ${(platformIconsHtml || formatIconsHtml) ? `<div class="flex items-center gap-1" style="margin-top:2px">${platformIconsHtml}${formatIconsHtml}</div>` : ''}
-      <div class="flex items-center justify-between mt-1.5"><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${t.category||'内容'} · ${t.publishDate ? t.publishDate : '<span class="text-orange-500">日期未定</span>'}</span><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${progress}%</span></div>
-      <div class="w-full h-1 ${act?'bg-white/30':'bg-beige-200'} rounded-full mt-1.5"><div class="h-1 rounded-full progress-bar ${act?'bg-white':'bg-brand'}" style="width:${progress}%"></div></div>
-    </div>`;
+    return `<button type="button" onclick="selectTopic('${t.id}')" class="topic-item ${act?'active':''} block w-full text-left rounded-lg px-3 py-2.5 mb-1 cursor-pointer relative ${isDone?'opacity-60':''} ${isPend?'border-l-2 border-l-orange-400':''}">
+      <span class="flex items-center justify-between"><span class="text-sm font-medium truncate flex-1 ${act?'':'text-coffee'}">${escapeHtml(t.title)}</span>${isDone?'<span class="completed-badge">已完成</span>':''}${isPend?'<span class="text-xs text-orange-500 ml-1">变动中</span>':''}${conflict.hasConflict?'<svg class="w-4 h-4 text-red-500 flex-shrink-0 ml-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>':''}</span>
+      ${(platformIconsHtml || formatIconsHtml) ? `<span class="flex items-center gap-1" style="margin-top:2px">${platformIconsHtml}${formatIconsHtml}</span>` : ''}
+      <span class="flex items-center justify-between mt-1.5"><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${escapeHtml(t.category||'内容')} · ${t.publishDate ? escapeHtml(t.publishDate) : '<span class="text-orange-500">日期未定</span>'}</span><span class="text-xs ${act?'text-white/70':'text-coffee-light'}">${progress}%</span></span>
+      <span class="block w-full h-1 ${act?'bg-white/30':'bg-beige-200'} rounded-full mt-1.5"><span class="block h-1 rounded-full progress-bar ${act?'bg-white':'bg-brand'}" style="width:${progress}%"></span></span>
+    </button>`;
   }
 
   // ── 选题卡列表（可点击进入编辑）──
@@ -2281,6 +2297,41 @@
   function setPublishDateTBD(id) {
     const t = appState.topics.find(t => t.id === id); if (!t) return;
     changeSchedule(t, () => setPublishDate(t, ''), { field: 'publishDate', value: '' });
+  }
+
+  function openProjectDeferral(id) {
+    const topic = appState.topics.find(t => t.id === id);
+    const restoring = PocketWorkflow.isProjectDeferred(topic);
+    if (!topic || (topic.completed && !restoring)) return;
+    const baseline = structuredClone(topic.projectDeferred);
+    const dialog = workflowDialog('project-defer-dialog');
+    const action = restoring ? '恢复项目' : '延期项目';
+    dialog.setAttribute('aria-labelledby', 'project-defer-title');
+    dialog.innerHTML = `<form>
+      <h2 id="project-defer-title">${action} · ${escapeHtml(topic.title)}</h2>
+      <p class="workflow-help">${restoring
+        ? '恢复后，项目按原日期重新显示在看板。需要改期时，可单独修改相应节点。'
+        : '项目将从首页排期与只读看板隐藏。原日期保留，可在工作台左侧「延期项目」恢复。'}</p>
+      ${restoring ? '' : '<label class="editor-field">延期原因（选填，仅工作台可见）<input name="reason" maxlength="500" placeholder="例如：等待客户确认"></label>'}
+      <div class="review-actions"><button class="editor-button" type="button" onclick="this.closest(\'dialog\').close()">取消</button><button class="editor-button primary-action" type="submit">${action}</button></div>
+    </form>`;
+    dialog.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      const current = appState.topics.find(t => t.id === id);
+      if (!current || _topicConflicts.has(id) || (!restoring && current.completed) || !PocketSyncMerge.same(current.projectDeferred, baseline)) {
+        showToast('项目状态已变化，请核对后重试。', 'warn');
+        return;
+      }
+      const reason = dialog.querySelector('input[name=reason]')?.value.trim().slice(0, 500) || '';
+      if (restoring) delete current.projectDeferred;
+      else current.projectDeferred = { at: nowISO(), reason };
+      markUpdated(current); saveData(); logAction(restoring ? 'topic.resume' : 'topic.defer', id, restoring ? undefined : { reason });
+      dialog.close();
+      renderAll();
+      document.querySelector('.project-defer-button')?.focus({preventScroll:true});
+      showToast(restoring ? '项目将按原排期恢复显示' : '项目已移入「延期项目」', 'info');
+    };
+    dialog.showModal();
   }
 
   function markProjectPending(id) {
@@ -3607,7 +3658,7 @@
     'canbox.import': 'Canbox 导入', 'canbox.bind': 'Canbox 绑定',
     'prep.add': '新增准备', 'prep.toggle': '准备状态', 'prep.update': '修改准备', 'prep.delete': '删除准备',
     'canbox.unbind': '解除 Canbox', 'topic.complete': '完成选题', 'topic.uncomplete': '撤回完成',
-    'topic.pending': '项目变动', 'topic.resolved': '确认排期',
+    'topic.pending': '项目变动', 'topic.resolved': '确认排期', 'topic.defer': '项目延期', 'topic.resume': '恢复项目',
     'settings.save': '保存设置', 'data.import': '导入数据', 'data.export': '导出数据'
   };
   function openLogViewer() {

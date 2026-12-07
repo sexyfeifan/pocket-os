@@ -4,7 +4,7 @@
 .import-header small { color:#8a7768; }
 .import-dialog .editor-button { cursor:pointer; }
 .import-dialog .import-primary { background:#795a44; color:white; border-color:#795a44; }
-.import-dialog input:not([type=checkbox]),.import-dialog select,.import-dialog textarea,.import-business input:not([type=checkbox]),.import-business select {
+.import-dialog input:not([type=checkbox]),.import-dialog select,.import-dialog textarea {
   width:100%; min-width:0; padding:9px 10px; border:1px solid #d7cbbc; border-radius:8px; background:#fffdf8; color:#59493f; font:inherit;
 }
 .import-dialog .editor-field { margin:16px 0; }
@@ -28,9 +28,6 @@
 .import-check { margin:14px 0; font-size:14px; }
 .import-instructions { margin:20px 0; }
 .import-instructions textarea { margin:12px 0; font-size:13px; line-height:1.7; }
-.import-business { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:16px 0; }
-.import-business label { display:grid; gap:6px; }
-.import-business fieldset label { display:inline-flex; gap:6px; margin:10px 16px 0 0; align-items:center; }
 .import-source-nodes { font-size:13px; background:#f5eee4; padding:12px; border-radius:8px; line-height:1.8; margin-bottom:12px; }
 .project-business-summary { font-size:12px; color:#7d6a5b; overflow-wrap:anywhere; line-height:1.7; }
 /* 批量操作样式 */
@@ -48,8 +45,33 @@
 @media(max-width:640px) {
   .import-dialog { width:calc(100vw - 16px); max-height:94dvh; padding:16px; }
   .import-search { grid-template-columns:minmax(0,1fr); }
-  .import-values,.import-business { grid-template-columns:minmax(0,1fr); }
+  .import-values { grid-template-columns:minmax(0,1fr); }
   .import-dialog .review-actions { flex-wrap:wrap; }
   .import-dialog h2 { font-size:20px; }
   .import-mapping-form { grid-template-columns:minmax(0,1fr); }
+}
+
+.editor-top-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.editor-top-actions .project-defer-button { color:#75401f; background:#fff4e4; border-color:#e4bf94; font-weight:650; }
+.editor-top-actions .project-defer-button:hover { background:#fae8d0; }
+.project-settings { margin:0; }
+.project-settings-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px; }
+.project-settings-fields .editor-field { margin:0; min-width:0; }
+.project-settings .editor-field-row:last-child { margin-bottom:0; }
+.project-settings .platform-btn[aria-pressed=true],.project-settings .format-option:has(input:checked) { background:#795a44; border-color:#795a44; color:#fff; }
+.calendar-import-actions { margin-top:10px; }
+.project-reference-content { padding-block:8px; }
+.project-reference-data { display:grid; grid-template-columns:max-content minmax(0,1fr); font-size:13px; gap:8px 12px; margin:0 0 12px; }
+.project-reference-data dt { color:#81766b; }
+.project-reference-data dd { margin:0; overflow-wrap:anywhere; }
+.project-reference-data a { color:#6e4931; text-decoration:underline; }
+.project-feishu-history { display:grid; gap:6px; }
+.project-settings .format-option { position:relative; }
+.project-settings .format-option input { display:block; position:absolute; width:1px; height:1px; opacity:0; }
+.project-settings .format-option:has(input:focus-visible) { outline:2px solid #996b49; outline-offset:2px; }
+
+@media(max-width:640px) {
+  .editor-top-actions button,.project-settings .platform-btn,.project-settings .format-option { min-height:44px; }
+  .project-settings-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .project-settings .editor-field-row { align-items:flex-start; flex-direction:column; gap:6px; }
 }

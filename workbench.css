@@ -142,13 +142,28 @@
 .workspace-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 16px;min-height:56px;background:#fff;border-bottom:1px solid #e8e4dc;color:#4a3c31}
 .workspace-heading{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650}
 .workspace-menu{display:none}
-.workspace-guide{display:inline-flex;min-height:44px;align-items:center;gap:6px;padding:0 10px;color:#6e4931;font-size:13px;font-weight:600;white-space:nowrap;border-radius:8px}
+.workspace-links{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.workspace-guide,.workspace-view{display:inline-flex;min-height:44px;align-items:center;gap:6px;padding:0 10px;color:#6e4931;font-size:13px;font-weight:600;white-space:nowrap;border-radius:8px}
+.workspace-view{background:#f7f1e8;border:1px solid #e5d6c8}
+.workspace-view:hover{background:#eddfd1}
 .workspace-guide:hover,.workspace-menu:hover{background:#f7f1e8}
-.workspace-guide:focus-visible,.workspace-menu:focus-visible{outline:2px solid #996b49;outline-offset:2px}
+.workspace-guide:focus-visible,.workspace-menu:focus-visible,.workspace-view:focus-visible,.deferred-projects summary:focus-visible{outline:2px solid #996b49;outline-offset:2px}
+.workflow-toolbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:36px}
+.workflow-toolbar input[type=checkbox]{flex:none;min-width:0;padding:0}
+.deferred-projects{margin:0 0 8px;border:1px solid #e4d5c4;border-radius:8px;background:#f8f3eb}
+.deferred-projects summary{padding:10px 8px;min-height:44px;cursor:pointer;color:#644933;font-size:13px;font-weight:650}
+.deferred-projects summary span{margin-inline-start:4px;padding:1px 6px;background:#efe2d2;border-radius:10px;font-variant-numeric:tabular-nums}
+.deferred-projects .topic-item{width:calc(100% - 8px);margin-inline:4px}
+.sidebar-integrations summary{padding:8px;border-radius:8px;color:#6e5747;cursor:pointer;font-size:12px}
+.sidebar-integrations summary:hover{background:#f7f1e8}
 #workflow-toolbar[hidden]{display:none}
 @media(max-width:768px){
   .workspace-header{padding-inline:10px}
   .workspace-menu{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;border:1px solid #e8e4dc}
+}
+@media(max-width:640px){
+  .workflow-toolbar{padding-inline:12px}
+  .workflow-toolbar input[type=search]{flex-basis:100%}
 }
 
 /* Keep the native select behavior, with a predictable inset for its indicator. */

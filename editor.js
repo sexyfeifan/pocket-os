@@ -208,62 +208,55 @@ function projectEditorHtml(t) {
   const W=PocketWorkflow,cb=t.canboxImport,tasks=t.preparationTasks||[],conflict=_topicConflicts.get(t.id);
   const platforms = Array.isArray(t.platforms) ? t.platforms.filter(value => typeof value === 'string') : [];
   const platformOptions = [...new Set([...PLATFORMS, ...platforms])];
+  const deferred = W.isProjectDeferred(t);
   return `<article id="card-${t.id}" class="project-editor topic-card">
-  <div class="editor-top"><span>项目 · 直接编辑</span><button data-save-status onclick="flushSave()" aria-live="polite">已保存</button></div>
+  <div class="editor-top"><span>${deferred?'项目已延期':'编辑项目'}</span><div class="editor-top-actions">
+    ${deferred||!t.completed?`<button type="button" class="project-defer-button" onclick="openProjectDeferral('${t.id}')">${deferred?'恢复项目':'延期项目'}</button>`:''}
+    <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
+  </div></div>
   ${conflict ? topicConflictHtml(t, conflict) : ''}
   <label class="editor-field">项目名称<input id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'" class="project-title"></label>
   <div class="editor-outlook" id="editor-outlook">${escapeHtml(W.outlookText(t))}</div>
 
-  <!-- 区域1: 分类与平台 -->
-  <div class="editor-section">
+  <section class="editor-section project-settings" aria-labelledby="project-settings-title">
     <div class="editor-section__header">
-      <h3 class="editor-section__title">分类与平台 · ${escapeHtml(t.category||'内容')}</h3>
-      <div class="editor-section__icons">
-        ${W.platformIcons(platforms, 16)}${W.formatIcons(t.formats, 14)}
-      </div>
+      <h3 id="project-settings-title" class="editor-section__title">项目设置</h3>
     </div>
     <div class="editor-section__content">
-      <div class="editor-field-row">
+      <div class="project-settings-fields">
         <label class="editor-field">分类<select aria-label="项目分类" onchange="selectCategory('${t.id}',this.value)">${CATEGORIES.map(c=>`<option ${t.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
+        ${typeof PocketImports==='object'?PocketImports.projectFieldsHtml(t):''}
       </div>
-      <div class="editor-field-row">
-        <label class="editor-field-label">发布平台</label>
+      <div class="editor-field-row" role="group" aria-labelledby="publish-platform-label">
+        <span class="editor-field-label" id="publish-platform-label">发布平台</span>
         <div class="platform-selector">
-          ${platformOptions.map(platform => `<button type="button" data-platform="${escapeHtml(platform)}" onclick="togglePlatform('${t.id}',this.dataset.platform)" aria-pressed="${platforms.includes(platform)}" class="platform-btn">${escapeHtml(platform)}</button>`).join('')}
+          ${platformOptions.map(platform => {
+            const icon = W.platformIcons([platform], 16);
+            return `<button type="button" data-platform="${escapeHtml(platform)}" onclick="togglePlatform('${t.id}',this.dataset.platform)" aria-pressed="${platforms.includes(platform)}" class="platform-btn">${icon?`<span aria-hidden="true">${icon}</span>`:''}<span>${escapeHtml(platform)}</span></button>`;
+          }).join('')}
         </div>
       </div>
-      <div class="editor-field-row">
-        <label class="editor-field-label">横竖屏</label>
+      <div class="editor-field-row" role="group" aria-labelledby="project-format-label">
+        <span class="editor-field-label" id="project-format-label">横竖屏</span>
         <div class="format-selector">
           ${['横屏', '竖屏'].map(v => {
             const isChecked = (t.formats || []).includes(v);
-            const rotation = v === '横屏' ? 'transform:rotate(-90deg)' : '';
-            return `<label class="format-option"><input type="checkbox" ${isChecked ? 'checked ' : ''}onchange="toggleFormat('${t.id}','${v}',this.checked)"><img src="/icons/orientation-64.png" alt="${v}" title="${v}" style="width:18px;height:18px;${rotation}"><span>${v}</span></label>`;
+            return `<label class="format-option"><input type="checkbox" ${isChecked ? 'checked ' : ''}onchange="toggleFormat('${t.id}','${v}',this.checked)"><span aria-hidden="true">${W.formatIcons([v],18)}</span><span>${v}</span></label>`;
           }).join('')}
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- 区域2: 安排已知日期 -->
-  <div class="editor-section">
-    <div class="editor-section__header">
-      <h3 class="editor-section__title">安排已知日期</h3>
-      <p class="editor-section__help">直接填写下方节点日期，或从已有安排导入。不要求填满，也不按发布日期倒排。</p>
+  <section class="editor-calendar-section">
+    <div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
+    <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
+    <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
+    <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
+      <button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步通告':'绑定拍摄通告'}</button>
+      <button type="button" class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
     </div>
-    <div class="editor-section__content">
-      <div class="action-buttons">
-          <button class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步通告':'绑定拍摄通告'}</button>
-        <button class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
-        <button class="editor-button feishu-import-btn" onclick="PocketImports.open('${t.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg> 从飞书导入</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 区域3: 项目资料 -->
-  ${typeof PocketImports==='object'?PocketImports.businessHtml(t):''}
-
-  <section class="editor-calendar-section"><div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div><p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p><div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div></section>
+  </section>
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
   <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}${t.productionSteps.some(PocketNodeOrder.canMove)?`<div class="node-drop-end" ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}',null)">拖到列表末尾</div>`:''}</div>
@@ -289,7 +282,6 @@ function projectEditorHtml(t) {
     ${Object.entries(t.notes||{}).sort().map(([d,n])=>`<p class="workflow-help">${escapeHtml(d)} · ${escapeHtml(n)}</p>`).join('')}
   </details>
 
-  ${typeof PocketImports==='object'?PocketImports.bindingHtml(t):''}
   ${cb?`<details id="bound-canbox" class="accordion-row" data-remember>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">已绑定拍摄通告</span>
@@ -311,6 +303,7 @@ function projectEditorHtml(t) {
   </details>`:''}
 
   ${workflowEditorHtml(t)}
+  ${typeof PocketImports==='object'?PocketImports.legacyProjectHtml(t):''}
   <div id="history-container">${workflowHistoryHtml(t)}</div>
 
   <div class="metadata-bar">

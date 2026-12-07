@@ -12,7 +12,7 @@ function dateRange(query, today = Workflow.day()) {
 function eventsForExport(topics, { from, to }, { includeNotes = false } = {}) {
   const events = [];
   for (const rawTopic of topics) {
-    if (rawTopic.completed) continue;
+    if (rawTopic.completed || Workflow.isProjectDeferred(rawTopic)) continue;
     const topic = includeNotes ? rawTopic : Workflow.publicTopic(rawTopic);
     for (const step of topic.productionSteps || []) {
       const status = Workflow.stepState(topic, step);

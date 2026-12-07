@@ -165,19 +165,20 @@ test('界面转义来源文本，不执行链接脚本；前后端新脚本可�
   const t = fresh(); t.title = '<script>'; t.projectCode = '<img src=x onerror=alert(1)>'; t.scriptDocument = 'javascript:evil()';
   t.feishuBinding = {source:{url:'javascript:evil()',workItemId:'<img>',fetchedAt:'2026-01-01'},nodeStates:[{sourceName:'<svg onload=alert(1)>',ranges:[],status:'doing'}]};
   context.topic = t;
-  const html = vm.runInContext('PocketImports.businessHtml(topic)+PocketImports.bindingHtml(topic)',context);
+  const html = vm.runInContext('PocketImports.projectFieldsHtml(topic)+PocketImports.legacyProjectHtml(topic)',context);
   // 检查不安全的标签，但允许来自 /icons/ 路径的安全图标
   const unsafeImg = html.match(/<img(?![^>]*src="\/icons\/)/g);
   assert(!unsafeImg, '包含不安全的 img 标签');
   assert(!html.includes('<svg')); assert(!html.includes('href="javascript:'));
   for(const file of ['imports.js','imports-server.js','import-model.js']) new vm.Script(fs.readFileSync(path.join(__dirname,'..',file),'utf8'));
 });
-test('项目编辑显示导入的自定义渠道和平台，分别修改并保存', () => {
+test('图标式发布平台可编辑，自定义平台和折叠的历史资料按原值保留', () => {
   const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const t = { ...fresh(), productionSteps: [], platforms: ['团队官网'], cooperationPlatforms: ['抖音', '合作方自有渠道'] };
+  const t = { ...fresh(), productionSteps: [], platforms: ['团队官网'], cooperationPlatforms: ['抖音', '合作方自有渠道'],
+    outlineDocument: 'https://example.invalid/outline' };
   const saves = [];
   const context = vm.createContext({
-    PocketWorkflow: W, PocketNodeOrder: Order, PLATFORMS: ['抖音', '小红书'], CATEGORIES: ['内容'],
+    URL, PocketWorkflow: W, PocketNodeOrder: Order, PLATFORMS: ['抖音', '小红书'], CATEGORIES: ['内容'],
     appState: { topics: [t] }, _topicConflicts: new Map(), scheduleHistory: new Map(),
     escapeHtml: value => String(value ?? ''),
     workflowEditorHtml: () => '', workflowHistoryHtml: () => '', shortTime: () => '',
@@ -188,14 +189,23 @@ test('项目编辑显示导入的自定义渠道和平台，分别修改并保�
   const inline = read('index.html');
   vm.runInContext(inline.slice(inline.indexOf('  function togglePlatform('), inline.indexOf('  function toggleFormat(')), context);
   const html = vm.runInContext('projectEditorHtml(appState.topics[0])', context);
-  assert.match(html, /data-platform="团队官网"[^>]*aria-pressed="true"/);
-  assert.match(html, /checked data-platform="合作方自有渠道"/);
+  assert.match(html, /data-platform="团队官网"[^>]*aria-pressed="true"[^>]*><span>团队官网<\/span><\/button>/);
+  assert.match(html, /data-platform="抖音"[^>]*aria-pressed="false"[^>]*><span aria-hidden="true"><img src="\/icons\/douyin-64.png"/);
+  const [primary, reference] = html.split('<details id="project-reference" class="accordion-row project-reference" data-remember>');
+  assert(reference);
+  assert(!primary.includes('合作方自有渠道') && !primary.includes('从飞书导入') && !primary.includes('大纲文档'));
+  assert.match(primary, /项目号<input/);
+  assert.match(reference, /原合作渠道<\/dt><dd>抖音、合作方自有渠道/);
+  assert.match(reference, /href="https:\/\/example\.invalid\/outline"/);
+  assert(!reference.includes('脚本文档'));
+  assert.match(reference, /从飞书导入/);
   vm.runInContext("togglePlatform('local','抖音'); togglePlatform('local','抖音')", context);
   assert.deepEqual(t.platforms, ['团队官网']);
   assert.deepEqual(t.cooperationPlatforms, ['抖音', '合作方自有渠道']);
-  const handler = html.match(/data-platform="合作方自有渠道" onchange="([^"]+)"/)[1];
-  vm.runInContext('(function () { ' + handler + ' }).call({dataset:{platform:"合作方自有渠道"},checked:false})', context);
-  assert.deepEqual(t.platforms, ['团队官网']);
-  assert.deepEqual(Array.from(t.cooperationPlatforms), ['抖音']);
-  assert.equal(saves.length, 3);
+  assert.equal(t.outlineDocument, 'https://example.invalid/outline');
+  assert.equal(saves.length, 2);
+  t.completed = true;
+  assert.doesNotMatch(vm.runInContext('projectEditorHtml(appState.topics[0])', context), /延期项目/);
+  t.projectDeferred = {at:'2026-12-07T10:00:00.000Z', reason:'等待客户回复'};
+  assert.match(vm.runInContext('projectEditorHtml(appState.topics[0])', context), /openProjectDeferral\('local'\)\">恢复项目/);
 });

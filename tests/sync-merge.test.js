@@ -117,6 +117,28 @@ test('新增未排节点与普通编辑合并，保留已确认的日期', () =>
   assert.equal(topic.scheduleConfirmed, true);
 });
 
+test('项目延期和恢复可与其他设备的排期修改合并', () => {
+  const deferral = { at: '2026-12-07T00:00:00.000Z', reason: '等待外部确认' };
+  const [base, local, server] = versions();
+  local.projectDeferred = deferral;
+  Schedule.move(server.productionSteps[1], '2026-12-10', 1);
+  const deferred = mergeTopic(base, local, server);
+  assert.deepEqual(deferred.conflicts, []);
+  assert.deepEqual(deferred.topic.projectDeferred, deferral);
+  assert.deepEqual(deferred.topic.productionSteps, server.productionSteps);
+  assert.equal(deferred.topic.publishDate, base.publishDate);
+
+  const nextBase = deferred.topic;
+  const resumeLocal = structuredClone(nextBase);
+  delete resumeLocal.projectDeferred;
+  const nextServer = { ...structuredClone(nextBase), _version: nextBase._version + 1 };
+  nextServer.notes['2026-12-11'] = '另一端更新';
+  const resumed = mergeTopic(nextBase, resumeLocal, nextServer);
+  assert.deepEqual(resumed.conflicts, []);
+  assert(!Object.hasOwn(resumed.topic, 'projectDeferred'));
+  assert.deepEqual(resumed.topic.notes, nextServer.notes);
+});
+
 test('确认状态只用于实际核对过的日期，未改日期的双方合并保留确认', () => {
   const [base, local, server] = versions();
   local.category = '合作';

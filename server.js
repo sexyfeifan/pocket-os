@@ -217,7 +217,7 @@ function broadcastSSE(event, data) {
 
 app.get('/api/view/data', async (req, res) => {
   try {
-    const topics = await withMutationLock(readAllTopics);
+    const topics = await withMutationLock(readVisibleTopics);
     const data = { version: BUILD_VERSION, fetchedAt: new Date().toISOString(), serverTime:new Date().toISOString(), topics: topics.map(Workflow.publicTopic) };
     if (req.query.download === '1') res.attachment('pocket-os-public.json');
     res.json(data);
@@ -293,6 +293,10 @@ async function readAllTopics() {
   return readTopicDirectory(TOPICS_DIR);
 }
 
+async function readVisibleTopics() {
+  return (await readAllTopics()).filter(topic => !Workflow.isProjectDeferred(topic));
+}
+
 async function atomicWrite(filePath, data) {
   const tmp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2));
@@ -308,12 +312,17 @@ function withMutationLock(task) {
 }
 
 // Both human edits and confirmed imports share the same commit/version/history path.
-async function persistTopic(existing, topic, orderOptions) {
+async function persistTopic(existing, topic, { updateProjectDeferred = false, ...orderOptions } = {}) {
   const existingSteps = existing ? existing.productionSteps || [] : null;
   const incoming = topic.productionSteps === undefined ? existingSteps || [] : topic.productionSteps;
   const order = NodeOrder.checkedSteps(existingSteps, incoming, orderOptions);
   if (order.error) throw Object.assign(new Error(order.message), { orderConflict: order.error, serverTopic: existing });
   const saved = { ...topic, productionSteps: order.steps, _version: (existing?._version || 0) + 1, updatedAt: new Date().toISOString() };
+  // Full saves from a stale editor or a confirmed import cannot change manual visibility.
+  const deferred = updateProjectDeferred ? topic.projectDeferred : existing?.projectDeferred;
+  if (deferred === undefined) delete saved.projectDeferred;
+  else if (!Workflow.projectDeferredValid(deferred)) throw Object.assign(new Error('项目延期状态无效'), { status: 400 });
+  else saved.projectDeferred = { at: deferred.at, reason: deferred.reason };
   if (existing?._syncEpoch) saved._syncEpoch = existing._syncEpoch;
   else delete saved._syncEpoch;
   saved.scheduleHistory = (Array.isArray(existing?.scheduleHistory) ? existing.scheduleHistory : []).slice(-30);
@@ -390,7 +399,10 @@ app.post('/api/topic/:id', async (req, res) => {
         const bound = Canbox.existingBinding(await readAllTopics(), binding, topic.id);
         if (bound) return { duplicateCanbox: true, existing, bound };
       }
-      const saved = await persistTopic(existing, topic, { modern: req.get('X-Pocket-Node-Order') === '1' });
+      const saved = await persistTopic(existing, topic, {
+        modern: req.get('X-Pocket-Node-Order') === '1',
+        updateProjectDeferred: req.get('X-Pocket-Project-Deferred') === '1'
+      });
       return { saved };
     });
 
@@ -767,10 +779,10 @@ app.post('/api/settings/apikey', express.json(), async (req, res) => {
   }
 });
 
-// GET /api/public/topics — 所有选题概览
+// GET /api/public/topics — 可见选题概览
 app.get('/api/public/topics', checkApiKey, async (req, res) => {
   try {
-    const topics = await readAllTopics();
+    const topics = await withMutationLock(readVisibleTopics);
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const start = (page - 1) * limit;
@@ -793,8 +805,9 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
   try {
     const topicFile = path.join(TOPICS_DIR, `${req.params.id}.json`);
     if (!fsSync.existsSync(topicFile)) return res.status(404).json({ error: '选题不存在' });
-    const raw = await fs.readFile(topicFile, 'utf-8');
-    res.json(JSON.parse(raw));
+    const topic = JSON.parse(await fs.readFile(topicFile, 'utf-8'));
+    if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
+    res.json(topic);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -805,7 +818,7 @@ app.get('/api/public/calendar', checkApiKey, async (req, res) => {
   try {
     const from = req.query.from || new Date().toISOString().slice(0, 10);
     const to = req.query.to || addDays(from, 30);
-    const topics = await readAllTopics();
+    const topics = await withMutationLock(readVisibleTopics);
     if (!require('./schedule').validDate(from) || !require('./schedule').validDate(to) || from > to) return res.status(400).json({error:'无效日期范围'});
     const events = Workflow.events(topics, from, to).map(e => ({
       topicId:e.topicId,topicTitle:e.title,stepKey:e.key,stepName:e.note?'备注':e.name,

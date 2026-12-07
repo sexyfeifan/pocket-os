@@ -52,7 +52,16 @@
     return topic.completed ? 'completed' : ['preparation','production','feedback'].includes(topic.lifecycle)
       ? topic.lifecycle : stats(topic).scheduled ? 'production' : 'preparation';
   }
+  function projectDeferredValid(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value)
+      && typeof value.at === 'string'
+      && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value.at)
+      && Number.isFinite(Date.parse(value.at)) && new Date(value.at).toISOString() === value.at
+      && typeof value.reason === 'string' && value.reason.length <= 500;
+  }
+  function isProjectDeferred(topic) { return projectDeferredValid(topic?.projectDeferred); }
   function scheduleStatus(topic) {
+    if (isProjectDeferred(topic)) return '延期中';
     if (topic.projectStatus === 'pending') return '调整中';
     const s = stats(topic);
     if (!s.scheduled) return '暂无日期';
@@ -83,6 +92,7 @@
       overdue: all.filter(e => e.end < today && !all.some(other => other.key === e.key && other.end > e.end)) };
   }
   function outlookText(topic, today=day(topic)) {
+    if (isProjectDeferred(topic)) return '项目已延期' + (topic.projectDeferred.reason ? '：' + topic.projectDeferred.reason : '');
     if (topic.completed) return '项目已完成';
     const o = outlook(topic, today), parts = [];
     if (o.current.length) parts.push('当前：' + o.current.map(e => `${e.name} · ${e.end} 结束`).join('；'));
@@ -97,7 +107,7 @@
     return parts.join('。');
   }
   function attention(topics, today) {
-    const active = topics.filter(t => !t.completed);
+    const active = topics.filter(t => !t.completed && !isProjectDeferred(t));
     const rows = active.map(t => ({ topic:t, ...outlook(t, today) }));
     return { today: rows.flatMap(o => o.current).sort((a,b) => a.end.localeCompare(b.end)),
       upcoming: rows.flatMap(o => o.next).sort((a,b) => a.start.localeCompare(b.start)),
@@ -107,9 +117,10 @@
       quiet: rows.filter(o => !o.current.length && !o.next.length && !o.overdue.length && !(o.topic.productionSteps||[]).some(s=>exceptionKinds.includes(stepState(o.topic,s,today))) && o.topic.projectStatus !== 'pending' && lifecycle(o.topic) !== 'feedback').map(o => o.topic) };
   }
   function overviewPanels(topics, today) {
-    const a = attention(topics, today);
-    const completed = topics.filter(t => t.completed);
-    const undated = new Map(topics.filter(t => !t.completed).map(t => [t.id, stats(t, today).unscheduled]));
+    const visible = topics.filter(t => !isProjectDeferred(t));
+    const a = attention(visible, today);
+    const completed = visible.filter(t => t.completed);
+    const undated = new Map(visible.filter(t => !t.completed).map(t => [t.id, stats(t, today).unscheduled]));
     const eventRow = (e,text) => ({ id:e.topicId, title:`${e.title} · ${e.name}`,
       text: undated.get(e.topicId) ? `${text} · 另有 ${undated.get(e.topicId)} 个节点待排` : text });
     const panels = [
@@ -125,7 +136,7 @@
       const archived = {title:'已完成项目',rows:completed.map(t => ({
         id:t.id,title:t.title,text:t.publishDate ? '发布 ' + t.publishDate : '项目已完成'
       }))};
-      if (completed.length === topics.length) return [archived];
+      if (completed.length === visible.length) return [archived];
       panels.push(archived);
     }
     return panels;
@@ -224,5 +235,5 @@
     }).join('');
   }
 
-  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons };
+  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, projectDeferredValid, isProjectDeferred, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons };
 });

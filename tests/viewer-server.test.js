@@ -173,6 +173,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   const adminPage = await admin.text();
   assert.match(adminPage, /id="edit-card-content"/);
   assert.match(adminPage, /href="\/ai" target="_blank" rel="noopener"[^>]*>AI 读取指南/);
+  assert.match(adminPage, /class="workspace-view" href="\/view"[^>]*>只读看板/);
   const oldDraftId = 'fi_' + 'a'.repeat(40);
   const oldReview = await fetch(base + '/?import=' + oldDraftId, { redirect: 'manual' });
   assert.equal(oldReview.status, 302);
@@ -236,4 +237,76 @@ test('公开 AI 指南无需运行脚本即可读取，JSON 下载与看板使�
   assert.deepEqual(returned.productionSteps.map(step => step.key), ['shoot', 'publish']);
   assert.ok(Number.isFinite(Date.parse(snapshot.fetchedAt)));
   assert.ok(!JSON.stringify(snapshot).includes('SECRET'));
+});
+
+test('项目延期从默认看板和日历消失，旧页保存与恢复都保留原排期', async () => {
+  const seed = {
+    id: 'defer-sample', title: '延期回归', publishDate: '2030-05-11', scheduleConfirmed: true,
+    projectStatus: 'pending', pendingReason: '原有调整', lifecycle: 'production',
+    productionSteps: [{ key: 'shoot', name: '拍摄', startDate: '2030-05-02', endDate: '2030-05-03', done: false },
+      { key: 'publish', name: '发布', startDate: '2030-05-11', endDate: '2030-05-11' }],
+    notes: { '2030-05-02': '原备注' }
+  };
+  const defer = { at: '2030-05-01T13:00:00.000Z', reason: '私有延期说明' };
+  const update = (topic, modern = true) => fetch(base + '/api/topic/' + seed.id, {
+    method: 'POST', headers: { ...headers('editor'), ...(modern ? { 'X-Pocket-Project-Deferred': '1' } : {}) },
+    body: JSON.stringify(topic)
+  });
+  const allTopics = async () => (await (await request('/api/data', 'editor')).json()).topics;
+  const publicTopics = async (download = '') => (await (await fetch(base + '/api/view/data' + download)).json()).topics;
+  const bookingWindow = '?from=2030-05-01&to=2030-05-12';
+
+  let response = await update(seed);
+  assert.equal(response.status, 200);
+  const original = (await response.json()).topic;
+  assert((await publicTopics()).some(t => t.id === seed.id));
+  let privateTopic = { ...original, projectDeferred: defer };
+  response = await update(privateTopic);
+  assert.equal(response.status, 200);
+  privateTopic = (await response.json()).topic;
+  assert.deepEqual(privateTopic.projectDeferred, defer);
+  assert.deepEqual(privateTopic.productionSteps, original.productionSteps);
+  assert.deepEqual(privateTopic.scheduleHistory, original.scheduleHistory);
+  assert.equal(privateTopic.scheduleConfirmed, true);
+  assert.equal(privateTopic.projectStatus, 'pending');
+  assert.equal(privateTopic.lifecycle, 'production');
+  assert.equal(privateTopic.publishDate, original.publishDate);
+  assert.equal((await update(original, false)).status, 409);
+
+  // A pre-upgrade editor without the new field can still rename a freshly read project.
+  const { projectDeferred: omitted, ...legacyDraft } = privateTopic;
+  response = await update({ ...legacyDraft, title: '旧标签页改名' }, false);
+  assert.equal(response.status, 200);
+  privateTopic = (await response.json()).topic;
+  assert.deepEqual(privateTopic.projectDeferred, defer);
+  assert.deepEqual((await allTopics()).find(t => t.id === seed.id), privateTopic);
+  assert.equal((await update({ ...privateTopic, projectDeferred: { at: '2030-02-31T13:00:00.000Z', reason: '' } })).status, 400);
+
+  for (const query of ['', '?download=1']) assert(!(await publicTopics(query)).some(t => t.id === seed.id));
+  assert.equal((await fetch(base + '/api/view/calendar.ics' + bookingWindow)).status, 404);
+  const adminCalendar = await (await request('/api/calendar/events' + bookingWindow, 'editor')).json();
+  assert.equal(adminCalendar.total, 0);
+  const { apiKey } = await (await request('/api/settings/apikey', 'editor', 'POST', {})).json();
+  const keyRead = url => fetch(base + url, { headers: { ...headers('editor'), 'x-api-key': apiKey } });
+  const list = await (await keyRead('/api/public/topics')).json();
+  assert(!list.topics.some(t => t.id === seed.id));
+  assert.equal((await keyRead('/api/public/topics/' + seed.id)).status, 404);
+  assert.deepEqual((await (await keyRead('/api/public/calendar' + bookingWindow)).json()).events, []);
+
+  const backupResponse = await request('/api/export', 'editor');
+  assert.equal(backupResponse.status, 200);
+  assert.deepEqual((await backupResponse.json()).topics.find(t => t.id === seed.id).projectDeferred, defer);
+
+  delete privateTopic.projectDeferred;
+  response = await update(privateTopic);
+  assert.equal(response.status, 200);
+  const recovered = (await response.json()).topic;
+  assert(!Object.hasOwn(recovered, 'projectDeferred'));
+  assert.deepEqual(recovered.productionSteps, original.productionSteps);
+  assert.deepEqual(recovered.notes, original.notes);
+  assert.equal(recovered.publishDate, original.publishDate);
+  assert.equal(recovered.scheduleConfirmed, true);
+  assert.equal(recovered.projectStatus, 'pending');
+  assert.equal((await fetch(base + '/api/view/calendar.ics' + bookingWindow)).status, 200);
+  assert((await publicTopics()).some(t => t.id === seed.id));
 });

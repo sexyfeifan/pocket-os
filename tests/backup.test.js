@@ -14,6 +14,17 @@ const postState = (name, snapshot = 0) => ({ lastModified: '2026-05-06T00:00:00.
 const topic = id => ({ id, title: id, productionSteps: [] });
 const replace = (store, topics, state) => store.replace(() => ({ topics, state }));
 
+test('延期项目可随备份恢复，损坏的延期字段会被拒绝', async t => {
+  const { store } = await testStore(t);
+  const projectDeferred = { at: '2026-12-07T00:00:00.000Z', reason: '' };
+  const archived = topicsForRestore({ topics: [{ ...topic('deferred'), projectDeferred }] });
+  await replace(store, archived, postState('restored'));
+  assert.deepEqual((await readTopicDirectory(store.topics))[0].projectDeferred, projectDeferred);
+  for (const invalid of [null, { ...projectDeferred, at: 'next month' }, { ...projectDeferred, reason: 1 }]) {
+    assert.throws(() => topicsForRestore({ topics: [{ ...topic('bad'), projectDeferred: invalid }] }), { status: 400 });
+  }
+});
+
 async function testStore(t, write = null) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pocket-backup-test-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

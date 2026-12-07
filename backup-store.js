@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const Schedule = require('./schedule');
+const Workflow = require('./workflow');
 const ImportModel = require('./import-model');
 const NodeOrder = require('./node-order');
 
@@ -97,6 +98,10 @@ function topicsForRestore(payload) {
     seenIds.add(item.id.toLowerCase());
     if (item.title != null && typeof item.title !== 'string') invalid(label, '项目名称应为文字');
     const topic = { ...item, title: item.title?.trim() || '未命名选题' };
+    if (item.projectDeferred !== undefined) {
+      if (!Workflow.projectDeferredValid(item.projectDeferred)) invalid(label, '延期状态无效');
+      topic.projectDeferred = { at: item.projectDeferred.at, reason: item.projectDeferred.reason };
+    }
     topic.productionSteps = steps(item.productionSteps, label + '制作节点');
     const order = NodeOrder.checkedSteps(null, topic.productionSteps);
     if (order.error) invalid(label + '制作节点', order.message);

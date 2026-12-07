@@ -74,7 +74,7 @@ test('新建先输入名称，打开和取消不写入空项目，提交后默�
 });
 test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节点前，管理操作在末尾',()=>{
   const a=app();const html=a.run('projectEditorHtml(appState.topics[0])');
-  assert(html.indexOf('安排已知日期')<html.indexOf('项目日历'));assert(html.indexOf('项目日历')<html.indexOf('制作节点'));
+  assert(html.indexOf('项目设置')<html.indexOf('项目日历'));assert(html.indexOf('项目日历')<html.indexOf('制作节点'));
   assert(html.indexOf('制作节点')<html.indexOf('项目管理'));assert(!html.includes('id="topic-publish"'));
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');

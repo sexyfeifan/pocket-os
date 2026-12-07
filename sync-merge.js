@@ -18,6 +18,7 @@
     outlineDocument: '大纲链接',
     scriptDocument: '脚本链接',
     preparationTasks: '准备事项',
+    projectDeferred: '项目延期状态',
     tmlNote: 'TML 原文'
   };
   const fieldGroups = [

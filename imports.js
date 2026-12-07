@@ -1,11 +1,12 @@
 /* global appState, flushSave, _dirtyTopics, _settingsDirty, _topicConflicts, savingPromise,
-          loadData, selectTopic, markUpdated, saveData, renderAll, showToast, PocketWorkflow */
+          loadData, selectTopic, markUpdated, saveData, showToast, PocketWorkflow */
 var PocketImports = (() => {
   'use strict';
   const base = '/api/integrations/feishu';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const statuses = { pending:'待确认', applied:'已应用', dismissed:'已忽略' };
   const nodeStatuses = { not_started:'未开始', doing:'进行中', finished:'已完成', unknown:'未知' };
+  const optionalReferences = new Set(['field:cooperationPlatforms', 'field:outlineDocument', 'field:scriptDocument']);
   const mappingFields = {
     'field:title':'项目名称', 'field:projectCode':'项目号', 'field:formats':'横竖屏',
     'field:advertising':'广告项目', 'field:cooperationPlatforms':'合作渠道', 'field:platforms':'发布平台',
@@ -266,7 +267,7 @@ var PocketImports = (() => {
       p.fieldIssues.map(issue => '<li>' + esc(issue.message) + '</li>').join('') + '</ul></div>' : '';
     const html = '<p class="workflow-help">只应用勾选项。已有值默认保留，空值不自动清空；未勾选的节点、备注、Canbox 绑定、完成和异常状态都不改变。</p>' +
       fieldNotice + '<div class="import-differences">' + p.rows.map((r, i) => '<article class="import-difference' + (r.conflict || r.options ? ' import-conflict' : '') + '">' +
-        '<label class="import-select"><input type="checkbox" data-import-row="' + i + '"' + (r.selected ? ' checked' : '') + (r.locked ? ' disabled' : '') + '><strong>' + esc(r.label) + '</strong></label>' +
+        '<label class="import-select"><input type="checkbox" data-import-row="' + i + '"' + (r.selected && !optionalReferences.has(r.id) ? ' checked' : '') + (r.locked ? ' disabled' : '') + '><strong>' + esc(r.label) + '</strong></label>' +
         '<div class="import-values"><p><small>Pocket OS 当前</small>' + esc(valueText(r.current)) + '</p><p><small>飞书新值</small>' + esc(valueText(r.incoming)) +
         '</p>' + (r.previous !== null ? '<p><small>上次读取的飞书值</small>' + esc(valueText(r.previous)) + '</p>' : '') + '</div>' +
         (r.options ? '<label>两处发布日期不同，请选择<select data-import-choice="' + i + '"><option value="">请选择来源</option>' +
@@ -359,84 +360,51 @@ var PocketImports = (() => {
     } catch (e) { if (!e.cancelled && current === generation) error(e.message); }
     finally { busy = false; }
   }
-  function businessHtml(t) {
-    const cooperationPlatforms = Array.isArray(t.cooperationPlatforms) ? t.cooperationPlatforms.filter(value => typeof value === 'string') : [];
-    const defaults = typeof PLATFORMS !== 'undefined' ? PLATFORMS : ['哔哩哔哩', '抖音', '小红书', '视频号', '微博'];
-    const platforms = [...new Set([...defaults, ...cooperationPlatforms])];
-    return '<div class="editor-section editor-section--compact">' +
-      '<div class="editor-section__header">' +
-      '<h3 class="editor-section__title">项目资料</h3>' +
-      (t.projectCode ? '<span class="badge">' + esc(t.projectCode) + '</span>' : '') +
-      '</div>' +
-      '<div class="editor-section__content editor-section__content--small">' +
-      '<div class="editor-field-grid">' +
-      '<label class="editor-field">项目号<input id="business-code" data-draft maxlength="100" value="' + esc(t.projectCode || '') + '" onchange="PocketImports.editField(\'' + t.id + '\',\'projectCode\',this.value)"></label>' +
+  function projectFieldsHtml(t) {
+    return '<label class="editor-field">项目号<input id="business-code" data-draft maxlength="100" value="' + esc(t.projectCode || '') + '" onchange="PocketImports.editField(\'' + t.id + '\',\'projectCode\',this.value)"></label>' +
       '<label class="editor-field">广告项目<select aria-label="广告项目" onchange="PocketImports.editField(\'' + t.id + '\',\'advertising\',this.value)">' +
-      ['', '有广告', '无广告'].map(v => '<option value="' + v + '"' + ((t.advertising || '') === v ? ' selected' : '') + '>' + (v || '未填写') + '</option>').join('') + '</select></label>' +
-      '</div>' +
-      '<div class="editor-field-row">' +
-      '<label class="editor-field-label">合作渠道</label>' +
-      '<div class="cooperation-selector">' +
-      platforms.map(p => {
-        const isChecked = cooperationPlatforms.includes(p);
-        const platformIcon = typeof PocketWorkflow !== 'undefined' ? PocketWorkflow.platformIcons([p], 16) : '';
-        return '<label class="cooperation-option"><input type="checkbox" ' + (isChecked ? 'checked ' : '') +
-          'data-platform="' + esc(p) + '" onchange="PocketImports.toggleCooperationPlatform(\'' + t.id + '\',this.dataset.platform,this.checked)">' +
-          platformIcon + '<span>' + esc(p) + '</span></label>';
-      }).join('') + '</div></div>' +
-      '<div class="editor-field-grid">' +
-      ['outlineDocument', 'scriptDocument'].map((key, i) => '<label class="editor-field">' + (i ? '脚本' : '大纲') + '文档链接<input id="business-' + key + '" data-draft type="url" value="' + esc(t[key] || '') +
-        '" onchange="PocketImports.editField(\'' + t.id + '\',\'' + key + '\',this.value)"></label>').join('') +
-      '</div>' +
-      '<p class="workflow-help">广告属性、合作渠道和发布平台分别记录；这些资料不改变排期。</p>' +
-      '</div></div>';
+      ['', '有广告', '无广告'].map(v => '<option value="' + v + '"' + ((t.advertising || '') === v ? ' selected' : '') + '>' + (v || '未填写') + '</option>').join('') + '</select></label>';
+  }
+  function legacyProjectHtml(t) {
+    const cooperationPlatforms = Array.isArray(t.cooperationPlatforms) ? t.cooperationPlatforms.filter(value => typeof value === 'string') : [];
+    const documents = [['大纲文档', t.outlineDocument], ['脚本文档', t.scriptDocument]].filter(([, value]) => value);
+    const historicalFields = cooperationPlatforms.length || documents.length ?
+      '<dl class="project-reference-data">' + (cooperationPlatforms.length ? '<dt>原合作渠道</dt><dd>' + esc(cooperationPlatforms.join('、')) + '</dd>' : '') +
+      documents.map(([label, value]) => {
+        const url = safeLink(value);
+        return '<dt>' + label + '</dt><dd>' + (url ? '<a href="' + url + '" target="_blank" rel="noopener">' + esc(value) + '</a>' : esc(value)) + '</dd>';
+      }).join('') + '</dl>' : '';
+    return '<details id="project-reference" class="accordion-row project-reference" data-remember>' +
+      '<summary class="accordion-row__title"><span class="accordion-row__label">历史资料与飞书</span></summary>' +
+      '<div class="project-reference-content">' + historicalFields + bindingHtml(t) +
+      (!t.feishuBinding ? '<div class="workflow-fields"><button type="button" class="editor-button" onclick="PocketImports.open(\'' + t.id + '\')">从飞书导入</button></div>' : '') +
+      '</div></details>';
   }
   function bindingHtml(t) {
     const binding = t.feishuBinding, history = [...(t.integrationHistory || [])].reverse();
     if (!binding && !history.length) return '';
     const url = safeLink(binding?.source?.url);
-    return '<details id="project-feishu" data-remember><summary>' + (binding ? '已绑定飞书项目' : '飞书导入记录') + '</summary>' +
+    return '<section class="project-feishu-history"><h4>' + (binding ? '已绑定飞书项目' : '飞书导入记录') + '</h4>' +
       (binding ? '<p>飞书 ID ' + esc(binding.source.workItemId) + (url ? ' · <a href="' + url + '" target="_blank" rel="noopener">打开来源 ↗</a>' : '') +
         '</p><p class="workflow-help">上次读取：' + esc(new Date(binding.source.fetchedAt).toLocaleString('zh-CN')) + ' · 这里只展示来源状态，不自动回写完成或延期。</p>' +
         '<div class="import-source-nodes">' + (binding.nodeStates || []).map(n => '<p>' + esc(n.sourceName) + ' · ' + esc(nodeStatuses[n.status] || n.status) +
           ' · 原计划 ' + esc(PocketWorkflow.rangeText(n.ranges)) + '</p>').join('') + '</div>' +
         '<div class="workflow-fields"><button class="editor-button" onclick="PocketImports.open(\'' + t.id + '\')">选择更新数据</button><button class="editor-button" onclick="PocketImports.action(\'' + t.id + '\',\'unlink\')">解除绑定</button></div>' : '') +
-      '<h4>导入与绑定记录</h4>' + history.map(h => '<div class="history-entry"><p>' + esc(new Date(h.at).toLocaleString('zh-CN')) + ' · ' +
+      history.map(h => '<div class="history-entry"><p>' + esc(new Date(h.at).toLocaleString('zh-CN')) + ' · ' +
         ({ import:'确认导入', unlink:'解除绑定', undo:'撤回导入' }[h.kind] || esc(h.kind)) + '</p>' +
         (h.changes || []).map(c => '<p class="workflow-help">' + esc(c.label) + '：' + esc(valueText(c.before)) + ' → ' + esc(valueText(c.after)) + '</p>').join('') + '</div>').join('') +
-      (history[0]?.kind === 'import' ? '<button class="editor-button" onclick="PocketImports.action(\'' + t.id + '\',\'undo\')">预览撤回上次导入</button><p class="workflow-help">仅当导入后未发生其他修改时支持整体撤回；否则请逐项恢复排期。</p>' : '') + '</details>';
+      (history[0]?.kind === 'import' ? '<button class="editor-button" onclick="PocketImports.action(\'' + t.id + '\',\'undo\')">预览撤回上次导入</button><p class="workflow-help">仅当导入后未发生其他修改时支持整体撤回；否则请逐项恢复排期。</p>' : '') + '</section>';
   }
   function editField(id, key, value) {
     const t = appState.topics.find(t => t.id === id); if (!t) return;
-    if (!['projectCode', 'advertising', 'cooperationPlatforms', 'outlineDocument', 'scriptDocument'].includes(key)) return;
-    if (key.endsWith('Document') && value && !safeLink(value)) { showToast('文档链接必须是 HTTPS 地址，未保存', 'warn'); return; }
-    const next = key === 'cooperationPlatforms' ? [...new Set(value.split(/[,，、]/).map(s => s.trim()).filter(Boolean))] : value.trim();
-    if (key === 'cooperationPlatforms' && (next.length > 20 || next.some(v => v.length > 60))) {
-      showToast('最多 20 个合作渠道，每个名称不超过 60 字，未保存', 'warn'); return;
-    }
-    t[key] = next;
-    markUpdated(t); saveData();
-  }
-  function editFormat(id, value, checked) {
-    const t = appState.topics.find(t => t.id === id); if (!t) return;
-    t.formats = checked ? [...new Set([...(t.formats || []), value])] : (t.formats || []).filter(v => v !== value);
-    markUpdated(t); saveData();
-  }
-  function toggleCooperationPlatform(id, platform, checked) {
-    const t = appState.topics.find(t => t.id === id); if (!t) return;
-    const current = Array.isArray(t.cooperationPlatforms) ? t.cooperationPlatforms : [];
-    if (checked && !current.includes(platform) && current.length >= 20) {
-      showToast('最多可保存 20 个合作渠道', 'warn');
-      renderAll();
-      return;
-    }
-    t.cooperationPlatforms = checked ? [...new Set([...current, platform])] : current.filter(v => v !== platform);
+    if (!['projectCode', 'advertising'].includes(key)) return;
+    t[key] = value.trim();
     markUpdated(t); saveData();
   }
   function start() {
     const id = new URLSearchParams(location.search).get('import');
     if (id && /^fi_[a-f0-9]{40}$/.test(id)) open('', id);
   }
-  return { open, businessHtml, bindingHtml, editField, editFormat, toggleCooperationPlatform, start,
+  return { open, projectFieldsHtml, legacyProjectHtml, editField, start,
     action: (id, action) => projectAction(id, action).catch(e => { if (!e.cancelled) error(e.message); }) };
 })();
