@@ -111,6 +111,9 @@ dialog{width:min(1160px,96vw)}.dialog-top{position:sticky;top:-24px;padding:8px 
 .timeline-head{display:flex;align-items:stretch}
 .timeline-head .timeline-name{display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .timeline-date{display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
+.calendar-actions{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}
+.calendar-actions button,.detail-view-links button{min-height:44px}
+.calendar-actions .help{margin:0}
 .timeline-row{display:flex;align-items:stretch;min-height:80px}
 .tracks{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 
@@ -140,3 +143,9 @@ dialog{width:min(1160px,96vw)}.dialog-top{position:sticky;top:-24px;padding:8px 
   text-overflow:ellipsis;
 }
 @media(forced-colors:active){.filters select{appearance:auto;background-image:none;padding-inline-end:8px}}
+.timeline-staff { width: 100%; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.timeline-staff strong { display: inline; }
+.timeline-staff summary { cursor: pointer; font-weight: 600; }
+.timeline-staff-day { margin-top: 6px; }
+.timeline-staff-day time { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.timeline-staff-project.timeline-staff-project { width: 100%; padding: 0; border: 0; background: transparent; text-align: start; }

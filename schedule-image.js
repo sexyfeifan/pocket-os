@@ -35,7 +35,7 @@
     if (count <= 90) return { count, dayWidth: 38, columns: Array.from({ length: count }, (_, index) => {
       const date = Schedule.addDays(start, index);
       const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
-      return { offset: index, length: 1, label: date.slice(5).replace('-', '/'), sublabel: '日一二三四五六'[weekday],
+      return { offset: index, length: 1, label: date.slice(5).replace('-', '/'), sublabel: Schedule.weekdayLabel(date),
         higherBoundary: index !== 0 && date.endsWith('-01'), tint: weekday === 0 || weekday === 6 };
     }) };
 

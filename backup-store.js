@@ -7,6 +7,7 @@ const Schedule = require('./schedule');
 const Workflow = require('./workflow');
 const ImportModel = require('./import-model');
 const NodeOrder = require('./node-order');
+const Staff = require('./staff-model');
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
@@ -179,6 +180,7 @@ function settingsForRestore(value) {
     });
   }
   if (settings.canbox != null) record(settings.canbox, 'Canbox 设置');
+  if (Object.hasOwn(settings, 'staff')) settings.staff = Staff.normalize(settings.staff);
   return settings;
 }
 

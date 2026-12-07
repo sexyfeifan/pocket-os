@@ -124,6 +124,7 @@
 <link rel="stylesheet" href="/imports.css">
 <link rel="stylesheet" href="/forms.css">
 <link rel="stylesheet" href="/publish-badge.css">
+<link rel="stylesheet" href="/staff-ui.css">
 </head>
 <body class="min-h-screen flex">
 
@@ -209,6 +210,7 @@
         <span>工作台</span>
       </div>
       <nav class="workspace-links" aria-label="工作台导航">
+        <button type="button" class="editor-button" onclick="switchView('staff')">工作人员</button>
         <a class="workspace-guide" href="/ai" target="_blank" rel="noopener" aria-label="AI 读取指南，在新标签页打开">AI 读取指南 <span aria-hidden="true">↗</span></a>
         <a class="workspace-view" href="/view" onclick="openReadonlyBoard(event)">只读看板</a>
       </nav>
@@ -217,6 +219,7 @@
       <span aria-hidden="true">只读排期</span>
       <a href="/view?view=calendar" onclick="openReadonlyBoard(event)">周 / 月日历</a>
       <a href="/view?view=panorama" onclick="openReadonlyBoard(event)">全景时间轴</a>
+      <a href="/admin/timeline?view=panorama" onclick="openReadonlyBoard(event)">内部连续时间轴</a>
     </nav>
     <div id="workflow-toolbar" class="workflow-toolbar">
       <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
@@ -259,6 +262,8 @@
         <div id="card-grid" class="grid grid-cols-1 xl:grid-cols-2 gap-5"></div>
       </div>
     </div>
+
+    <section id="view-staff" class="hidden"><div id="staff-directory"></div></section>
 
     <!-- 单选题编辑页 -->
     <div id="view-edit" class="hidden">
@@ -1511,7 +1516,6 @@
     // 所有工序默认「未安排」，等用户手动设置发布日期后只联动发布节点
     const blueprint = PocketWorkflow.blueprint(templateId, getStepDefs(), appState.settings.projectTemplates || []);
     topic.productionSteps = PocketNodeOrder.markOriginal(blueprint.productionSteps);
-    topic.preparationTasks = blueprint.tasks.map((text,i) => ({id:'prep_'+Date.now()+'_'+i,text,done:false}));
     if(progressionMode === 'manual')topic.lifecycle = 'preparation';
     appState.topics.push(topic);
     selectedTopicId = topic.id;
@@ -1591,12 +1595,14 @@
     document.getElementById('view-calendar').classList.toggle('hidden', view !== 'calendar');
     document.getElementById('view-card').classList.toggle('hidden', view !== 'card');
     document.getElementById('view-edit').classList.toggle('hidden', view !== 'edit');
+    document.getElementById('view-staff')?.classList.toggle('hidden', view !== 'staff');
     document.getElementById('empty-state').classList.add('hidden');
     const calTab = document.getElementById('tab-calendar');
     const cardTab = document.getElementById('tab-card');
     const isCal = view === 'calendar' || view === 'edit';
     calTab.className = 'flex-1 py-2.5 text-xs font-medium text-center border-b-2 transition-colors ' + (isCal ? 'border-brand text-brand' : 'border-transparent text-coffee-light');
     cardTab.className = 'flex-1 py-2.5 text-xs font-medium text-center border-b-2 transition-colors ' + (view === 'card' ? 'border-brand text-brand' : 'border-transparent text-coffee-light');
+    if (view === 'staff') window.PocketStaffUI?.openDirectory();
     if (view !== 'edit') renderAll();
     if (view === 'calendar' && !returning) setTimeout(scrollCalendarToToday, 50);
     if (view === 'edit') {
@@ -1722,7 +1728,7 @@
       const isFirst = d.endsWith('-01');
       html += `<th class="p-1 text-center border-b border-beige-200 ${isToday?'bg-brand/10':isWe?'bg-gray-50':''}" style="min-width:${CELL_W}px">
         ${isFirst?'<div class="text-xs text-brand font-medium">'+d.slice(0,7)+'</div>':''}
-        <div class="text-xs text-coffee-light">${['日','一','二','三','四','五','六'][dow]}</div>
+        <div class="text-xs text-coffee-light">${PocketSchedule.weekdayLabel(d)}</div>
         <div class="text-xs font-medium ${isToday?'text-brand':'text-coffee'}">${d.slice(8)}</div>
       </th>`;
     });
@@ -2103,6 +2109,10 @@
     ganttRefreshPending = false;
     renderWorkflowOverview();
     renderTopicList();
+    if (currentView === 'staff') {
+      document.getElementById('empty-state').classList.add('hidden');
+      return;
+    }
     if (appState.topics.length === 0 && currentView !== 'edit') {
       document.getElementById('view-calendar').classList.add('hidden');
       document.getElementById('view-card').classList.add('hidden');
@@ -2248,6 +2258,7 @@
     replacingEditor = true;
     try { el.innerHTML=projectEditorHtml(topic); }
     finally { replacingEditor = false; }
+    window.PocketStaffUI?.renderProject(topic.id);
     Object.entries(drafts).forEach(([id,v])=>{const input=document.getElementById(id);if(input)input.value=v;});
     const positionSelect = document.getElementById('new-step-position');
     if (positionSelect) refreshNodePositionLabel(positionSelect);
@@ -2379,27 +2390,6 @@
   }
 
   function isPending(t) { return t.projectStatus === 'pending'; }
-  function addPrepFromInput(id) {
-    const input = document.getElementById('prep-input-' + id);
-    const t = appState.topics.find(t => t.id === id);
-    if (!t || !input) return;
-    const text = input.value.trim();
-    if (!text) return;
-    if (!t.preparationTasks) t.preparationTasks = [];
-    t.preparationTasks.push({ id: 'prep_' + Date.now(), text, done: false });
-    input.value = '';
-    markUpdated(t); saveData(); logAction('prep.add', id, { text }); renderEditPage();
-  }
-  function togglePrep(id, idx) { const t = appState.topics.find(t => t.id === id); if (t && t.preparationTasks[idx]) { t.preparationTasks[idx].done = !t.preparationTasks[idx].done; markUpdated(t); saveData(); logAction('prep.toggle', id, { taskId: t.preparationTasks[idx].id, done: t.preparationTasks[idx].done }); renderEditPage(); } }
-  function updatePrepText(id, idx, value) { const t = appState.topics.find(t => t.id === id); if (t && t.preparationTasks[idx]) { const from = t.preparationTasks[idx].text; t.preparationTasks[idx].text = value; markUpdated(t); saveData(); logAction('prep.update', id, { taskId: t.preparationTasks[idx].id, from, to: value }); } }
-  function deletePrep(id, idx) {
-    const t = appState.topics.find(t => t.id === id);
-    if (!t || !t.preparationTasks[idx]) return;
-    if (!confirm(`删除「${t.preparationTasks[idx].text || '此项'}」？`)) return;
-    const removed = t.preparationTasks[idx];
-    t.preparationTasks.splice(idx, 1);
-    markUpdated(t); saveData(); logAction('prep.delete', id, { taskId: removed?.id, text: removed?.text }); renderEditPage();
-  }
   function toggleStep(id, idx) {
     const t = appState.topics.find(t => t.id === id), step = t?.productionSteps[idx];
     if (!step || step.skipped) return;
@@ -3802,25 +3792,33 @@
     <form novalidate>
       <p id="export-image-scope"></p>
       <p id="export-image-help" class="workflow-help">默认覆盖完整排期，并列出未排期节点。缩短日期范围时只显示范围内的安排。</p>
-      <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option></select></label>
+      <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option><option value="calendar-week">周历 PNG</option><option value="calendar-month">月历 PNG</option></select></label>
       <div class="form-grid" aria-describedby="export-image-help">
         <label class="form-field">开始日期 <input name="from" type="date" class="form-control" required></label>
         <label class="form-field">结束日期 <input name="to" type="date" class="form-control" required></label>
       </div>
+      <label class="export-image-option" data-export-staff hidden><input name="includeStaff" type="checkbox"> 包含工作人员（内部）</label>
       <div class="form-actions">
         <button type="submit" name="action" value="preview" class="editor-button primary-action">在新页预览</button>
         <button type="submit" name="action" value="download" class="editor-button">下载 PNG</button>
       </div>
+      <div id="export-image-files" class="export-image-files" hidden></div>
       <p id="export-image-status" class="workflow-help" role="status"></p>
     </form>
   </dialog>
   <script src="/calendar-download.js"></script>
   <script src="/schedule-image.js"></script>
   <script src="/schedule-panorama.js"></script>
+  <script src="/schedule-calendar.js"></script>
   <script src="/viewer-export.js"></script>
+  <script src="/staff-ui.js"></script>
   <script>
     PocketCalendarDownload.bind(document.getElementById('sync-dialog'), document.getElementById('sync-calendar'), '/api/calendar.ics');
-    PocketScheduleImageExport.bind({ projects: workbenchScheduleExportProjects, projectScoped: () => currentView === 'edit' });
+    PocketStaffUI.init({ planBPassword: () => canboxPasswordSession, getProject: id => appState.topics.find(topic => topic.id === id) });
+    PocketScheduleImageExport.bind({ projects: workbenchScheduleExportProjects, projectScoped: () => currentView === 'edit', staff: async (projects, from, to) => {
+      const snapshot = await PocketStaffUI.load(true);
+      return Object.fromEntries(projects.map(project => [project.id, PocketStaffUI.projectStaff(project.id, from, to, snapshot)]));
+    } });
   </script>
 </body>
 </html>

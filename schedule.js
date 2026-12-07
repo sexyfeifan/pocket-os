@@ -12,6 +12,9 @@
   function formatPublishDate(value) {
     return validDate(value) ? value.replaceAll('-', '.') : '';
   }
+  function weekdayLabel(value) {
+    return validDate(value) ? '周' + '日一二三四五六'[new Date(value + 'T00:00:00Z').getUTCDay()] : '';
+  }
   function addDays(value, days) {
     if (!validDate(value) || !Number.isInteger(days)) throw new Error('请选择有效日期');
     const date = new Date(value + 'T00:00:00Z');
@@ -93,5 +96,5 @@
     const publish = (topic.productionSteps || []).find(s => s.key === 'publish');
     topic.publishDate = ranges(publish)[0]?.start || '';
   }
-  return { validDate, formatPublishDate, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish };
+  return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish };
 });

@@ -89,3 +89,7 @@
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .form-control { font-size: 16px; }
 }
+.export-image-option { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.export-image-files { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.export-image-files a { display: inline-flex; align-items: center; min-height: 40px; color: inherit; text-decoration: underline; }
+.export-image-option[hidden], .export-image-files[hidden] { display: none; }

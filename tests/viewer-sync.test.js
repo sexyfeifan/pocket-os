@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const PocketScheduleCalendar = require('../schedule-calendar');
 
 function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, query = '' } = {}) {
   const elements = new Map();
@@ -46,7 +47,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     URLSearchParams,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
-    PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, EventSource, innerWidth: 1200,
+    PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, PocketScheduleCalendar, EventSource, innerWidth: 1200,
     setTimeout(run, delay) {
       const id = ++nextTimer;
       timeouts.set(id, { run, delay });

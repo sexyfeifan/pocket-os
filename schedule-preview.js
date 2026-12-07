@@ -11,8 +11,14 @@
   const scale = document.getElementById('preview-scale');
   const download = document.getElementById('preview-download');
   const actions = document.getElementById('preview-actions');
+  const pager = document.getElementById('preview-pages');
+  const pageLabel = document.getElementById('preview-page');
+  const previous = document.getElementById('preview-prev');
+  const next = document.getElementById('preview-next');
   let timeout;
   let imageUrl;
+  let files = [];
+  let page = 0;
 
   function disconnect() {
     clearTimeout(timeout);
@@ -26,6 +32,36 @@
     scrollHelp.hidden = !originalSize || frame.dataset.layout !== 'panorama';
   }
 
+  async function showPage(index) {
+    page = index;
+    pageLabel.textContent = `第 ${index + 1} / ${files.length} 张`;
+    previous.disabled = index === 0;
+    next.disabled = index === files.length - 1;
+    const file = files[index];
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    const url = imageUrl = URL.createObjectURL(file.blob);
+    actions.hidden = true;
+    frame.hidden = true;
+    status.hidden = false;
+    status.textContent = '正在打开排期表图片…';
+    image.src = url;
+    try {
+      await image.decode();
+      if (url !== imageUrl) return;
+      download.href = url;
+      download.download = typeof file.filename === 'string' && file.filename ? file.filename : 'Pocket OS-排期表.png';
+      actions.hidden = false;
+      frame.hidden = false;
+      frame.scrollTo(0, 0);
+      status.hidden = true;
+    } catch {
+      if (url !== imageUrl) return;
+      URL.revokeObjectURL(url);
+      imageUrl = undefined;
+      status.textContent = '排期表图片无法打开，请返回导出窗口重试。';
+    }
+  }
+
   function receive(event) {
     if (event.origin !== origin || event.source !== opener || !event.data) return;
     const { type, blob, filename, scope: scopeLabel, from, to, message, layout } = event.data;
@@ -35,7 +71,8 @@
       status.textContent = typeof message === 'string' && message ? message : '排期表生成失败，请返回导出窗口重试。';
       return;
     }
-    if (!(blob instanceof Blob) || blob.type !== 'image/png' || !blob.size) {
+    const images = Array.isArray(event.data.files) ? event.data.files : [{ blob, filename }];
+    if (!images.length || images.some(file => !(file?.blob instanceof Blob) || file.blob.type !== 'image/png' || !file.blob.size)) {
       status.textContent = '未收到有效的排期表图片，请返回导出窗口重试。';
       return;
     }
@@ -48,25 +85,16 @@
       range.textContent = from === to ? from : from + ' 至 ' + to;
       range.hidden = false;
     }
-    imageUrl = URL.createObjectURL(blob);
-    image.addEventListener('load', () => {
-      download.href = imageUrl;
-      download.download = typeof filename === 'string' && filename ? filename : 'Pocket OS-排期表.png';
-      frame.dataset.layout = layout === 'panorama' ? 'panorama' : 'table';
-      showOriginal(layout === 'panorama');
-      actions.hidden = false;
-      frame.hidden = false;
-      status.hidden = true;
-    }, { once: true });
-    image.addEventListener('error', () => {
-      URL.revokeObjectURL(imageUrl);
-      imageUrl = undefined;
-      status.textContent = '排期表图片无法打开，请返回导出窗口重试。';
-    }, { once: true });
-    image.src = imageUrl;
+    frame.dataset.layout = layout === 'panorama' ? 'panorama' : 'table';
+    showOriginal(layout === 'panorama');
+    files = images;
+    pager.hidden = files.length === 1;
+    showPage(0);
   }
 
   scale.addEventListener('click', () => showOriginal(frame.dataset.size !== 'original'));
+  previous.addEventListener('click', () => { if (page > 0) showPage(page - 1); });
+  next.addEventListener('click', () => { if (page < files.length - 1) showPage(page + 1); });
 
   window.addEventListener('pagehide', event => {
     if (!event.persisted && imageUrl) URL.revokeObjectURL(imageUrl);

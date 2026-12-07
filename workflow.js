@@ -186,7 +186,7 @@
         startDate: S.ranges(s)[0]?.start || '', endDate: S.ranges(s).at(-1)?.end || '',
         ...(s.key === 'shoot' ? { segments: S.ranges(s) } : {}) })),
       notes: Object.fromEntries(Object.entries(t.notes || {}).filter(([d]) => S.validDate(d)).map(([d,n]) => [d,String(n)])),
-      preparationTasks: (t.preparationTasks || []).map(p => ({ text: String(p.text || ''), done: !!p.done })) };
+      preparationTasks: [] };
   }
   const templates = []; // 移除内置模板，只保留用户自定义模板
   function blueprint(id, defaults, customs = []) {

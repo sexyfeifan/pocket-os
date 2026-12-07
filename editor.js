@@ -211,7 +211,7 @@ function applyTopicConflictReview() {
 }
 
 function projectEditorHtml(t) {
-  const W=PocketWorkflow,cb=t.canboxImport,tasks=t.preparationTasks||[],conflict=_topicConflicts.get(t.id);
+  const W=PocketWorkflow,cb=t.canboxImport,conflict=_topicConflicts.get(t.id);
   const platforms = Array.isArray(t.platforms) ? t.platforms.filter(value => typeof value === 'string') : [];
   const platformOptions = [...new Set([...PLATFORMS, ...platforms])];
   const deferred = W.isProjectDeferred(t);
@@ -258,8 +258,9 @@ function projectEditorHtml(t) {
     </div>
   </section>
 
+  ${typeof PocketStaffUI==='object'?PocketStaffUI.projectHtml(t):''}
   <section class="editor-calendar-section">
-    <div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
+    <div class="editor-section-head"><h3>项目日历</h3>${!PocketWorkflow.isProjectDeferred(t)?`<button type="button" class="editor-button" data-schedule-image-export data-schedule-image-layout="calendar-month">导出本项目日历</button>`:''}<button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
@@ -278,18 +279,6 @@ function projectEditorHtml(t) {
     <p id="new-step-position-label" class="position-label"></p>
     <div class="form-actions"><button class="editor-button">添加节点</button></div>
   </form></section>
-  <details id="prep-section" class="accordion-row" data-remember ${tasks.length?'open':''}>
-    <summary class="accordion-row__title">
-      <span class="accordion-row__label">准备事项</span>
-      <span class="accordion-row__meta">${tasks.length} 项</span>
-    </summary>
-    <form onsubmit="event.preventDefault();addPrepFromInput('${t.id}')" class="editor-form-inline">
-      <label class="form-field">新增准备事项<input class="form-control" id="prep-input-${t.id}" data-draft placeholder="输入事项，回车添加"></label>
-      <button class="editor-button">添加事项</button>
-    </form>
-    ${tasks.map((p,i)=>`<div class="prep-row"><input type="checkbox" aria-label="完成准备事项${i+1}" ${p.done?'checked':''} onchange="togglePrep('${t.id}',${i})"><input class="form-control" aria-label="准备事项${i+1}" value="${escapeHtml(p.text)}" oninput="updatePrepText('${t.id}',${i},this.value)"><button class="editor-button" onclick="deletePrep('${t.id}',${i})">删除</button></div>`).join('')}
-  </details>
-
   <details id="project-notes" class="accordion-row" data-remember>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">日期备注</span>

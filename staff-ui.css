@@ -1,0 +1,124 @@
+.staff-directory {
+  max-width: 1040px;
+  margin: 16px auto 32px;
+  padding: clamp(14px, 3vw, 24px);
+  background: #fff;
+  color: #4a3c31;
+  border: 1px solid #e8e4dc;
+  border-radius: 14px;
+}
+
+.staff-directory-heading,
+.staff-directory-list > li,
+.staff-binding,
+.staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-directory-heading,
+.staff-directory-list > li,
+.staff-binding {
+  justify-content: space-between;
+}
+
+.staff-directory-heading h2 { font-size: 20px; font-weight: 650; }
+.staff-directory-filters { margin: 14px 0; }
+.staff-directory-list { list-style: none; padding: 0; margin: 0; }
+.staff-directory-list > li { padding: 9px 0; border-block-end: 1px solid #eee8df; min-width: 0; }
+.staff-directory-list small,
+.staff-choice small {
+  display: block;
+  color: #70655a;
+  font-size: 12px;
+}
+.staff-directory-list small:empty,
+.staff-choice small:empty,
+.staff-dialog #staff-dialog-status:empty { display: none; }
+.staff-directory-list strong,
+.staff-choice span,
+.staff-binding > span,
+.staff-summary dd { overflow-wrap: anywhere; }
+.staff-directory-list > li > span,
+.staff-binding > span { flex: 1 1 180px; min-width: 0; }
+
+.staff-project .staff-actions { margin-block-start: 10px; }
+.staff-project #project-staff-summary:empty + .staff-actions { margin-block-start: 0; }
+.staff-project #project-staff-summary > strong { font-size: 13px; }
+.staff-project .editor-section__content { min-width: 0; }
+.staff-summary { margin: 5px 0 8px; font-size: 13px; }
+.staff-summary > div { display: grid; grid-template-columns: minmax(42px, 56px) minmax(0, 1fr); gap: 6px; padding: 3px 0; }
+.staff-summary dt { color: #70655a; }
+.staff-summary dd { margin: 0; font-weight: 550; }
+.staff-days { border-block-start: 1px solid #eee8df; padding-block-start: 7px; margin-block-start: 8px; }
+.staff-days > summary { cursor: pointer; display: list-item; }
+.staff-day, .staff-binding { padding: 8px 0; border-block-start: 1px solid #f2ede7; }
+
+.staff-dialog {
+  width: min(640px, 94vw);
+  color: #4a3c31;
+  background: #faf7f2;
+  border: 1px solid #e8e4dc;
+  border-radius: 14px;
+}
+.staff-dialog::backdrop { background: #21170e66; }
+.staff-dialog h2 { font-size: 18px; font-weight: 650; }
+.staff-dialog-project { margin: 0 0 12px; font-weight: 600; overflow-wrap: anywhere; }
+.staff-dialog form,
+.staff-dialog .staff-preview { display: grid; gap: 9px; }
+.staff-dialog .form-field,
+.staff-dialog .staff-actions,
+.staff-dialog .form-grid { margin-block-end: 8px; }
+.staff-dialog .form-grid > .form-field,
+.staff-dialog .staff-inline-form > .form-field { margin-block-end: 0; }
+.staff-dialog .form-actions { margin-block-start: 10px; }
+.staff-dialog .staff-saved { margin-block-end: 8px; }
+.staff-dialog .staff-inline-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-block: 10px; }
+.staff-dialog input[type="checkbox"] { accent-color: #795a44; }
+.staff-dialog [aria-busy="true"],
+.staff-dialog[aria-busy="true"] { cursor: progress; }
+
+.staff-role-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  border: 1px solid #e8e4dc;
+  padding: 10px;
+  border-radius: 8px;
+}
+.staff-role-options label, .staff-active { display: flex; align-items: center; gap: 5px; min-height: 35px; }
+.staff-choices {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: min(280px, 34vh);
+  overflow: auto;
+}
+.staff-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e8e4dc;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.staff-choice input { margin-block-start: 4px; }
+.staff-selected { margin: 4px 0; font-size: 13px; color: #5f4634; overflow-wrap: anywhere; }
+.staff-dialog .staff-preview { padding: 12px; border: 1px solid #e8e4dc; border-radius: 8px; background: #fff; }
+.staff-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.staff-diff li { overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .staff-directory { margin: 10px; }
+  .staff-dialog .staff-role-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .staff-choices,
+  .staff-diff { grid-template-columns: minmax(0, 1fr); }
+  .staff-dialog .staff-inline-form { grid-template-columns: minmax(0, 1fr); }
+  .staff-dialog .staff-inline-form > button { justify-self: start; }
+}

@@ -42,6 +42,9 @@ h1 {
 #preview-range { font-variant-numeric: tabular-nums; }
 
 .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.preview-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.preview-pages button { min-height: 44px; padding: 6px 12px; border: 1px solid var(--preview-line); border-radius: 8px; background: var(--preview-paper); color: inherit; font: inherit; }
+.preview-pages button:disabled { opacity: .55; }
 
 .preview-actions > * {
   display: inline-flex;

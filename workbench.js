@@ -15,8 +15,10 @@ function setWorkbenchFilter() {
 }
 function renderWorkflowOverview() {
   const toolbar=document.getElementById('workflow-toolbar');if(!toolbar)return;
-  toolbar.hidden=currentView==='edit';
-  const box=document.getElementById('workflow-overview');box.hidden=currentView==='edit';
+  const hidden=currentView==='edit'||currentView==='staff';
+  toolbar.hidden=hidden;
+  const box=document.getElementById('workflow-overview');box.hidden=hidden;
+  if(hidden)return;
   const items = filteredWorkbenchTopics().filter(t => !t.completed || workbenchFilter.completed || workbenchFilter.lifecycle === 'completed');
   const entries = PocketWorkflow.overviewPanels(items);
   const expanded = new Set([...box.querySelectorAll('[data-overview-more][open]')].map(item => item.dataset.overviewMore));
@@ -99,18 +101,6 @@ function workflowHistoryHtml(t) {
     </summary>
     <p class="workflow-help">记录从 v1.9.7 开始积累，刷新后保留。恢复前可选择节点；已有节点的名称、完成状态和其他项目字段不会被回退。</p>
     ${history.map(h=>`<div class="history-entry"><time>${escapeHtml(new Date(h.at).toLocaleString('zh-CN'))}</time>${(h.changes||[]).map(c=>`<p><strong>${escapeHtml(c.name)}</strong>：${c.added?'新增节点 · ':c.removed?'删除节点 · ':''}${escapeHtml(PocketWorkflow.plannedRangeText(c.before,c.beforeSkipped))} → ${escapeHtml(PocketWorkflow.plannedRangeText(c.after,c.afterSkipped))}</p>`).join('')}<button class="editor-button" onclick="previewHistory('${t.id}','${h.id}')">预览恢复修改前</button></div>`).join('')||'<p class="workflow-help">暂无记录；下次保存排期变化后会出现在这里。</p>'}
-  </details>
-
-  <details id="save-project-template" class="accordion-row" data-remember>
-    <summary class="accordion-row__title">
-      <span class="accordion-row__label">保存为项目模板</span>
-    </summary>
-    <p class="workflow-help">只保留工序结构和准备事项，不包含日期、完成状态、备注或通告绑定。</p>
-    <div class="editor-form-inline">
-      <label class="form-field">模板名称<input class="form-control" id="template-name" data-draft placeholder="输入模板名称"></label>
-      <button class="editor-button" onclick="saveProjectTemplate('${t.id}')">保存模板</button>
-    </div>
-    <div>${(appState.settings.projectTemplates||[]).map(p=>`<p class="workflow-help">${escapeHtml(p.name)} <button onclick="deleteProjectTemplate('${p.id}')">删除模板</button></p>`).join('')}</div>
   </details>`;
 }
 function refreshWorkflowStatus(t) {
@@ -121,9 +111,7 @@ function refreshWorkflowStatus(t) {
 }
 function toggleCompact(enabled){workbenchCompact=enabled;try{localStorage.setItem('pocket-workbench-compact',String(enabled));}catch{}document.getElementById('edit-card-content').classList.toggle('workflow-compact',enabled);}
 function setLifecycle(id,value){const t=appState.topics.find(t=>t.id===id);if(!t)return;if(value==='completed'){completeProject(id);return;}t.lifecycle=value;t.completed=false;delete t.completedAt;markUpdated(t);saveData();logAction('topic.status',id,{lifecycle:value});renderAll();}
-function duplicateProject(id,title='',progressionMode='calendar'){if(!title){openNewProject('',id);return;}const source=appState.topics.find(t=>t.id===id);if(!source)return;const copy=PocketWorkflow.copyStructure(source);const now=nowISO();const t={id:genId(),title,progressionMode,timeZone:PocketWorkflow.DEFAULT_ZONE,category:copy.category,platforms:copy.platforms,productionSteps:copy.productionSteps.map((step,i)=>({...step,orderRole:PocketNodeOrder.role(source.productionSteps[i])})),preparationTasks:copy.tasks.map((text,i)=>({id:'prep_'+Date.now()+'_'+i,text,done:false})),publishDate:'',completed:false,lifecycle:progressionMode==='manual'?'preparation':undefined,projectStatus:'normal',createdAt:now,updatedAt:now};appState.topics.push(t);markDirty(t.id);saveData();selectTopic(t.id);logAction('topic.duplicate',t.id,{sourceId:id});}
-function saveProjectTemplate(id){const t=appState.topics.find(t=>t.id===id),name=document.getElementById('template-name').value.trim();if(!t||!name){showToast('请输入模板名称','warn');return;}const list=appState.settings.projectTemplates||=[];if(list.length>=20){showToast('最多保存 20 个自定义模板','warn');return;}list.push({id:'template_'+Date.now(),name,steps:t.productionSteps.map(s=>({key:s.key,name:s.name,color:s.color})),tasks:t.preparationTasks.map(p=>p.text)});markSettingsDirty('projectTemplates');saveData();renderAll();showToast('模板改动已加入保存队列','info');}
-function deleteProjectTemplate(id){if(!confirm('删除此模板？已创建的项目不会受到影响。'))return;appState.settings.projectTemplates=(appState.settings.projectTemplates||[]).filter(t=>t.id!==id);markSettingsDirty('projectTemplates');saveData();renderAll();}
+function duplicateProject(id,title='',progressionMode='calendar'){if(!title){openNewProject('',id);return;}const source=appState.topics.find(t=>t.id===id);if(!source)return;const copy=PocketWorkflow.copyStructure(source);const now=nowISO();const t={id:genId(),title,progressionMode,timeZone:PocketWorkflow.DEFAULT_ZONE,category:copy.category,platforms:copy.platforms,productionSteps:copy.productionSteps.map((step,i)=>({...step,orderRole:PocketNodeOrder.role(source.productionSteps[i])})),preparationTasks:[],publishDate:'',completed:false,lifecycle:progressionMode==='manual'?'preparation':undefined,projectStatus:'normal',createdAt:now,updatedAt:now};appState.topics.push(t);markDirty(t.id);saveData();selectTopic(t.id);logAction('topic.duplicate',t.id,{sourceId:id});}
 
 let scheduleReview=null;
 function openScheduleReview(topic, incoming, options={}) {

@@ -11,6 +11,7 @@ const NodeOrder = require('./node-order');
 const ImportModel = require('./import-model');
 const CalendarExport = require('./calendar-export');
 const Canbox = require('./canbox-model');
+const Staff = require('./staff-model');
 const { BackupStore, readTopicDirectory, topicsForRestore, settingsForRestore } = require('./backup-store');
 let importService;
 
@@ -40,7 +41,7 @@ const viewPaths = new Set([
   '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/events', '/api/view/calendar.ics',
   '/ai', '/ai-guide.css', '/ai-guide.js',
   '/schedule.js', '/workflow.js', '/timeline.js', '/viewer.js', '/viewer.css', '/forms.css', '/publish-badge.css', '/calendar-download.js',
-  '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/html2canvas.min.js',
+  '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/schedule-calendar.js', '/html2canvas.min.js',
   '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css',
   '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico',
   ...platformIcons.map(icon => '/icons/' + icon + '-64.png')
@@ -140,6 +141,13 @@ app.use((req, res, next) => {
 app.post('/api/data', parseBackupBody);
 app.use(express.json({ limit: '10mb' }));
 app.get(['/admin', '/index.html'], (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'index.html')));
+app.get('/admin/timeline', async (req, res, next) => {
+  try {
+    const template = await fs.readFile(path.join(__dirname, 'view.html'), 'utf8');
+    res.set('Cache-Control', 'no-store').type('html').send(template.replace('<!-- internal-staff -->',
+      '<link rel="stylesheet" href="/staff-ui.css"><script defer src="/staff-ui.js"></script>'));
+  } catch (error) { next(error); }
+});
 app.get('/', (req, res) => {
   const draftId = req.query.import;
   if (typeof draftId === 'string' && /^fi_[a-f0-9]{40}$/.test(draftId)) return res.redirect('/admin?import=' + draftId);
@@ -159,7 +167,7 @@ app.get('/ai', (req, res) => {
 for (const file of ['ai-guide.css','ai-guide.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-ui.js','staff-ui.css'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));
@@ -348,6 +356,10 @@ async function persistTopic(existing, topic, { updateProjectDeferred = false, ..
 importService = require('./imports-server')({ dataDir: DATA_DIR, passwordEnabled: !!ACCESS_PASSWORD,
   lock: withMutationLock, atomicWrite, readTopics: readAllTopics, saveTopic: persistTopic, broadcast: broadcastSSE });
 app.use('/api/integrations/feishu', importService.admin);
+app.use('/api/staff', require('./staff-server')({
+  readState: readAppState, writeState: state => atomicWrite(APP_STATE_FILE, state),
+  readTopics: readAllTopics, lock: withMutationLock
+}));
 
 // ── GET /api/data — 读取全部数据（兼容旧格式）──
 app.get('/api/data', async (req, res) => {
@@ -360,7 +372,7 @@ app.get('/api/data', async (req, res) => {
       if (ts > maxTs) maxTs = ts;
     }
     const dataVersion = BUILD_VERSION + '.' + Math.floor(maxTs / 1000);
-    res.json({ ...appState, version: dataVersion, serverTime:new Date().toISOString(), topics });
+    res.json({ ...appState, settings: workbenchSettings(appState.settings), version: dataVersion, serverTime:new Date().toISOString(), topics });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -399,7 +411,14 @@ app.post('/api/topic/:id', async (req, res) => {
       const binding = topic.canboxImport;
       if (binding?.sourceUrl && Array.isArray(binding.sourceRefs) && binding.sourceRefs.length &&
           !isDeepStrictEqual(binding, existing?.canboxImport)) {
-        const bound = Canbox.existingBinding(await readAllTopics(), binding, topic.id);
+        const topics = await readAllTopics();
+        let bound = Canbox.existingBinding(topics, binding, topic.id);
+        if (!bound) {
+          const state = await readAppState();
+          const projects = state.settings.staff?.projects;
+          bound = topics.find(item => item.id !== topic.id && Staff.own(projects, item.id)?.bindings?.some(notice =>
+            notice.source === binding.sourceUrl && binding.sourceRefs.includes('notice:' + notice.noticeId)));
+        }
         if (bound) return { duplicateCanbox: true, existing, bound };
       }
       const saved = await persistTopic(existing, topic, {
@@ -535,7 +554,7 @@ app.post('/api/settings', async (req, res) => {
       return { state, changed };
     });
     const { settings, settingsVersion, settingsEpoch, lastModified } = result.state;
-    const snapshot = { settings, settingsVersion, settingsEpoch };
+    const snapshot = { settings: workbenchSettings(settings), settingsVersion, settingsEpoch };
     if (result.conflicts) return res.status(409).json({ ...snapshot, conflicts: result.conflicts, error: '设置已在其他页面修改，请核对' });
     if (result.changed) broadcastSSE('settings-update', { lastModified, settingsVersion, settingsEpoch });
     res.json({ success: true, ...snapshot });
@@ -561,7 +580,15 @@ app.post('/api/data', async (req, res) => {
     const { state, previousSettingsDamaged } = await withMutationLock(() => backupStore.replace(previous => {
       const syncEpoch = crypto.randomUUID();
       const timestamp = Date.now();
-      const nextState = { version: BUILD_VERSION, lastModified: new Date(timestamp).toISOString(), settings,
+      const restoredSettings = { ...settings };
+      // Backups from before the personnel module carry no preference about that directory.
+      if (!Object.hasOwn(restoredSettings, 'staff') && previous?.settings?.staff) {
+        const staff = Staff.normalize(previous.settings.staff);
+        const surviving = new Set(topics.map(topic => topic.id));
+        staff.projects = Object.fromEntries(Object.entries(staff.projects).filter(([id]) => surviving.has(id)));
+        restoredSettings.staff = staff;
+      }
+      const nextState = { version: BUILD_VERSION, lastModified: new Date(timestamp).toISOString(), settings: restoredSettings,
         settingsVersion: settingsVersion(previous || {}) + 1, settingsEpoch: syncEpoch };
       const nextTopics = topics.map(topic => ({ ...topic, _version: timestamp, _syncEpoch: syncEpoch,
         updatedAt: typeof topic.updatedAt === 'string' && Number.isFinite(Date.parse(topic.updatedAt))
@@ -582,6 +609,11 @@ function sanitizeSettings(settings) {
   delete clean.apiKey;
   if (clean.canbox && typeof clean.canbox === 'object') delete clean.canbox.password;
   return clean;
+}
+
+function workbenchSettings(settings) {
+  const { staff, ...rest } = settings;
+  return rest;
 }
 
 function sendBackup(res, { state, topics, label, at = new Date().toISOString(), settingsUnavailable = false }) {
@@ -810,6 +842,10 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
     if (!fsSync.existsSync(topicFile)) return res.status(404).json({ error: '选题不存在' });
     const topic = JSON.parse(await fs.readFile(topicFile, 'utf-8'));
     if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
+    if (topic.canboxImport && typeof topic.canboxImport === 'object') {
+      for (const { key } of Staff.roles) delete topic.canboxImport[key];
+    }
+    delete topic.staff;
     res.json(topic);
   } catch (err) {
     res.status(500).json({ error: err.message });

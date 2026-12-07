@@ -67,7 +67,7 @@ const PocketScheduleImageExport = (() => {
     return events;
   }
 
-  function bind({ projects, projectScoped }) {
+  function bind({ projects, projectScoped, projectById, staff }) {
     const dialog = document.getElementById('export-image-dialog');
     const scope = document.getElementById('export-image-scope');
     const status = document.getElementById('export-image-status');
@@ -75,13 +75,49 @@ const PocketScheduleImageExport = (() => {
     const start = form.elements.namedItem('from');
     const end = form.elements.namedItem('to');
     const layout = form.elements.namedItem('layout');
+    const staffOption = form.querySelector('[data-export-staff]');
+    const staffCheckbox = form.elements.namedItem('includeStaff');
+    const downloads = document.getElementById('export-image-files');
     const actions = form.querySelectorAll('button[name=action]');
     let defaults;
+    let presetDates;
+    let selectedProject;
     let opening = 0;
     let exporting = false;
+    let downloadUrls = [];
+
+    function currentProjects() {
+      if (!selectedProject) return projects();
+      const project = projectById?.(selectedProject);
+      return project ? [project] : [];
+    }
+
+    function scoped() { return Boolean(selectedProject) || projectScoped(); }
+
+    function updateOptions() {
+      if (staffOption) staffOption.hidden = !staff || layout.value !== 'panorama';
+    }
+
+    function clearDownloads() {
+      downloadUrls.forEach(url => URL.revokeObjectURL(url));
+      downloadUrls = [];
+      if (downloads) { downloads.replaceChildren(); downloads.hidden = true; }
+    }
+
+    function showDownloads(files) {
+      for (const [index, file] of files.entries()) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(file.blob);
+        downloadUrls.push(link.href);
+        link.download = file.filename;
+        link.textContent = `下载第 ${index + 1} 张 PNG`;
+        downloads.append(link);
+      }
+      downloads.hidden = false;
+    }
 
     function scopeText(items) {
-      return projectScoped() && items.length ? '仅导出 · ' + items[0].title : '当前筛选 · ' + items.length + ' 个项目';
+      return scoped() && items.length ? '仅导出 · ' + items[0].title : '当前筛选 · ' + items.length + ' 个项目';
     }
 
     function showScope(items) {
@@ -92,28 +128,37 @@ const PocketScheduleImageExport = (() => {
     document.addEventListener('click', event => {
       const trigger = event.target.closest('#export-view-image, [data-schedule-image-export]');
       if (!trigger || dialog.open) return;
-      const items = projects();
+      clearDownloads();
+      selectedProject = trigger.dataset.scheduleImageProject;
+      const items = currentProjects();
       opening++;
       defaults = fullDates(items);
-      [start.value, end.value] = defaults;
-      layout.value = trigger.dataset.scheduleImageLayout === 'panorama' ? 'panorama' : 'table';
+      const from = trigger.dataset.scheduleImageFrom, to = trigger.dataset.scheduleImageTo;
+      presetDates = S.validDate(from) && S.validDate(to) && from <= to ? [from, to] : null;
+      [start.value, end.value] = presetDates || defaults;
+      const preferred = trigger.dataset.scheduleImageLayout;
+      layout.value = ['panorama', 'calendar-week', 'calendar-month'].includes(preferred) ? preferred : 'table';
+      if (staffCheckbox) staffCheckbox.checked = false;
+      updateOptions();
       showScope(items);
       status.textContent = items.length ? '' : '当前没有可导出的项目。请检查搜索或筛选条件。';
       dialog.showModal();
     });
     dialog.querySelector('[data-image-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', clearDownloads);
+    layout.addEventListener('change', updateOptions);
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (exporting) return;
-      const items = projects();
+      const items = currentProjects();
       showScope(items);
       if (!items.length) {
         status.textContent = '当前没有可导出的项目。请检查搜索或筛选条件。';
         return;
       }
       const bounds = fullDates(items);
-      if (start.value === defaults[0] && end.value === defaults[1]) {
+      if (!presetDates && start.value === defaults[0] && end.value === defaults[1]) {
         defaults = bounds;
         [start.value, end.value] = defaults;
       }
@@ -123,8 +168,11 @@ const PocketScheduleImageExport = (() => {
         status.textContent = '请选择有效日期，结束日期不能早于开始日期。';
         return;
       }
-      const panorama = layout.value === 'panorama';
-      const renderer = panorama ? window.PocketSchedulePanorama : window.PocketScheduleImage;
+      const format = layout.value;
+      const panorama = format === 'panorama';
+      const calendar = format === 'calendar-week' || format === 'calendar-month';
+      const includeStaff = panorama && staff && staffCheckbox?.checked;
+      const renderer = panorama ? window.PocketSchedulePanorama : calendar ? window.PocketScheduleCalendar : window.PocketScheduleImage;
       if (!renderer) {
         status.textContent = '图片组件加载失败，请刷新后重试。';
         return;
@@ -133,28 +181,36 @@ const PocketScheduleImageExport = (() => {
       const request = opening;
       const wantsPreview = event.submitter?.value !== 'download';
       const exportScope = scopeText(items);
-      const name = projectScoped() ? items[0].title.replace(/[\\/:*?"<>|]/g, '-') : '全部筛选项目';
-      const parts = panorama ? ['Pocket OS', '连续时间轴', name] : ['Pocket OS', name];
-      const filename = [...parts, from, to].join('_') + '.png';
+      const name = scoped() ? items[0].title.replace(/[\\/:*?"<>|]/g, '-') : '全部筛选项目';
+      const label = { panorama: includeStaff ? '连续时间轴_含工作人员' : '连续时间轴', 'calendar-week': '周历', 'calendar-month': '月历' }[format];
+      const basename = ['Pocket OS', label, name, from, to].filter(Boolean).join('_');
       let sendPreview;
       exporting = true;
+      clearDownloads();
       showScope(items);
       status.textContent = '正在绘制排期表…';
       try {
         // Open within the form gesture so mobile browsers allow the preview tab.
         if (wantsPreview) sendPreview = openPreview();
         const events = exportEvents(items, from, to, from <= bounds[0] && to >= bounds[1]);
-        const png = await renderer.render({ start: from, end: to, topics: items, events, today: W.day() });
-        if (sendPreview) await sendPreview({ type: 'pocket-schedule-preview-result', blob: png, filename, scope: exportScope, from, to, layout: panorama ? 'panorama' : 'table' });
-        else if (dialog.open && request === opening) download(png, filename);
-        if (dialog.open && request === opening) status.textContent = wantsPreview ? '排期表已在新页打开。' : '排期表 PNG 已生成。';
+        const personnel = includeStaff ? await staff(items, from, to) : undefined;
+        const result = await renderer.render({ start: from, end: to, topics: items, events, personnel, today: W.day(), mode: format === 'calendar-week' ? 'week' : 'month' });
+        const images = Array.isArray(result) ? result : [result];
+        if (!images.length) throw new Error('所选日期内无法生成图片。');
+        const files = images.map((blob, index) => ({ blob, filename: basename + (images.length > 1 ? '_' + String(index + 1).padStart(2, '0') : '') + '.png' }));
+        if (sendPreview) await sendPreview({ type: 'pocket-schedule-preview-result', ...files[0], files, scope: exportScope, from, to, layout: format });
+        else if (dialog.open && request === opening) {
+          if (files.length === 1) download(files[0].blob, files[0].filename);
+          else showDownloads(files);
+        }
+        if (dialog.open && request === opening) status.textContent = wantsPreview ? '排期表已在新页打开。' : files.length > 1 ? `已生成 ${files.length} 张日历图片，可按页下载。` : '排期表 PNG 已生成。';
       } catch (error) {
         const message = error.message || '图片生成失败，请重试。';
         if (dialog.open && request === opening) status.textContent = message;
         if (sendPreview) await sendPreview({ type: 'pocket-schedule-preview-error', message }).catch(() => {});
       } finally {
         exporting = false;
-        showScope(projects());
+        showScope(currentProjects());
       }
     });
   }

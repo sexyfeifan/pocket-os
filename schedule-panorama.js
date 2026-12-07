@@ -59,7 +59,8 @@
     return lanes;
   }
 
-  function scheduleGroups(ctx, topics, events, start, end, axis, helpers) {
+  function scheduleGroups(ctx, input, axis, helpers) {
+    const { topics, events, start, end, personnel } = input;
     const { wrap, eventDetails, fonts, projectWidth, projectPadding, projectLineHeight, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight } = helpers;
     const grouped = new Map(topics.map(topic => [topic.id, []]));
     for (const event of events) grouped.get(event.topicId)?.push(event);
@@ -70,12 +71,24 @@
       const availableWidth = projectWidth - 2 * projectPadding;
       const titleLines = wrap(ctx, topic.title, availableWidth, fonts.project);
       const publishDate = Schedule.formatPublishDate(topic.publishDate);
+      const staff = personnel?.[topic.id];
+      const crew = [];
+      const addStaff = (heading, roles) => {
+        if (!roles?.some(role => role.people?.length)) return;
+        crew.push(heading);
+        for (const role of roles) {
+          if (role.people?.length) crew.push(...wrap(ctx, `${role.label} · ${role.people.join('、')}`, availableWidth, fonts.small));
+        }
+      };
+      addStaff('项目班底', staff?.team);
+      for (const day of staff?.days || []) if (day.date >= start && day.date <= end) addStaff(day.date, day.roles);
       const unscheduled = topicEvents.filter(event => event.undated).flatMap(event =>
         wrap(ctx, `${event.name || '制作节点'} · ${eventDetails(event)}`, availableWidth, fonts.small));
       const leftHeight = 2 * projectPadding + titleLines.length * projectLineHeight + publishBadgeGap
-        + (publishDate ? publishBadgeHeight : pendingBadgeHeight) + (unscheduled.length ? 8 + unscheduled.length * detailsLineHeight : 0);
+        + (publishDate ? publishBadgeHeight : pendingBadgeHeight) + (crew.length ? 8 + crew.length * detailsLineHeight : 0)
+        + (unscheduled.length ? 8 + unscheduled.length * detailsLineHeight : 0);
       const rightHeight = rowPadding + lanes.reduce((height, lane) => height + lane.height + rowPadding, 0);
-      return { titleLines, publishDate, unscheduled, lanes, height: Math.max(leftHeight, rightHeight) };
+      return { titleLines, publishDate, crew, unscheduled, lanes, height: Math.max(leftHeight, rightHeight) };
     });
   }
 
@@ -107,7 +120,9 @@
     drawLines(ctx, group.titleLines, labelX, titleY, fonts.project, colors.ink, projectLineHeight);
     const badgeY = titleY + group.titleLines.length * projectLineHeight + publishBadgeGap;
     drawPublishBadge(ctx, group.publishDate, labelX, badgeY);
-    const undatedY = badgeY + (group.publishDate ? publishBadgeHeight : pendingBadgeHeight) + 8;
+    const crewY = badgeY + (group.publishDate ? publishBadgeHeight : pendingBadgeHeight) + 8;
+    drawLines(ctx, group.crew, labelX, crewY, fonts.small, colors.ink, detailsLineHeight);
+    const undatedY = crewY + (group.crew.length ? 8 + group.crew.length * detailsLineHeight : 0);
     drawLines(ctx, group.unscheduled, labelX, undatedY, fonts.small, colors.muted, detailsLineHeight);
 
     let laneTop = top + rowPadding;
@@ -144,7 +159,7 @@
       const width = tableWidth + 2 * margin;
       const titleLines = wrap(ctx, input.title, tableWidth, fonts.title);
       const tableTop = margin + titleLines.length * 31 + 31;
-      const groups = scheduleGroups(ctx, input.topics, input.events, input.start, input.end, fittedAxis, helpers);
+      const groups = scheduleGroups(ctx, input, fittedAxis, helpers);
       const tableHeight = headerHeight + groups.reduce((sum, group) => sum + group.height, 0);
       const height = tableTop + tableHeight + margin;
       const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(14_000_000 / (width * height)));
@@ -154,7 +169,7 @@
     throw new Error('所选内容超过浏览器单张 PNG 容量，请缩短日期范围或调整项目筛选。');
   }
 
-  async function render({ start, end, topics, events, title = 'Pocket OS · 连续时间轴', today }) {
+  async function render({ start, end, topics, events, title = 'Pocket OS · 连续时间轴', today, personnel }) {
     const helpers = ScheduleImage.canvas;
     const { dateAxis, fill, text, drawLines, fonts, colors, margin, projectWidth } = helpers;
     const dates = dateAxis(start, end);
@@ -167,7 +182,7 @@
       const gridX = margin + projectWidth;
       // The output always uses the whole date range, including on small screens.
       const { axis, timelineWidth, tableWidth, width, height, scale, titleLines, tableTop, tableHeight, groups } =
-        fitCanvas(ctx, dates, { start, end, topics, events, title }, helpers);
+        fitCanvas(ctx, dates, { start, end, topics, events, title, personnel }, helpers);
       canvas.width = Math.floor(width * scale);
       canvas.height = Math.floor(height * scale);
       ctx.scale(canvas.width / width, canvas.height / height);

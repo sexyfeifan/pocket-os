@@ -3,12 +3,16 @@
   const W = PocketWorkflow, S = PocketSchedule, T = PocketTimeline, $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
+  const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
+  const expandedStaff = new Set();
+  let staffSnapshot;
   const viewKeys = ['overview','cards','calendar','panorama'];
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
   const projectScope = parameters.get('project') || '';
-  let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('pocket-view-prefs') || '{}'); } catch {}
-  let view = viewKeys.includes(requestedView) ? requestedView : viewKeys.includes(prefs.view) ? prefs.view : 'overview';
+  const preferencesKey = internal ? 'pocket-internal-view-prefs' : 'pocket-view-prefs';
+  let prefs = {}; try { prefs = JSON.parse(localStorage.getItem(preferencesKey) || '{}'); } catch {}
+  let view = viewKeys.includes(requestedView) ? requestedView : internal ? 'panorama' : viewKeys.includes(prefs.view) ? prefs.view : 'overview';
   let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
   let situatedProject = false;
@@ -29,12 +33,12 @@
   function boardViewHref(key, project = '') {
     const query = new URLSearchParams({ view: key });
     if (project) query.set('project', project);
-    return '/view?' + query;
+    return (internal ? '/admin/timeline?' : '/view?') + query;
   }
   function savePrefs() {
     prefs = { view: projectScope ? prefs.view : view, completed: $('completed').checked, timelineRevision:198, panoramaSort };
     ['search','phase','category','calendar-mode','zoom'].forEach(id => prefs[id] = $(id).value);
-    try { localStorage.setItem('pocket-view-prefs', JSON.stringify(prefs)); } catch {}
+    try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch {}
   }
   function filtered() {
     if (projectScope) return topics.filter(t => t.id === projectScope);
@@ -76,11 +80,14 @@
     const start = S.addDays(first,-weekday), count = week ? 7 : 42, end = S.addDays(start,count-1);
     $('date-label').textContent = week ? `${start} ~ ${end}` : anchor.slice(0,7);
     const events = W.events(items,start,end,true);
-    if (week && innerWidth <= 640) return `<div class="week-agenda">${Array.from({length:7},(_,i)=>{
+    const mode = week ? 'week' : 'month';
+    const period = PocketScheduleCalendar.periodBounds(anchor, mode);
+    const actions = `<div class="calendar-actions"><p class="help">点击日期查看当天全部安排，点击节点查看项目。</p><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-${mode}" data-schedule-image-from="${period.start}" data-schedule-image-to="${period.end}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出当前${week ? '周历' : '月历'}</button></div>`;
+    if (week && innerWidth <= 640) return `${actions}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
       const day=S.addDays(start,i),rows=events.filter(e=>e.start<=day&&e.end>=day);
       return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3><button data-day="${day}">${day} · 周${['一','二','三','四','五','六','日'][i]}${day===today()?' · 今天':''}</button></h3>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无安排</p>'}</section>`;
     }).join('')}</div>`;
-    return `<p class="help">点击日期查看当天全部安排；点击节点查看项目。拍摄间隔日不会显示成连续拍摄。</p><div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
+    return `${actions}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
       return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}"><button class="day-number" data-day="${day}" aria-label="查看 ${day} 的安排">${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}</button>${rows.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${rows.length>4 ? `<button class="event" data-day="${day}">另有 ${rows.length-4} 项，展开全部</button>` : ''}</div>`;
     }).join('')}</div></div>`;
@@ -98,6 +105,34 @@
     return timelinePanel(panoramaOrder(items),'panorama');
   }
   function timelineState(root) { return timelineStates.get(root.dataset.timelineKey); }
+
+  function staffSummary(projectId) {
+    if (!internal || !staffSnapshot) return '';
+    const { team, days } = PocketStaffUI.projectStaff(projectId, undefined, undefined, staffSnapshot);
+    if (!team.length && !days.length) return '';
+    const lines = roles => roles.map(role => `<div><strong>${esc(role.label)}</strong> · ${role.people.map(esc).join('、')}</div>`).join('');
+    const expandable = (kind, label, contents) => {
+      const key = `${projectId}:${kind}`;
+      return `<details data-staff-expand="${esc(key)}" ${expandedStaff.has(key) ? 'open' : ''}><summary>${esc(label)}</summary>${contents}</details>`;
+    };
+    const base = team.length > 3 || team.some(role => role.people.length > 3)
+      ? expandable('team', '项目班底', lines(team))
+      : lines(team);
+    const dated = days.length ? expandable('days', '按日安排 · ' + days.length + ' 天', days.map(day => `<div class="timeline-staff-day"><time datetime="${esc(day.date)}">${esc(day.date)}</time>${lines(day.roles)}</div>`).join('')) : '';
+    return `<div class="timeline-staff">${base}${dated}</div>`;
+  }
+
+  if (internal) {
+    document.title = '内部连续时间轴 · Pocket OS';
+    document.querySelector('.brand .badge').textContent = '内部';
+    document.querySelector('.viewer-login').textContent = '返回工作台';
+    document.addEventListener('toggle', event => {
+      const key = event.target.dataset?.staffExpand;
+      if (!key) return;
+      if (event.target.open) expandedStaff.add(key);
+      else expandedStaff.delete(key);
+    }, true);
+  }
   function rememberTimeline(root) {
     const state=timelineState(root), day=root.scrollLeft/state.cell;
     state.date=T.add(state.start,Math.floor(day));state.fraction=day-Math.floor(day);state.top=root.scrollTop;
@@ -118,7 +153,7 @@
       const doneText = `${W.mode(t)==='calendar'?'已结束':'已完成'} ${st.settled}/${st.total}`;
       const iconsHtml = platformIconsHtml ? `<span class="timeline-icons">${platformIconsHtml}</span>` : '';
       const progressHtml = `<span class="timeline-progress" title="${esc(W.progressText(t))}">${doneText}</span>`;
-      return {id:t.id,title:t.title,publishDate:publishDay(t),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id)};
+      return {id:t.id,title:t.title,publishDate:publishDay(t),staff:staffSummary(t.id),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id)};
     });
     if(data.single && data.events.some(e=>e.note))rows.push({title:'日期备注',subtitle:'仅查看',subtitleHtml:'',events:data.events.filter(e=>e.note)});
     if (!rows.length) rows.push({title:'制作节点',subtitle:'暂无日期',subtitleHtml:'',events:[]});
@@ -126,11 +161,13 @@
     const sortDirection = panoramaSort==='desc' ? '从最晚到最早' : '从最早到最晚';
     const sortArrow = panoramaSort==='desc' ? '↓' : '↑';
     const columnHeading = data.single ? '节点 / 日期' : `<button type="button" data-publish-sort class="timeline-publish-sort" aria-label="发片日期${sortDirection}排序，点击反转顺序"><strong>项目</strong><span>发片日 ${sortArrow}</span></button>`;
-    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name ${data.single?'':'timeline-project-head'}" style="width:${titleW}px">${columnHeading}</div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}</div>`).join('')}</div>${rows.map(row=>{
+    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name ${data.single?'':'timeline-project-head'}" style="width:${titleW}px">${columnHeading}</div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}<small>${S.weekdayLabel(d)}</small></div>`).join('')}</div>${rows.map(row=>{
       const layout=T.layout(row.events,start,count,cell,Math.max(80,Math.min(220,root.clientWidth-titleW-14)));
       const title = `<span class="timeline-title">${esc(row.title)}</span>`;
       const meta = `<span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>`;
-      const rowHeading = row.id
+      const rowHeading = row.staff
+        ? `<div class="timeline-name timeline-project" style="width:${titleW}px"><button type="button" data-topic="${esc(row.id)}" class="timeline-staff-project">${title}</button>${W.publishBadge(row.publishDate, true)}${row.staff}${meta}</div>`
+        : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
       return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
@@ -227,8 +264,8 @@
     const y=$('detail').scrollTop;
     if(detail.type==='topic') {
       const t=topics.find(t=>t.id===detail.id);
-      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
-      <section><h3>全部制作节点</h3>${nodes(t)}</section><section><h3>准备事项</h3>${t.preparationTasks.length?t.preparationTasks.map(p=>`<p>${p.done?'✓':'○'} ${esc(p.text)}</p>`).join(''):'<p class="muted">暂无事项</p>'}</section>
+      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-month" data-schedule-image-project="${esc(t.id)}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目日历</button></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
+      <section><h3>全部制作节点</h3>${nodes(t)}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {
       const rows=W.events(filtered(),detail.id,detail.id,true);
@@ -271,6 +308,9 @@
         throw new Error('read failed');
       }
       const data=await res.json(); if(!Array.isArray(data.topics))throw new Error('bad data');
+      const staff = internal ? await PocketStaffUI.load(true).catch(() => null) : null;
+      const staffChanged = internal && (staff?.revision !== staffSnapshot?.revision || staff?.epoch !== staffSnapshot?.epoch);
+      if (internal) staffSnapshot = staff;
       W.setClock(data.serverTime||data.fetchedAt);
       if (!loaded) anchor = today();
       readFailures = 0;
@@ -297,7 +337,7 @@
         $('category').value = category;
       }
       status();
-      refreshDisplayedDay(changed);
+      refreshDisplayedDay(changed || staffChanged);
     } catch {
       readFailures++;
       status();
@@ -382,7 +422,11 @@
   let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});});});
 
   PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), '/api/view/calendar.ics');
-  PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope) });
+  PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope),
+    projectById: id => topics.find(topic => topic.id === id), staff: internal ? async (projects, from, to) => {
+      const snapshot = await PocketStaffUI.load(true);
+      return Object.fromEntries(projects.map(project => [project.id, PocketStaffUI.projectStaff(project.id, from, to, snapshot)]));
+    } : null });
   startTimers();
   if (!document.hidden) { load(); connect(); }
 })();

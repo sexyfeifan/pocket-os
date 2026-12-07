@@ -6,10 +6,10 @@
 
 | 版本 | 来源 | 适用场景 |
 | --- | --- | --- |
-| 源码 **v1.9.36** | `main` 或 GitHub 标签 `v1.9.36` | 从源码构建及验证当前版本。 |
-| Docker 镜像 **1.9.36** | `sexyfeifan/pocket-os:1.9.36`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
+| 源码 **v1.9.37** | `main` 或 GitHub 标签 `v1.9.37` | 从源码构建及验证当前版本。 |
+| Docker 镜像 **1.9.37** | `sexyfeifan/pocket-os:1.9.37`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
 
-功能、权限和配置说明以 v1.9.36 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
+功能、权限和配置说明以 v1.9.37 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
 
 ## 功能特性
 
@@ -34,23 +34,23 @@
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.36 .
+docker build -t pocket-os:1.9.37 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.36
+  pocket-os:1.9.37
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.36`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.37`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.36
+    image: sexyfeifan/pocket-os:1.9.37
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -79,13 +79,13 @@ docker compose up -d
 docker run -d -p 8080:8080 --name pocket-os \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.36
+  sexyfeifan/pocket-os:1.9.37
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.36 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.37 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -100,7 +100,7 @@ POCKET_OS_PASSWORD=local-test-password npm start
 docker run -d -p 8080:8080 --name pocket-os \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.36
+  sexyfeifan/pocket-os:1.9.37
 ```
 
 ### 威联通 QTS
@@ -109,7 +109,7 @@ docker run -d -p 8080:8080 --name pocket-os \
 docker run -d -p 8080:8080 --name pocket-os \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.36
+  sexyfeifan/pocket-os:1.9.37
 ```
 
 ## Canbox 通告集成
@@ -164,7 +164,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 - 看板包含工作概览、项目卡片、周/月日历、全景时间轴与只读详情。支持查看、搜索、筛选、全屏和图片导出。
 - 看板通过独立只读 API 和 SSE 获取服务器已保存的数据，不读取管理设置、密钥、导入原文和历史快照。失败时保留旧画面并显示断线提示。
 - 项目状态（筹备、制作中、待反馈、已完成）与排期状态独立。点击“确认当前排期”只确认已安排的日期；改期会撤回确认，不会重排。
-- 新建可选口播、商业拍摄、短视频模板，也可把现有工序结构保存为模板。复制项目默认清空日期、完成状态、备注和通告绑定。
+- 新建时可以选用已有模板的工序结构。复制项目从工序结构开始，日期、完成状态和通告绑定重新填写。
 - 编辑页默认紧凑节点行；从卡片进入再返回会保留视图和筛选。
 - TML 预览支持逐节点、逐备注勾选；通告日期应用/绑定先比较前后日期。预览后排期变化必须重新预览。
 - 历史从 v1.9.7 开始记录，最多保留 30 次**已保存**的日期/节点增删变更（连续编辑可能合并为一次保存），不是备份替代品。恢复只应用选中的节点，保留已有节点的名称、完成状态和其他项目字段。
@@ -185,7 +185,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 
 ### 新建与日期自动推进（v1.9.9）
 
-新建时输入名称即可创建，模板和推进方式可选。分类和平台可后补。编辑页按“名称 / 当前进展 → 已知日期 / 通告或 TML 导入 → 项目日历 → 节点列表 → 准备事项 / 备注 → 项目管理”排列。发布日期只在发布节点编辑，不是创建必填条件。节点行直接改日期，低频操作在“更多”里。
+新建时输入名称即可创建，模板和推进方式可选。分类和平台可后补。编辑页按“名称与当前进展 → 项目设置 → 项目实施人员 → 项目日历及安排导入 → 制作节点 → 日期备注与项目管理”排列。发布日期只在发布节点编辑，不是创建必填条件。节点行直接改日期，低频操作在“更多”里。
 
 新建、复制结构、Canbox 新导入的项目默认按日期自动推进；备份恢复与旧项目保留原模式。没有 `progressionMode` 的项目继续手动确认，不会因升级批量结束。项目管理中的“推进方式 / 时区”可预览再切换。
 
@@ -212,9 +212,9 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 
 ### 对外只读分享
 
-只读看板和编辑工作台右上角的「AI 读取指南」打开 `/ai`。复制完整提示词到支持联网读取的 AI，或下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点、准备事项及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
+只读看板和编辑工作台右上角的「AI 读取指南」打开 `/ai`。复制完整提示词到支持联网读取的 AI，或下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
 
-根地址和 `/view` 默认公开只读看板，含项目排期、准备事项和日期备注。点击「登录编辑」会进入 `/admin`，浏览器登录用户名可填 `admin`，权限由密码区分。在 Compose 所在目录的 `.env` 中设置管理密码并重建容器。
+根地址和 `/view` 默认公开只读看板，含项目排期和日期备注。点击「登录编辑」会进入 `/admin`，浏览器登录用户名可填 `admin`，权限由密码区分。在 Compose 所在目录的 `.env` 中设置管理密码并重建容器。
 
 ```dotenv
 POCKET_OS_PASSWORD=替换为独立的管理密码
@@ -243,7 +243,15 @@ docker compose up -d pocket-os
 
 工作台页眉的「只读排期」提供周／月日历和全景时间轴入口。打开只读项目详情也可跳到该项目的日历或全景，清除项目范围即可恢复全局浏览。
 
-在只读看板或工作台点击「导出排期表」，选择开始与结束日期，可以直接下载 PNG，也可以在新标签页预览、查看原尺寸和下载。项目编辑页的「导出本项目排期表」仅包含当前项目。从只读项目详情打开该项目的日历或时间轴时，导出也仅包含该项目。默认日期覆盖所选项目的完整排期，包括已完成的早期节点。未排期和不适用的节点在完整范围内单独列出。可选择「排期明细表」或「连续时间轴」。时间轴新页预览支持横向滚动，长日期范围自动调整刻度。桌面和手机使用同一导出版式。
+在只读看板或工作台点击「导出排期表」，选择开始与结束日期，可以直接下载 PNG，也可以在新标签页预览、查看原尺寸和下载。项目编辑页的「导出本项目排期表」仅包含当前项目。从只读项目详情打开该项目的日历或时间轴时，导出也仅包含该项目。默认日期覆盖所选项目的完整排期，包括已完成的早期节点。未排期和不适用的节点在完整范围内单独列出。可选择「排期明细表」「连续时间轴」「周历」或「月历」。周／月日历中的「导出当前周历／月历」带入当前日期，月历按月排版，内容过长时分页，可逐页预览和下载。连续时间轴可横向浏览至末列。桌面和手机使用同一导出版式。
+
+## 项目实施人员
+
+工作台的「工作人员」管理人员和常用岗位。项目内可给设计、导演、制片、摄影、录音、研发、运营、商务分别选择多人，也可手填姓名并存入名录。项目班底和按日安排分别保存。
+
+在项目内选择拍摄日期后，可以沿用已有的 Plan B 连接预览这一日的通告人员，选择绑定或导入。重复导入会对照来源变更，保留手工安排。解除通告绑定后，已确认的名单继续可查。
+
+工作台的「内部时间轴」把项目班底和按日人员放在发片日期下方，连续时间轴 PNG 可勾选「包含工作人员（内部）」。公开只读看板和 AI 数据只提供项目排期。工作人员和岗位随管理员备份保存。
 
 ## 导出到 Apple 日历
 
@@ -272,8 +280,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.36`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.34 → 1.9.35 → 1.9.36`
+- 当前版本：`1.9.37`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.35 → 1.9.36 → 1.9.37`
 
 ## 检查与发布
 

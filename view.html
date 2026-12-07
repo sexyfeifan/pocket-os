@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
 <title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/publish-badge.css"><link rel="stylesheet" href="/viewer.css">
-<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/schedule-panorama.js"></script><script defer src="/viewer-export.js"></script><script defer src="/viewer.js"></script></head>
+<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/schedule-panorama.js"></script><script defer src="/schedule-calendar.js"></script><script defer src="/viewer-export.js"></script><!-- internal-staff --><script defer src="/viewer.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
@@ -25,12 +25,14 @@
   <form class="sync-content" novalidate>
     <p id="export-image-scope"></p>
     <p class="help" id="export-image-help">默认覆盖完整排期，并列出未排期节点。缩短日期范围时只显示范围内的安排。</p>
-    <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option></select></label>
+    <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option><option value="calendar-week">周历 PNG</option><option value="calendar-month">月历 PNG</option></select></label>
     <div class="form-grid" aria-describedby="export-image-help">
       <label class="form-field">开始日期 <input class="form-control" name="from" type="date" required></label>
       <label class="form-field">结束日期 <input class="form-control" name="to" type="date" required></label>
     </div>
+    <label class="export-image-option" data-export-staff hidden><input name="includeStaff" type="checkbox"> 包含工作人员（内部）</label>
     <div class="form-actions"><button type="submit" class="sync-download-btn" name="action" value="preview">在新页预览</button><button type="submit" name="action" value="download">下载 PNG</button></div>
+    <div id="export-image-files" class="export-image-files" hidden></div>
     <p class="help sync-status" id="export-image-status" role="status"></p>
   </form>
 </dialog>
