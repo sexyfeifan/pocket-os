@@ -31,6 +31,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   content.querySelector = selector => selector === '[data-publish-sort]' ? sortButton : null;
   let storedPrefs = JSON.stringify(initialPrefs);
   let currentViewAddress;
+  let imageExport;
   const streams = [];
   class EventSource {
     static CLOSED = 2;
@@ -45,7 +46,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     URLSearchParams,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
-    PocketCalendarDownload: { bind() {} }, EventSource, innerWidth: 1200,
+    PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, EventSource, innerWidth: 1200,
     setTimeout(run, delay) {
       const id = ++nextTimer;
       timeouts.set(id, { run, delay });
@@ -70,6 +71,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   }
   return {
     element, intervals, timeouts, stream: streams[0], panorama, sortButton, address: () => currentViewAddress,
+    imageProjectIds: () => Array.from(imageExport.projects(), project => project.id),
     prefs: () => JSON.parse(storedPrefs),
     click: target => documentListeners.get('click')({ target: { closest: () => target } }),
     advance: milliseconds => { elapsed += milliseconds; },
@@ -134,6 +136,7 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
   const order = () => Array.from(client.panorama.innerHTML.matchAll(/class="timeline-name timeline-project"[^>]+data-topic="([^"]+)"/g), match => match[1]);
   await settle();
   assert.deepEqual(order(), ['earlier','same-first','same-second','latest','undated']);
+  assert.deepEqual(client.imageProjectIds(), order());
   assert.match(client.panorama.innerHTML, /发片 · 2027<\/span><time datetime="2027-01-02">01\/02<\/time>/);
   assert.match(client.panorama.innerHTML, /发片未定/);
   assert.match(client.panorama.innerHTML, /发片日 ↑/);
@@ -141,6 +144,7 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
 
   client.click(client.sortButton);
   assert.deepEqual(order(), ['latest','same-first','same-second','earlier','undated']);
+  assert.deepEqual(client.imageProjectIds(), order());
   assert.match(client.panorama.innerHTML, /发片日 ↓/);
   assert.equal(client.prefs().panoramaSort, 'desc');
   assert.equal(client.sortButton.focused, true);
@@ -148,6 +152,8 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
   client.click({ dataset: { view: 'cards' }, hasAttribute: () => false });
   const cardHtml = client.element('content').innerHTML;
   assert.ok(cardHtml.indexOf('近期计划') < cardHtml.indexOf('最晚计划'));
+  client.element('search').value = '最晚';
+  assert.deepEqual(client.imageProjectIds(), ['latest']);
 });
 
 test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用筛选和视图隔离', async () => {
@@ -163,6 +169,7 @@ test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用�
   assert.doesNotMatch(client.element('content').innerHTML, /data-topic="other-project"/);
   assert.equal(client.element('project-scope-name').textContent, '仅查看：同名项目');
   assert.equal(client.element('clear-project-scope').href, '/view?view=calendar');
+  assert.deepEqual(client.imageProjectIds(), ['fictional-project']);
 
   client.click({ dataset: { view: 'panorama' }, hasAttribute: () => false });
   assert.equal(client.address(), '/view?view=panorama&project=fictional-project');
@@ -170,6 +177,7 @@ test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用�
   assert.equal(client.prefs().search, '保存的筛选条件');
   assert.match(client.panorama.innerHTML, /data-topic="fictional-project"/);
   assert.doesNotMatch(client.panorama.innerHTML, /data-topic="other-project"/);
+  assert.deepEqual(client.imageProjectIds(), ['fictional-project']);
 });
 
 test('不可见项目的直达范围不会展开所有项目，未知视图回到普通偏好', async () => {
@@ -179,6 +187,7 @@ test('不可见项目的直达范围不会展开所有项目，未知视图回�
   assert.doesNotMatch(unavailable.element('content').innerHTML, /仍在看板的其他项目|data-timeline-key/);
   assert.equal(unavailable.element('project-scope-name').textContent, '该项目当前未在只读看板展示');
   assert.equal(unavailable.element('clear-project-scope').href, '/view?view=panorama');
+  assert.deepEqual(unavailable.imageProjectIds(), []);
   assert.match(fallback.element('content').innerHTML, /class="cards"/);
   assert.equal(fallback.element('project-scope').hidden, true);
 });

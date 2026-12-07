@@ -45,6 +45,9 @@
       && (!query || [t.title,W.businessText(t),...t.productionSteps.map(s => s.name),...Object.values(t.notes || {})].join(' ').toLowerCase().includes(query)))
       .sort((a,b) => comparePublishDay(a,b));
   }
+  function panoramaOrder(items) {
+    return panoramaSort === 'desc' ? [...items].sort((a,b) => comparePublishDay(a,b,'desc')) : items;
+  }
   function badges(t) { return `<span class="badge">${esc(W.lifecycleLabels[W.lifecycle(t)])}</span><span class="badge">排期 · ${esc(W.scheduleStatus(t))}</span>`; }
   function nodes(t, limit = Infinity) {
     return t.productionSteps.slice(0,limit).map(s => `<div class="node"><span>${esc(s.name)}<small class="viewer-node-state">${esc(W.stateLabels[W.stepState(t,s)])}</small></span><time>${esc(W.dateText(s))}</time></div>`).join('');
@@ -91,8 +94,7 @@
     return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
   function panorama(items) {
-    const ordered = panoramaSort === 'desc' ? [...items].sort((a,b) => comparePublishDay(a,b,'desc')) : items;
-    return timelinePanel(ordered,'panorama');
+    return timelinePanel(panoramaOrder(items),'panorama');
   }
   function timelinePublishBadge(date) {
     if (!date) return '<span class="timeline-publish timeline-publish-undated">发片未定</span>';
@@ -383,6 +385,7 @@
   let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});});});
 
   PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), '/api/view/calendar.ics');
+  PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: Boolean(projectScope) });
   startTimers();
   if (!document.hidden) { load(); connect(); }
 })();

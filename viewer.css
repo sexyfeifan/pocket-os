@@ -11,8 +11,8 @@
 .viewer-actions .viewer-login{color:#fff;background:#524235;border-color:#524235}
 .viewer-actions .viewer-login:hover{background:#684f3e;border-color:#684f3e}
 .viewer-tools .sync-btn:hover{background:#684f3e;color:#fff}
-#export-image-status{flex-basis:100%;font-size:12px;color:var(--muted);text-align:end}
-#export-image-status:empty{display:none}
+#export-image-scope{margin:0;font-weight:600}
+@media(max-width:560px){#export-image-dialog .form-actions button{width:100%}}
 main{padding-block-start:18px}
 .viewer-heading{align-items:center;gap:8px;margin-bottom:10px}
 .viewer-heading h1{font-size:24px;line-height:1.25;margin:0 0 3px;letter-spacing:0}

@@ -1,0 +1,77 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { render } = require('../schedule-image');
+
+async function renderToRecordingCanvas(input) {
+  const text = [];
+  const bars = [];
+  const record = { text, bars };
+  const context = {
+    measureText: value => ({ width: [...value].reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 12 : 6), 0) }),
+    fillText: value => text.push(value),
+    roundRect(x, y, width, height) { if (height === 10) bars.push({ x, y, width }); },
+    scale() {}, fillRect() {}, strokeRect() {}, beginPath() {}, fill() {},
+    moveTo() {}, lineTo() {}, stroke() {}
+  };
+  const canvas = {
+    getContext: () => context,
+    toBlob(callback, mimeType) {
+      record.width = this.width;
+      record.height = this.height;
+      callback(new Blob(['PNG'], { type: mimeType }));
+    }
+  };
+  const previous = globalThis.document;
+  globalThis.document = { createElement(tag) {
+    assert.equal(tag, 'canvas');
+    return canvas;
+  } };
+  try {
+    record.blob = await render(input);
+    return record;
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test('PNG renders all passed projects and inclusive dates, independently of any viewer DOM', async () => {
+  const { blob, text, bars } = await renderToRecordingCanvas({
+    start: '2026-12-31', end: '2027-01-02',
+    topics: [{ id: 'a', title: '麦德龙 宁夏', publishDate: '2027-01-06' }, { id: 'b', title: '范围内暂无排期项目' }],
+    events: [
+      { topicId: 'a', name: '范围前开始', start: '2026-12-30', end: '2026-12-31' },
+      { topicId: 'a', name: '范围后结束', start: '2027-01-02', end: '2027-01-06' },
+      { topicId: 'a', name: '日期以外', start: '2027-01-03', end: '2027-01-07' },
+      { topicId: 'outside', name: '项目以外', start: '2026-12-31', end: '2027-01-02' }
+    ]
+  });
+  assert.equal(blob.type, 'image/png');
+  for (const label of ['2026-12-31 至 2027-01-02 · 3 天 · 2 个项目', '12/31', '01/01', '01/02', '麦德龙 宁夏', '范围内暂无排期项目',
+    '所选日期内暂无安排', '范围前开始', '范围后结束', '色条箭头表示安排延续到所选日期以外。']) assert(text.includes(label), label);
+  assert(!text.includes('日期以外'));
+  assert(!text.includes('项目以外'));
+  assert.equal(bars.length, 2);
+  assert.equal(bars[0].width, bars[1].width);
+  assert(bars[1].x > bars[0].x);
+  assert(bars[1].y > bars[0].y);
+});
+
+test('PNG fits a year on one canvas and prints exact event dates under coarser column labels', async () => {
+  const { text, width, bars } = await renderToRecordingCanvas({
+    start: '2026-01-01', end: '2026-12-31',
+    topics: [{ id: 'a', title: '跨月项目' }],
+    events: [{ topicId: 'a', name: '末日发布', start: '2026-12-31', end: '2026-12-31' }]
+  });
+  assert(text.some(label => label.includes('365 天 · 1 个项目 · 按周')));
+  assert(text.includes('末日发布'));
+  assert(text.includes('2026-12-31'));
+  assert(width < 8192);
+  assert.equal(bars.length, 1);
+  assert(bars[0].width >= 2);
+});
+
+test('invalid or reversed dates are rejected before generating a canvas', async () => {
+  await assert.rejects(render({ start: '2026-02-31', end: '2026-03-03' }), /有效的开始和结束日期/);
+  await assert.rejects(render({ start: '2027-01-01', end: '2026-12-31' }), /不能早于/);
+});

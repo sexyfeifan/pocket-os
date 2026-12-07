@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
 <title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/viewer.css">
-<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/viewer.js"></script><script defer src="/viewer-export.js"></script></head>
+<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/viewer-export.js"></script><script defer src="/viewer.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
@@ -20,6 +20,19 @@
     <p class="help sync-status" role="status"></p>
   </form>
 </dialog>
+<dialog id="export-image-dialog" class="form-dialog sync-dialog" aria-labelledby="image-export-title">
+  <div class="form-heading"><h2 id="image-export-title">导出排期表 PNG</h2><button type="button" class="form-close" data-image-close>关闭</button></div>
+  <form class="sync-content" novalidate>
+    <p id="export-image-scope"></p>
+    <p class="help" id="export-image-help">按所选日期绘制排期表。筛选范围内没有排期的项目也会列出。</p>
+    <div class="form-grid" aria-describedby="export-image-help">
+      <label class="form-field">开始日期 <input class="form-control" name="from" type="date" required></label>
+      <label class="form-field">结束日期 <input class="form-control" name="to" type="date" required></label>
+    </div>
+    <div class="form-actions"><button type="submit" class="sync-download-btn">下载 PNG</button></div>
+    <p class="help sync-status" id="export-image-status" role="status"></p>
+  </form>
+</dialog>
 <main>
 <button id="exit-fullscreen" type="button">退出全屏</button>
 <div class="heading viewer-heading">
@@ -27,8 +40,7 @@
   <div class="viewer-tools" role="group" aria-label="看板工具">
     <button id="refresh">刷新</button><button id="fullscreen">全屏</button>
     <button id="sync-calendar" type="button" class="sync-btn">导出制作日历</button>
-    <button id="export-view-image" type="button">导出图片</button>
-    <span id="export-image-status" role="status"></span>
+    <button id="export-view-image" type="button" aria-haspopup="dialog">导出排期表</button>
   </div>
 </div>
 <nav aria-label="看板视图"><button data-view="overview" aria-pressed="true">工作概览</button><button data-view="cards">项目卡片</button><button data-view="calendar">周 / 月日历</button><button data-view="panorama">全景时间轴</button></nav>
