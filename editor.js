@@ -44,6 +44,18 @@ function nodePositionOptions(topic, movingKey, selectedKey) {
     + `<option value="" ${selectedKey==null?'selected':''}>列表末尾</option>`;
 }
 
+function refreshNodePositionLabel(select) {
+  const text = select.selectedOptions?.[0]?.textContent;
+  if (!text) return;
+  const label = document.getElementById(select.getAttribute('aria-describedby'));
+  if (!label) return;
+  const style = getComputedStyle(select);
+  const measure = document.createElement('canvas').getContext('2d');
+  measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  label.textContent = measure.measureText(text).width > available ? text : '';
+}
+
 function openNodePosition(topic, step, apply, title = '移动节点') {
   const dialog = workflowDialog('node-position-dialog');
   const keys = topic.productionSteps.map(item => item.key);
@@ -54,7 +66,8 @@ function openNodePosition(topic, step, apply, title = '移动节点') {
 
   dialog.innerHTML = `<form><h2>${title} · ${escapeHtml(step.name)}</h2>
     <p class="workflow-help">只调整节点在流程中的位置。</p>
-    <label class="editor-field">位置<select id="node-position">${nodePositionOptions(topic, step.key, selected)}</select></label>
+    <label class="editor-field">位置<select id="node-position" aria-describedby="node-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(topic, step.key, selected)}</select></label>
+    <p id="node-position-label" class="position-label"></p>
     <div class="review-actions"><button type="button" onclick="this.closest('dialog').close()">取消</button><button type="submit" class="editor-button primary-action">确认位置</button></div></form>`;
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();
@@ -68,6 +81,7 @@ function openNodePosition(topic, step, apply, title = '移动节点') {
     document.getElementById('node-name-' + step.key)?.focus({preventScroll:true});
   };
   dialog.showModal();
+  refreshNodePositionLabel(dialog.querySelector('select'));
 }
 
 function openMoveNode(id, key) {
@@ -253,7 +267,7 @@ function projectEditorHtml(t) {
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
   <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}${t.productionSteps.some(PocketNodeOrder.canMove)?`<div class="node-drop-end" ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}',null)">拖到列表末尾</div>`:''}</div>
-  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="workflow-fields"><input id="new-step-name" data-draft aria-label="新工序名称" placeholder="新节点，如：审片、调色"><label class="node-insert-label">插入位置<select id="new-step-position" data-draft>${nodePositionOptions(t,'',t.productionSteps.find(s=>s.key==='publish')?.key)}</select></label><button class="editor-button">添加节点</button></form></section>
+  <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="workflow-fields"><input id="new-step-name" data-draft aria-label="新工序名称" placeholder="新节点，如：审片、调色"><label class="node-insert-label">插入位置<select id="new-step-position" data-draft aria-describedby="new-step-position-label" onchange="refreshNodePositionLabel(this)">${nodePositionOptions(t,'',t.productionSteps.find(s=>s.key==='publish')?.key)}</select></label><button class="editor-button">添加节点</button><p id="new-step-position-label" class="position-label"></p></form></section>
   <details id="prep-section" class="accordion-row" data-remember ${tasks.length?'open':''}>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">准备事项</span>

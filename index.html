@@ -2206,6 +2206,8 @@
     try { el.innerHTML=projectEditorHtml(topic); }
     finally { replacingEditor = false; }
     Object.entries(drafts).forEach(([id,v])=>{const input=document.getElementById(id);if(input)input.value=v;});
+    const positionSelect = document.getElementById('new-step-position');
+    if (positionSelect) refreshNodePositionLabel(positionSelect);
     if (nodeNameDraft?.topicId === topic.id) {
       const input = document.getElementById('node-name-' + nodeNameDraft.stepKey);
       if (input) {
