@@ -4,7 +4,6 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
-  const expandedStaff = new Set();
   let staffSnapshot, boardStaff, boardStaffSignature;
   const viewKeys = ['overview','cards','calendar','panorama'];
   const parameters = new URLSearchParams(window.location.search);
@@ -109,22 +108,13 @@
     const roster = internal && staffSnapshot
       ? PocketStaffUI.projectStaff(projectId, undefined, undefined, staffSnapshot)
       : shared;
-    if (!roster) return '';
-    const { team, days } = roster;
-    if (!team.length && !days.length) return '';
-    const lines = roles => roles.map(role => `<div><strong>${esc(role.label)}</strong> · ${role.people.map(esc).join('、')}</div>`).join('');
-    const expandable = (kind, label, contents) => {
-      const key = `${placement}:${projectId}:${kind}`;
-      return `<details data-staff-expand="${esc(key)}" ${expandedStaff.has(key) ? 'open' : ''}><summary>${esc(label)}</summary>${contents}</details>`;
-    };
-    const base = team.length > 3 || team.some(role => role.people.length > 3)
-      ? expandable('team', '项目班底', lines(team))
-      : lines(team);
-    const dayRow = day => `<div class="timeline-staff-day"><time datetime="${esc(day.date)}">${esc(day.date)}</time>${lines(day.roles)}</div>`;
-    const remaining = days.slice(0, -1);
-    const dated = days.length ? dayRow(days.at(-1)) : '';
-    const card = placement === 'card';
-    return `<section class="${card ? 'card-staff' : 'timeline-staff'}" aria-label="工作人员">${card ? '<h3>工作人员</h3>' : ''}${base}${dated}${remaining.length ? expandable('days', '其他按日安排 · ' + remaining.length + ' 天', remaining.map(dayRow).join('')) : ''}</section>`;
+    const rows = PocketStaffDisplay.rows(roster);
+    if (!rows.length) return '';
+    return `<section class="${placement === 'card' ? 'card-staff' : 'timeline-staff'}" aria-label="工作人员">
+      ${rows.map(row => `<div class="staff-display-row" style="--staff-dot:${row.color}">
+        <strong>${esc(row.label)}</strong><span class="staff-display-names">${row.people.map(name =>
+          `<span class="staff-display-person"><span>${esc(name)}</span></span>`).join('')}</span></div>`).join('')}
+    </section>`;
   }
 
   if (internal) {
@@ -132,12 +122,6 @@
     document.querySelector('.brand .badge').textContent = '内部';
     document.querySelector('.viewer-login').textContent = '返回工作台';
   }
-  document.addEventListener('toggle', event => {
-    const key = event.target.dataset?.staffExpand;
-    if (!key) return;
-    if (event.target.open) expandedStaff.add(key);
-    else expandedStaff.delete(key);
-  }, true);
   function rememberTimeline(root) {
     const state=timelineState(root), day=root.scrollLeft/state.cell;
     state.date=T.add(state.start,Math.floor(day));state.fraction=day-Math.floor(day);state.top=root.scrollTop;

@@ -8,19 +8,31 @@
   source.textContent = source.href;
   copy.hidden = false;
   copy.addEventListener('click', async () => {
-    try {
-      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(prompt.textContent);
-      status.textContent = '已复制完整提示词，可以粘贴到 AI 对话框。';
-    } catch {
-      const selection = window.getSelection();
-      if (selection) {
-        const range = document.createRange();
-        range.selectNodeContents(prompt);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      status.textContent = selection ? '已选中完整提示词，请使用系统复制操作。' : '请选择完整提示词并使用系统复制操作。';
+    const copied = '已复制完整提示词，可以粘贴到 AI 对话框。';
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(prompt.textContent);
+        status.textContent = copied;
+        return;
+      } catch { /* Fall back to the page selection. */ }
     }
+
+    const selection = window.getSelection();
+    if (!selection) {
+      status.textContent = '请选中完整提示词，再使用系统复制。';
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(prompt);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    try {
+      if (document.execCommand('copy')) {
+        selection.removeAllRanges();
+        status.textContent = copied;
+        return;
+      }
+    } catch { /* Leave the full prompt selected for manual copy. */ }
+    status.textContent = '已选中完整提示词，请使用系统复制操作。';
   });
 })();

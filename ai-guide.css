@@ -2,11 +2,25 @@
   max-width: 52rem;
   margin: 0 auto;
   padding: clamp(1.5rem, 4vw, 3rem) 1rem 3rem;
+  font-size: 1rem;
 }
 
-.ai-guide > p,
-.guide-section > p {
-  color: var(--muted);
+.guide-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+}
+
+.guide-intro h1 {
+  font-size: clamp(1.65rem, 4vw, 2.1rem);
+  margin: 0 0 .4rem;
+}
+
+.guide-intro p,
+.guide-section > p,
+.guide-example-note {
+  color: #6d6256;
 }
 
 .guide-section {
@@ -17,7 +31,6 @@
   margin-top: 1.25rem;
 }
 
-.guide-actions,
 .guide-links {
   display: flex;
   align-items: center;
@@ -25,18 +38,22 @@
   gap: .75rem;
 }
 
-.guide-actions {
-  justify-content: space-between;
-}
-
-.guide-actions h2 {
-  margin: 0;
-}
-
 #copy-prompt {
-  background: var(--ink);
-  color: var(--paper);
-  border: 0;
+  min-height: 48px;
+  padding: .5rem 1.25rem;
+  border-color: #604735;
+  background: #604735;
+  color: #fff;
+  font-weight: 650;
+}
+
+#copy-prompt:hover {
+  border-color: #4d3829;
+  background: #4d3829;
+}
+
+#copy-status {
+  color: #534131;
 }
 
 #copy-status:empty {
@@ -48,9 +65,11 @@
   overflow-wrap: anywhere;
   font: inherit;
   line-height: 1.8;
-  margin-bottom: 0;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: clamp(.875rem, 3vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fcfaf6;
 }
 
 .ai-guide a {
@@ -63,12 +82,57 @@
   outline-offset: 2px;
 }
 
-.guide-section ul {
+.guide-section ul,
+.guide-steps {
   margin: 0;
-  padding-left: 1.3rem;
+  padding-inline-start: 1.35rem;
 }
 
 .guide-section li + li,
 .guide-links {
   margin-top: .6rem;
+}
+
+.guide-example {
+  margin-block: 1.25rem;
+  padding: clamp(.875rem, 3vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+
+.guide-example p {
+  margin: .5rem 0;
+}
+
+.guide-example-note {
+  font-size: .875rem;
+}
+
+.guide-links a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding-inline: .75rem;
+}
+
+.guide-links a:hover {
+  background: var(--soft);
+}
+
+@media (max-width: 500px) {
+  .guide-header {
+    padding-inline: 1rem;
+    gap: .5rem;
+  }
+
+  .guide-header .brand {
+    gap: .5rem;
+  }
+
+  .guide-intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

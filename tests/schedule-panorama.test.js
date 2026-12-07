@@ -1,15 +1,17 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { render } = require('../schedule-panorama');
+const { canvas } = require('../schedule-image');
 
 async function recordRender(input) {
-  const record = { labels: [], bars: [] };
+  const record = { labels: [], bars: [], staffDots: [] };
   const context = {
     measureText(value) { return { width: [...value].reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 12 : 6), 0) }; },
     fillText(value, x, y) { record.labels.push({ value, x, y, color: this.fillStyle }); },
     roundRect(x, y, width, height) {
       if (height === 10) record.bars.push({ x, y, width, color: this.fillStyle });
     },
+    arc(x, y, radius) { record.staffDots.push({ x, y, radius, color: this.fillStyle }); },
     scale(x, y) { record.scaleX = x; record.scaleY = y; },
     fillRect() {}, strokeRect() {}, beginPath() {}, fill() {},
     moveTo() {}, lineTo() {}, stroke() {}
@@ -93,4 +95,35 @@ test('continuous PNG uses a denser date grid for many overlapping project rows w
   assert(labels.some(({ value }) => value === '项目 36'));
   assert(labels.some(({ value }) => value === '最后验收'));
   assert(labels.some(({ value }) => value === '2027-12-31'));
+});
+
+test('continuous PNG wraps colored personnel names in the project column and respects the selected dates', async () => {
+  const longName = '这个名字需要在项目左栏对齐并自动换行';
+  const start = '2027-01-02', end = '2027-01-05';
+  const { labels, staffDots } = await recordRender({ start, end, topics: [{ id: 'a', title: '人员项目' }], events: [],
+    personnel: { a: {
+      team: [{ role: 'director', label: '导演', people: ['项目甲', longName] }],
+      days: [
+        { date: '2027-01-01', roles: [{ role: 'director', label: '导演', people: ['较早人员'] }] },
+        { date: start, roles: [{ role: 'director', label: '导演', people: ['项目甲', '当日乙'] }] },
+        { date: end, roles: [{ role: 'audio', label: '声音', people: ['声音丙'] }] },
+        { date: '2027-01-06', roles: [{ role: 'director', label: '导演', people: ['较晚人员'] }] }
+      ]
+    } }
+  });
+  const counts = value => labels.filter(label => label.value === value).length;
+  for (const value of ['项目甲', '当日乙', '声音丙', '导演', '声音']) assert.equal(counts(value), 1);
+  for (const value of ['项目班底', start, end, '较早人员', '较晚人员']) assert.equal(counts(value), 0);
+  assert.equal(staffDots.length, 4);
+  assert(staffDots.every(dot => dot.radius === 3));
+  const nameColumn = labels.find(label => label.value === '项目甲').x;
+  const wrappedAt = labels.findIndex(label => label.value.startsWith('这个名字需要'));
+  assert.equal(labels[wrappedAt].value + labels[wrappedAt + 1].value, longName);
+  assert.equal(labels[wrappedAt].x, nameColumn);
+  assert.equal(labels[wrappedAt + 1].x, nameColumn);
+  assert(labels[wrappedAt + 1].y > labels[wrappedAt].y);
+  assert(labels[wrappedAt].x + [...labels[wrappedAt].value].length * 12 < canvas.margin + canvas.projectWidth);
+  for (const role of ['导演', '声音']) assert.equal(labels.find(label => label.value === role).color, canvas.colors.ink);
+  assert.equal(new Set(staffDots.slice(0, 3).map(dot => dot.color)).size, 1);
+  assert.notEqual(staffDots[0].color, staffDots.at(-1).color);
 });

@@ -1,9 +1,9 @@
 // Draw a continuous date grid with one group per project for PNG export.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports)
-    module.exports = factory(require('./schedule'), require('./timeline'), require('./schedule-image'));
-  else root.PocketSchedulePanorama = factory(root.PocketSchedule, root.PocketTimeline, root.PocketScheduleImage);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schedule, Timeline, ScheduleImage) {
+    module.exports = factory(require('./schedule'), require('./timeline'), require('./schedule-image'), require('./staff-display'));
+  else root.PocketSchedulePanorama = factory(root.PocketSchedule, root.PocketTimeline, root.PocketScheduleImage, root.PocketStaffDisplay);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schedule, Timeline, ScheduleImage, StaffDisplay) {
   'use strict';
 
   const headerHeight = 49;
@@ -11,6 +11,9 @@
   const labelLineHeight = 17;
   const detailsLineHeight = 15;
   const barHeight = 10;
+  const staffDotSize = 6;
+  const staffMarkerWidth = staffDotSize + 4;
+  const staffNameGap = 10;
 
   function eventLanes(ctx, events, start, end, axis, helpers) {
     const { wrap, fonts } = helpers;
@@ -59,6 +62,37 @@
     return lanes;
   }
 
+  function staffLines(ctx, roster, start, end, width, { wrap, fonts }) {
+    const roles = StaffDisplay.rows(roster, { from: start, to: end });
+    if (!roles.length) return [];
+    ctx.font = fonts.label;
+    const namesX = Math.max(...roles.map(role => ctx.measureText(role.label).width)) + 9;
+    const nameWidth = width - namesX - staffMarkerWidth;
+
+    return roles.flatMap(({ label, color, people }) => {
+      let line = { label, color, names: [] };
+      let cursor = namesX;
+      const lines = [line];
+      const nextLine = () => {
+        line = { color, names: [] };
+        lines.push(line);
+        cursor = namesX;
+      };
+      ctx.font = fonts.small;
+      for (const name of people) {
+        const measured = ctx.measureText(name).width;
+        if (cursor > namesX && cursor + staffMarkerWidth + measured > width) nextLine();
+        const fragments = measured > nameWidth ? wrap(ctx, name, nameWidth, fonts.small) : [name];
+        for (const [index, value] of fragments.entries()) {
+          if (index) nextLine();
+          line.names.push({ value, x: cursor + staffMarkerWidth, dot: index === 0 });
+          cursor += staffMarkerWidth + ctx.measureText(value).width + staffNameGap;
+        }
+      }
+      return lines;
+    });
+  }
+
   function scheduleGroups(ctx, input, axis, helpers) {
     const { topics, events, start, end, personnel } = input;
     const { wrap, eventDetails, fonts, projectWidth, projectPadding, projectLineHeight, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight } = helpers;
@@ -71,17 +105,7 @@
       const availableWidth = projectWidth - 2 * projectPadding;
       const titleLines = wrap(ctx, topic.title, availableWidth, fonts.project);
       const publishDate = Schedule.formatPublishDate(topic.publishDate);
-      const staff = personnel?.[topic.id];
-      const crew = [];
-      const addStaff = (heading, roles) => {
-        if (!roles?.some(role => role.people?.length)) return;
-        crew.push(heading);
-        for (const role of roles) {
-          if (role.people?.length) crew.push(...wrap(ctx, `${role.label} · ${role.people.join('、')}`, availableWidth, fonts.small));
-        }
-      };
-      addStaff('项目班底', staff?.team);
-      for (const day of staff?.days || []) if (day.date >= start && day.date <= end) addStaff(day.date, day.roles);
+      const crew = staffLines(ctx, personnel?.[topic.id], start, end, availableWidth, helpers);
       const unscheduled = topicEvents.filter(event => event.undated).flatMap(event =>
         wrap(ctx, `${event.name || '制作节点'} · ${eventDetails(event)}`, availableWidth, fonts.small));
       const leftHeight = 2 * projectPadding + titleLines.length * projectLineHeight + publishBadgeGap
@@ -121,7 +145,21 @@
     const badgeY = titleY + group.titleLines.length * projectLineHeight + publishBadgeGap;
     drawPublishBadge(ctx, group.publishDate, labelX, badgeY);
     const crewY = badgeY + (group.publishDate ? publishBadgeHeight : pendingBadgeHeight) + 8;
-    drawLines(ctx, group.crew, labelX, crewY, fonts.small, colors.ink, detailsLineHeight);
+    for (const [index, row] of group.crew.entries()) {
+      const y = crewY + index * detailsLineHeight;
+      if (row.label) text(ctx, row.label, labelX, y, fonts.label, colors.ink);
+      for (const name of row.names) {
+        const x = labelX + name.x;
+        if (name.dot) {
+          const radius = staffDotSize / 2;
+          ctx.fillStyle = row.color;
+          ctx.beginPath();
+          ctx.arc(x - staffMarkerWidth + radius, y + 4 + radius, radius, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        text(ctx, name.value, x, y, fonts.small, colors.ink);
+      }
+    }
     const undatedY = crewY + (group.crew.length ? 8 + group.crew.length * detailsLineHeight : 0);
     drawLines(ctx, group.unscheduled, labelX, undatedY, fonts.small, colors.muted, detailsLineHeight);
 

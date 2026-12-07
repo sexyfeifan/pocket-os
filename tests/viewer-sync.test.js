@@ -68,7 +68,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
       };
     }
   });
-  for (const file of ['schedule.js', 'workflow.js', 'timeline.js', 'viewer.js']) {
+  for (const file of ['schedule.js', 'workflow.js', 'timeline.js', 'staff-display.js', 'viewer.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
   }
   return {
@@ -122,7 +122,8 @@ test('只读卡片和全景左列显示看板名单，随后实时变更可清�
   await settle();
   const cards = client.element('content').innerHTML;
   assert.equal([...cards.matchAll(/class="card-staff"/g)].length, 1);
-  assert.match(cards, /class="card-staff"[\s\S]+?2026-12-02[\s\S]+?声音[\s\S]+?甲 &amp; 乙[\s\S]+?查看项目详情/);
+  assert.match(cards, /class="card-staff"[\s\S]+?--staff-dot:#[a-f0-9]{6}[\s\S]+?声音[\s\S]+?甲 &amp; 乙[\s\S]+?查看项目详情/i);
+  assert.doesNotMatch(cards.match(/class="card-staff"[^>]*>([\s\S]*?)<\/section>/)?.[1] || '', /2026-12-02/);
   client.click({ dataset: { view: 'panorama' }, hasAttribute: () => false });
   assert.match(client.panorama.innerHTML, /有人员项目[\s\S]+?2027\.01\.02[\s\S]+?class="timeline-meta"[\s\S]+?class="timeline-staff"[\s\S]+?甲 &amp; 乙/);
   delete roster[listed.id];
