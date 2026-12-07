@@ -24,7 +24,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', dataset: {},
-      style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelectorAll: () => [] });
+      style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelectorAll: () => [] });
     return elements.get(id);
   }
   function createElement(tag) {

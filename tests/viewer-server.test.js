@@ -170,7 +170,9 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   assert.match(locked.headers.get('www-authenticate'), /^Basic /);
   const admin = await request('/admin', 'editor');
   assert.equal(admin.status, 200);
-  assert.match(await admin.text(), /id="edit-card-content"/);
+  const adminPage = await admin.text();
+  assert.match(adminPage, /id="edit-card-content"/);
+  assert.match(adminPage, /href="\/ai" target="_blank" rel="noopener"[^>]*>AI 读取指南/);
   const oldDraftId = 'fi_' + 'a'.repeat(40);
   const oldReview = await fetch(base + '/?import=' + oldDraftId, { redirect: 'manual' });
   assert.equal(oldReview.status, 302);

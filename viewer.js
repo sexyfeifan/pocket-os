@@ -5,16 +5,24 @@
   const today = () => W.day();
   let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('pocket-view-prefs') || '{}'); } catch {}
   let view = ['overview','cards','calendar','panorama'].includes(prefs.view) ? prefs.view : 'overview';
+  let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
   let dayShown = anchor, datesShown = '', topicSnapshot = '';
   let readFailures = 0, readRetry = null;
   const dateText = ranges => W.rangeText(ranges).replaceAll(`${today().slice(0,4)}-`, '');
+  const publishDay = topic => S.validDate(topic.publishDate) ? topic.publishDate : '';
+  function comparePublishDay(a, b, direction = 'asc') {
+    const dateA = publishDay(a), dateB = publishDay(b);
+    if (Boolean(dateA) !== Boolean(dateB)) return dateA ? -1 : 1;
+    return (direction === 'desc' ? dateB.localeCompare(dateA) : dateA.localeCompare(dateB))
+      || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  }
   ['search','phase','category','calendar-mode','zoom'].forEach(id => { if (prefs[id] != null) $(id).value = prefs[id]; });
   if (prefs.timelineRevision !== 198) $('zoom').value = '14';
   $('completed').checked = !!prefs.completed;
   const timelineStates = new Map(), timelineData = new Map();
   function savePrefs() {
-    prefs = { view, completed: $('completed').checked, timelineRevision:198 };
+    prefs = { view, completed: $('completed').checked, timelineRevision:198, panoramaSort };
     ['search','phase','category','calendar-mode','zoom'].forEach(id => prefs[id] = $(id).value);
     try { localStorage.setItem('pocket-view-prefs', JSON.stringify(prefs)); } catch {}
   }
@@ -24,7 +32,7 @@
       && (!$('category').value || t.category === $('category').value)
       && (!phase || W.lifecycle(t) === phase)
       && (!query || [t.title,W.businessText(t),...t.productionSteps.map(s => s.name),...Object.values(t.notes || {})].join(' ').toLowerCase().includes(query)))
-      .sort((a,b) => (a.publishDate || 'z').localeCompare(b.publishDate || 'z') || a.title.localeCompare(b.title));
+      .sort((a,b) => comparePublishDay(a,b));
   }
   function badges(t) { return `<span class="badge">${esc(W.lifecycleLabels[W.lifecycle(t)])}</span><span class="badge">排期 · ${esc(W.scheduleStatus(t))}</span>`; }
   function nodes(t, limit = Infinity) {
@@ -68,16 +76,24 @@
     if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(single && bounds ? bounds.first : today(),innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
     const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
-    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。<span data-timeline-range></span></p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
+    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
-  function panorama(items) { return timelinePanel(items,'panorama'); }
+  function panorama(items) {
+    const ordered = panoramaSort === 'desc' ? [...items].sort((a,b) => comparePublishDay(a,b,'desc')) : items;
+    return timelinePanel(ordered,'panorama');
+  }
+  function timelinePublishBadge(date) {
+    if (!date) return '<span class="timeline-publish timeline-publish-undated">发片未定</span>';
+    const [year, month, day] = date.split('-');
+    return `<span class="timeline-publish"><span class="timeline-publish-label">发片 · ${year}</span><time datetime="${date}">${month}/${day}</time></span>`;
+  }
   function timelineState(root) { return timelineStates.get(root.dataset.timelineKey); }
   function rememberTimeline(root) {
     const state=timelineState(root), day=root.scrollLeft/state.cell;
     state.date=T.add(state.start,Math.floor(day));state.fraction=day-Math.floor(day);state.top=root.scrollTop;
     const end=T.add(state.date,Math.max(0,Math.ceil((root.clientWidth-state.titleW)/state.cell+state.fraction)-1));
-    root.closest('.timeline-panel').querySelector('[data-timeline-range]').textContent='当前可见：'+state.date+' ~ '+end;
-    if(root.dataset.timelineKey==='panorama')$('date-label').textContent=state.date+' ~ '+end;
+    if (root.dataset.timelineKey==='panorama') $('date-label').textContent=state.date+' ~ '+end;
+    else root.closest('.timeline-panel').querySelector('[data-timeline-range]').textContent='当前可见：'+state.date+' ~ '+end;
   }
   function drawTimeline(root) {
     const key=root.dataset.timelineKey, state=timelineState(root), data=timelineData.get(key);
@@ -91,14 +107,22 @@
       const doneText = `${W.mode(t)==='calendar'?'已结束':'已完成'} ${st.settled}/${st.total}`;
       const iconsHtml = platformIconsHtml ? `<span class="timeline-icons">${platformIconsHtml}</span>` : '';
       const progressHtml = `<span class="timeline-progress" title="${esc(W.progressText(t))}">${doneText}</span>`;
-      return {id:t.id,title:t.title,subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id)};
+      return {id:t.id,title:t.title,publishDate:publishDay(t),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id)};
     });
     if(data.single && data.events.some(e=>e.note))rows.push({title:'日期备注',subtitle:'仅查看',subtitleHtml:'',events:data.events.filter(e=>e.note)});
     if (!rows.length) rows.push({title:'制作节点',subtitle:'暂无日期',subtitleHtml:'',events:[]});
     const viewDay=data.single?W.day(data.items[0]):today(),todayIndex=dates.indexOf(viewDay);
-    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name" style="width:${titleW}px">${data.single?'节点 / 日期':'项目'}</div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}</div>`).join('')}</div>${rows.map(row=>{
+    const sortDirection = panoramaSort==='desc' ? '从最晚到最早' : '从最早到最晚';
+    const sortArrow = panoramaSort==='desc' ? '↓' : '↑';
+    const columnHeading = data.single ? '节点 / 日期' : `<button type="button" data-publish-sort class="timeline-publish-sort" aria-label="发片日期${sortDirection}排序，点击反转顺序"><strong>项目</strong><span>发片日 ${sortArrow}</span></button>`;
+    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name ${data.single?'':'timeline-project-head'}" style="width:${titleW}px">${columnHeading}</div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}</div>`).join('')}</div>${rows.map(row=>{
       const layout=T.layout(row.events,start,count,cell,Math.max(80,Math.min(220,root.clientWidth-titleW-14)));
-      return `<div class="timeline-row">${row.id?`<button class="timeline-name" style="width:${titleW}px" data-topic="${esc(row.id)}">`:`<div class="timeline-name" style="width:${titleW}px">`}<span class="timeline-title">${esc(row.title)}</span><span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>${row.id?'</button>':'</div>'}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
+      const title = `<span class="timeline-title">${esc(row.title)}</span>`;
+      const meta = `<span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>`;
+      const rowHeading = row.id
+        ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${timelinePublishBadge(row.publishDate)}${title}${meta}</button>`
+        : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
+      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
     }).join('')}</div>`;
     // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
@@ -262,6 +286,11 @@
   }
   document.addEventListener('click',e=>{
     const target=e.target.closest('button');if(!target)return;
+    if(target.hasAttribute('data-publish-sort')) {
+      panoramaSort = panoramaSort==='asc' ? 'desc' : 'asc';
+      timelineStates.get('panorama').top = 0;
+      savePrefs();render();$('content').querySelector('[data-publish-sort]')?.focus({preventScroll:true});return;
+    }
     if(target.dataset.timelineJump){jumpTimeline(target.closest('.timeline-panel').querySelector('[data-timeline-key]'),target.dataset.timelineJump);return;}
     if(target.dataset.view){view=target.dataset.view;savePrefs();render();}
     if(target.dataset.topic || target.dataset.day){detail={type:target.dataset.topic?'topic':'day',id:target.dataset.topic||target.dataset.day};if(!$('detail').open)$('detail').showModal();renderDetail();}
@@ -275,7 +304,8 @@
   $('today').onclick=()=>{anchor=today();if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,'today');return;}render();const agenda=document.querySelector('[data-agenda-date="'+today()+'"]');if(agenda)agenda.scrollIntoView({block:'start',behavior:'smooth'});else{const day=document.querySelector('.day.today');if(day)day.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});}};
   function shift(dir){if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,dir<0?'prev':'next');return;}if(view==='calendar' && $('calendar-mode').value==='month'){const d=new Date(anchor.slice(0,8)+'01T12:00:00');d.setMonth(d.getMonth()+dir);anchor=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}else anchor=S.addDays(anchor,dir*7);render();}
   $('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
-  $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{$('fullscreen').textContent='当前浏览器不支持全屏';}};
+  $('fullscreen').onclick=async event=>{const trigger=event.currentTarget;try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{trigger.textContent='当前浏览器不支持全屏';}};
+  if ($('exit-fullscreen')) $('exit-fullscreen').onclick = $('fullscreen').onclick;
   function disconnect() {
     source?.close();
     source = null;

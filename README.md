@@ -6,10 +6,10 @@
 
 | 版本 | 来源 | 适用场景 |
 | --- | --- | --- |
-| 源码 **v1.9.28** | `main` 或 GitHub 标签 `v1.9.28` | 从源码构建及验证当前版本。 |
-| Docker 镜像 **1.9.28** | `sexyfeifan/pocket-os:1.9.28`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
+| 源码 **v1.9.29** | `main` 或 GitHub 标签 `v1.9.29` | 从源码构建及验证当前版本。 |
+| Docker 镜像 **1.9.29** | `sexyfeifan/pocket-os:1.9.29`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
 
-功能、权限和配置说明以 v1.9.28 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
+功能、权限和配置说明以 v1.9.29 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
 
 ## 功能特性
 
@@ -34,23 +34,23 @@
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.28 .
+docker build -t pocket-os:1.9.29 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.28
+  pocket-os:1.9.29
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.28`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.29`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.28
+    image: sexyfeifan/pocket-os:1.9.29
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -79,13 +79,13 @@ docker compose up -d
 docker run -d -p 8080:8080 --name pocket-os \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.28
+  sexyfeifan/pocket-os:1.9.29
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.28 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.29 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -100,7 +100,7 @@ POCKET_OS_PASSWORD=local-test-password npm start
 docker run -d -p 8080:8080 --name pocket-os \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.28
+  sexyfeifan/pocket-os:1.9.29
 ```
 
 ### 威联通 QTS
@@ -109,7 +109,7 @@ docker run -d -p 8080:8080 --name pocket-os \
 docker run -d -p 8080:8080 --name pocket-os \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.28
+  sexyfeifan/pocket-os:1.9.29
 ```
 
 ## Canbox 通告集成
@@ -179,7 +179,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 - 待反馈 / 调整中：只显示手动标记的项目。没有后续日期是中性信息，不自动推断是否需要补排。
 - “确认当前排期”确认已有日期，不要求所有节点填满。旧项目的进度仍依据手动确认；自动推进项目分别统计按计划结束与人工确认。不适用节点不计入进度。
 
-只读项目详情上方提供横向日历，显示所有已有日期的节点，空日期节点仍保留在下方完整列表。全景默认两周细览（手机保持可读的日宽）；六周是缩放档位，不是日期边界。可按住鼠标左右拖动、触控板横滑、触屏平移，或聚焦日历后用方向键浏览，Shift + 方向键移动两周，Home / End 定位首个 / 最后安排。也可通过按钮与日期输入跳转，跨月跨年连续浏览。拖动只移动视野，绝不修改排期。
+只读项目详情上方提供横向日历，显示所有已有日期的节点，空日期节点仍保留在下方完整列表。全景默认两周细览（手机保持可读的日宽）。项目列突出显示发片日，可点击列头切换日期顺序，未定日期始终列在末尾。六周档位用于缩放。可按住鼠标左右拖动、触控板横滑、触屏平移，或聚焦日历后用方向键浏览，Shift + 方向键移动两周，Home / End 定位首个 / 最后安排。也可通过按钮与日期输入跳转，跨月跨年连续浏览。拖动只移动视野，绝不修改排期。
 
 名称和完整日期位于真实色条上方，短节点自动换行并错层，不用扩大色条假装延长日期。切换缩放、切换视图返回和自动刷新保留本次打开页面内的时间轴位置；整页重新打开回到今天。首次升级采用两周细览，此后记住主动选择的缩放档位。
 
@@ -206,7 +206,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 
 ### 对外只读分享
 
-看板右上角的「AI 读取指南」打开 `/ai`。复制完整提示词到支持联网读取的 AI，或下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点、准备事项及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
+只读看板和编辑工作台右上角的「AI 读取指南」打开 `/ai`。复制完整提示词到支持联网读取的 AI，或下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点、准备事项及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
 
 根地址和 `/view` 默认公开只读看板，含项目排期、准备事项和日期备注。点击「登录编辑」会进入 `/admin`，浏览器登录用户名可填 `admin`，权限由密码区分。在 Compose 所在目录的 `.env` 中设置管理密码并重建容器。
 
@@ -260,8 +260,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.28`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.26 → 1.9.27 → 1.9.28`
+- 当前版本：`1.9.29`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.27 → 1.9.28 → 1.9.29`
 
 ## 检查与发布
 

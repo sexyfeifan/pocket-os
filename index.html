@@ -112,7 +112,7 @@
     #sidebar { transition: transform 0.3s ease; }
     @media (max-width: 768px) {
       .date-input { width: 126px; min-height: 40px; }
-      #back-to-calendar { margin-left: 40px; min-height: 30px; }
+      #back-to-calendar { min-height: 44px; }
       #sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 100; transform: translateX(-100%); }
       #sidebar.open { transform: translateX(0); }
       #sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3); z-index: 99; }
@@ -127,11 +127,6 @@
 
   <div id="toast-container"></div>
   <div id="sidebar-overlay" onclick="closeSidebar()"></div>
-
-  <!-- 移动端菜单按钮 -->
-  <button id="mobile-menu-btn" onclick="toggleSidebar()" class="fixed top-3 left-3 z-50 p-2 bg-white rounded-lg shadow-md border border-beige-200 md:hidden" style="display:none">
-    <svg class="w-5 h-5 text-coffee" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
-  </button>
 
   <!-- 左侧边栏 -->
   <aside id="sidebar" class="w-64 min-h-screen bg-beige-100 border-r border-beige-200 flex flex-col flex-shrink-0">
@@ -205,6 +200,15 @@
 
   <!-- 主内容区 -->
   <main id="workspace-main" class="flex-1 min-h-screen overflow-auto">
+    <header class="workspace-header">
+      <div class="workspace-heading">
+        <button id="mobile-menu-btn" type="button" onclick="toggleSidebar()" aria-label="项目菜单" aria-controls="sidebar" aria-expanded="false" class="workspace-menu">
+          <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <span>工作台</span>
+      </div>
+      <a class="workspace-guide" href="/ai" target="_blank" rel="noopener" aria-label="AI 读取指南，在新标签页打开">AI 读取指南 <span aria-hidden="true">↗</span></a>
+    </header>
     <div id="workflow-toolbar" class="workflow-toolbar">
       <input id="workbench-search" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
       <select id="workbench-phase" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
@@ -508,16 +512,17 @@
   // 移动端侧边栏
   function isMobile() { return window.innerWidth <= 768; }
   function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
-    document.getElementById('sidebar-overlay').classList.toggle('open');
+    const opened = document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebar-overlay').classList.toggle('open', opened);
+    document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', String(opened));
   }
   function closeSidebar() {
     document.getElementById('sidebar').classList.remove('open');
     document.getElementById('sidebar-overlay').classList.remove('open');
+    document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', 'false');
   }
   function initMobile() {
-    const btn = document.getElementById('mobile-menu-btn');
-    if (btn) btn.style.display = isMobile() ? 'block' : 'none';
+    if (!isMobile()) closeSidebar();
   }
   window.addEventListener('resize', () => { initMobile(); });
 

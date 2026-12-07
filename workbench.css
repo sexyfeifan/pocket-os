@@ -139,6 +139,18 @@
 .sync-value{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#65584c}
 @media(max-width:640px){.sync-options{grid-template-columns:1fr}}
 
+.workspace-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 16px;min-height:56px;background:#fff;border-bottom:1px solid #e8e4dc;color:#4a3c31}
+.workspace-heading{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650}
+.workspace-menu{display:none}
+.workspace-guide{display:inline-flex;min-height:44px;align-items:center;gap:6px;padding:0 10px;color:#6e4931;font-size:13px;font-weight:600;white-space:nowrap;border-radius:8px}
+.workspace-guide:hover,.workspace-menu:hover{background:#f7f1e8}
+.workspace-guide:focus-visible,.workspace-menu:focus-visible{outline:2px solid #996b49;outline-offset:2px}
+#workflow-toolbar[hidden]{display:none}
+@media(max-width:768px){
+  .workspace-header{padding-inline:10px}
+  .workspace-menu{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;border:1px solid #e8e4dc}
+}
+
 /* Keep the native select behavior, with a predictable inset for its indicator. */
 .workflow-toolbar select,.workflow-fields select,.editor-field select,.workflow-review select,.node-insert-label select,.settings-cell select{
   appearance:none;

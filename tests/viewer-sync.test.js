@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z' } = {}) {
+function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' } } = {}) {
   const elements = new Map();
+  const documentListeners = new Map();
   const intervals = new Map();
   const timeouts = new Map();
   let requests = 0;
@@ -20,6 +21,15 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z' } = {}) {
     }
     return elements.get(id);
   }
+  const sortButton = { dataset: {}, hasAttribute: name => name === 'data-publish-sort', focus() { this.focused = true; } };
+  const panorama = {
+    dataset: { timelineKey: 'panorama' }, clientWidth: 1080, scrollLeft: 0, scrollTop: 0,
+    style: { setProperty() {} }, querySelectorAll: () => [], addEventListener() {}
+  };
+  const content = element('content');
+  content.querySelectorAll = selector => selector === '[data-timeline-key]' && content.innerHTML.includes('data-timeline-key="panorama"') ? [panorama] : [];
+  content.querySelector = selector => selector === '[data-publish-sort]' ? sortButton : null;
+  let storedPrefs = JSON.stringify(initialPrefs);
   const streams = [];
   class EventSource {
     static CLOSED = 2;
@@ -29,9 +39,9 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z' } = {}) {
     emit(event) { this.events.get(event)?.(); }
   }
   const context = vm.createContext({
-    document: { hidden: false, getElementById: element, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
+    document: { hidden: false, getElementById: element, querySelector: () => null, querySelectorAll: () => [], addEventListener: (name, listener) => documentListeners.set(name, listener) },
     window: { addEventListener() {} },
-    localStorage: { getItem: () => '{"view":"cards"}' },
+    localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
     PocketCalendarDownload: { bind() {} }, EventSource, innerWidth: 1200,
     setTimeout(run, delay) {
@@ -57,7 +67,9 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z' } = {}) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
   }
   return {
-    element, intervals, timeouts, stream: streams[0],
+    element, intervals, timeouts, stream: streams[0], panorama, sortButton,
+    prefs: () => JSON.parse(storedPrefs),
+    click: target => documentListeners.get('click')({ target: { closest: () => target } }),
     advance: milliseconds => { elapsed += milliseconds; },
     requests: () => requests,
     async runRetry() {
@@ -106,4 +118,32 @@ test('东京项目跨午夜时，看板本地重绘状态，无需等服务器�
   await settle();
   assert.equal(client.requests(), 2);
   assert.match(client.element('content').innerHTML, /周期刷新后的项目/);
+});
+
+test('全景标注发片日期并可反向排序，同日按项目名，未定排最后', async () => {
+  const projects = [
+    { ...fixture('无日期'), id: 'undated' },
+    { ...fixture('B 计划'), id: 'same-second', publishDate: '2027-01-02' },
+    { ...fixture('近期计划'), id: 'earlier', publishDate: '2026-12-30' },
+    { ...fixture('最晚计划'), id: 'latest', publishDate: '2027-01-20' },
+    { ...fixture('A 计划'), id: 'same-first', publishDate: '2027-01-02' }
+  ];
+  const client = viewer([{ topics: projects }], { initialPrefs: { view: 'panorama' } });
+  const order = () => Array.from(client.panorama.innerHTML.matchAll(/class="timeline-name timeline-project"[^>]+data-topic="([^"]+)"/g), match => match[1]);
+  await settle();
+  assert.deepEqual(order(), ['earlier','same-first','same-second','latest','undated']);
+  assert.match(client.panorama.innerHTML, /发片 · 2027<\/span><time datetime="2027-01-02">01\/02<\/time>/);
+  assert.match(client.panorama.innerHTML, /发片未定/);
+  assert.match(client.panorama.innerHTML, /发片日 ↑/);
+  assert.doesNotMatch(client.element('content').innerHTML, /data-timeline-range/);
+
+  client.click(client.sortButton);
+  assert.deepEqual(order(), ['latest','same-first','same-second','earlier','undated']);
+  assert.match(client.panorama.innerHTML, /发片日 ↓/);
+  assert.equal(client.prefs().panoramaSort, 'desc');
+  assert.equal(client.sortButton.focused, true);
+
+  client.click({ dataset: { view: 'cards' }, hasAttribute: () => false });
+  const cardHtml = client.element('content').innerHTML;
+  assert.ok(cardHtml.indexOf('近期计划') < cardHtml.indexOf('最晚计划'));
 });
