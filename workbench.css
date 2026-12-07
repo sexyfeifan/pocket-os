@@ -146,6 +146,11 @@
 .workspace-view{background:#f7f1e8;border:1px solid #e5d6c8}
 .workspace-view:hover{background:#eddfd1}
 .workspace-guide:hover,.workspace-menu:hover{background:#f7f1e8}
+.workspace-readonly-views{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 10px;background:#fff;border-bottom:1px solid #e8e4dc}
+.workspace-readonly-views span{padding:0 6px;color:#756960;font-size:12px}
+.workspace-readonly-views a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:#6e4931;font-size:13px;font-weight:600}
+.workspace-readonly-views a:hover{text-decoration:underline}
+.workspace-readonly-views a:focus-visible{outline:2px solid #996b49;outline-offset:-3px}
 .workspace-guide:focus-visible,.workspace-menu:focus-visible,.workspace-view:focus-visible,.deferred-projects summary:focus-visible{outline:2px solid #996b49;outline-offset:2px}
 .workflow-toolbar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:36px}
 .workflow-toolbar input[type=checkbox]{flex:none;min-width:0;padding:0}

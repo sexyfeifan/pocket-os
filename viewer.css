@@ -11,6 +11,8 @@
 .viewer-actions .viewer-login{color:#fff;background:#524235;border-color:#524235}
 .viewer-actions .viewer-login:hover{background:#684f3e;border-color:#684f3e}
 .viewer-tools .sync-btn:hover{background:#684f3e;color:#fff}
+#export-image-status{flex-basis:100%;font-size:12px;color:var(--muted);text-align:end}
+#export-image-status:empty{display:none}
 main{padding-block-start:18px}
 .viewer-heading{align-items:center;gap:8px;margin-bottom:10px}
 .viewer-heading h1{font-size:24px;line-height:1.25;margin:0 0 3px;letter-spacing:0}
@@ -23,6 +25,10 @@ nav[aria-label="看板视图"] button{min-height:44px}
 .filters>button,.date-controls>button{min-height:44px}
 .viewer-filter-fields{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:8px;flex:1 1 520px;min-width:0}
 .viewer-filter-fields input[type=search]{min-width:0}
+.project-scope,.detail-view-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0}
+.project-scope[hidden]{display:none}
+.project-scope span{overflow-wrap:anywhere}
+.project-scope a,.detail-view-links a{display:inline-flex;align-items:center;min-height:44px}
 .date-controls>select{width:auto}
 .date-controls strong{font-variant-numeric:tabular-nums}
 @media(max-width:640px){

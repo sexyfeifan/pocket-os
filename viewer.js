@@ -3,10 +3,15 @@
   const W = PocketWorkflow, S = PocketSchedule, T = PocketTimeline, $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
+  const viewKeys = ['overview','cards','calendar','panorama'];
+  const parameters = new URLSearchParams(window.location.search);
+  const requestedView = parameters.get('view');
+  const projectScope = parameters.get('project') || '';
   let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('pocket-view-prefs') || '{}'); } catch {}
-  let view = ['overview','cards','calendar','panorama'].includes(prefs.view) ? prefs.view : 'overview';
+  let view = viewKeys.includes(requestedView) ? requestedView : viewKeys.includes(prefs.view) ? prefs.view : 'overview';
   let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
+  let situatedProject = false;
   let dayShown = anchor, datesShown = '', topicSnapshot = '';
   let readFailures = 0, readRetry = null;
   const dateText = ranges => W.rangeText(ranges).replaceAll(`${today().slice(0,4)}-`, '');
@@ -21,12 +26,18 @@
   if (prefs.timelineRevision !== 198) $('zoom').value = '14';
   $('completed').checked = !!prefs.completed;
   const timelineStates = new Map(), timelineData = new Map();
+  function boardViewHref(key, project = '') {
+    const query = new URLSearchParams({ view: key });
+    if (project) query.set('project', project);
+    return '/view?' + query;
+  }
   function savePrefs() {
-    prefs = { view, completed: $('completed').checked, timelineRevision:198, panoramaSort };
+    prefs = { view: projectScope ? prefs.view : view, completed: $('completed').checked, timelineRevision:198, panoramaSort };
     ['search','phase','category','calendar-mode','zoom'].forEach(id => prefs[id] = $(id).value);
     try { localStorage.setItem('pocket-view-prefs', JSON.stringify(prefs)); } catch {}
   }
   function filtered() {
+    if (projectScope) return topics.filter(t => t.id === projectScope);
     const query = $('search').value.trim().toLowerCase(), phase = $('phase').value;
     return topics.filter(t => ($('completed').checked || phase === 'completed' || !t.completed)
       && (!$('category').value || t.category === $('category').value)
@@ -73,7 +84,8 @@
   }
   function timelinePanel(items, key, single = false) {
     const events = W.events(items,'0001-01-01','9999-12-31',true), bounds = T.bounds(events);
-    if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(single && bounds ? bounds.first : today(),innerWidth<=640?0:-3),fraction:0,top:0});
+    const initialDay = single && bounds ? bounds.first : projectScope ? anchor : today();
+    if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(initialDay,innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
     const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
     return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
@@ -186,21 +198,28 @@
   function render() {
     const scroll = document.querySelector('#content .calendar-scroll');
     const position = scroll ? [scroll.scrollLeft,scroll.scrollTop] : [0,0];
+    const items = filtered();
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
-    $('date-controls').hidden=!['calendar','panorama'].includes(view);
+    $('date-controls').hidden=!['calendar','panorama'].includes(view) || Boolean(projectScope && !items.length);
     $('calendar-mode').hidden=view!=='calendar'; $('zoom').hidden=view!=='panorama';
+    $('project-scope').hidden = !projectScope;
+    if (projectScope) {
+      $('project-scope-name').textContent = items[0] ? '仅查看：' + items[0].title : loaded ? '该项目当前未在只读看板展示' : '正在读取指定项目…';
+      $('clear-project-scope').href = boardViewHref(view);
+    }
 
     // 全屏+全景时间轴模式下隐藏筛选区域
     const isFullscreenPanorama = document.fullscreenElement && view === 'panorama';
     const filtersSection = document.querySelector('.filters');
     const header = document.querySelector('header');
     const nav = document.querySelector('nav');
-    if (filtersSection) filtersSection.style.display = isFullscreenPanorama ? 'none' : '';
+    if (filtersSection) filtersSection.style.display = isFullscreenPanorama || projectScope ? 'none' : '';
     if (header) header.style.display = isFullscreenPanorama ? 'none' : '';
     if (nav) nav.style.display = isFullscreenPanorama ? 'none' : '';
 
-    const items=filtered(); $('count').textContent=`${items.length} 个项目`;
-    $('content').innerHTML=items.length ? ({overview,cards,calendar,panorama}[view])(items) : `<p class="empty">${loaded?'没有符合条件的项目。可清除筛选，或在工作台创建项目。':'尚未获取数据，请检查连接后刷新。'}</p>`;
+    $('count').textContent=`${items.length} 个项目`;
+    const empty = loaded ? projectScope ? '可点击“显示全部项目”返回只读看板。' : '没有符合条件的项目。可清除筛选，或在工作台创建项目。' : '尚未获取数据，请检查连接后刷新。';
+    $('content').innerHTML=items.length ? ({overview,cards,calendar,panorama}[view])(items) : `<p class="empty">${empty}</p>`;
     const next=document.querySelector('#content .calendar-scroll');if(next){next.scrollLeft=position[0];next.scrollTop=position[1];}
     mountTimelines($('content'));
     if(detail && $('detail').open)renderDetail();
@@ -209,7 +228,7 @@
     const y=$('detail').scrollTop;
     if(detail.type==='topic') {
       const t=topics.find(t=>t.id===detail.id);
-      $('detail-content').innerHTML=t ? `<h2>${esc(t.title)}</h2>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p class="date">${t.publishDate?'发布 '+esc(t.publishDate):'发布日期未定'}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
+      $('detail-content').innerHTML=t ? `<h2>${esc(t.title)}</h2><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p class="date">${t.publishDate?'发布 '+esc(t.publishDate):'发布日期未定'}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
       <section><h3>全部制作节点</h3>${nodes(t)}</section><section><h3>准备事项</h3>${t.preparationTasks.length?t.preparationTasks.map(p=>`<p>${p.done?'✓':'○'} ${esc(p.text)}</p>`).join(''):'<p class="muted">暂无事项</p>'}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {
@@ -264,6 +283,15 @@
       if (changed) {
         topicSnapshot = snapshot;
         topics = data.topics;
+        if (projectScope && !situatedProject) {
+          const project = topics.find(t => t.id === projectScope);
+          if (project) {
+            situatedProject = true;
+            const planned = W.events([project], '0001-01-01', '9999-12-31', true).filter(e => !e.note);
+            const next = planned.find(e => e.end >= anchor);
+            anchor = next ? (next.start > anchor ? next.start : anchor) : planned[0]?.start || anchor;
+          }
+        }
         const category = $('category').value || prefs.category || '';
         $('category').innerHTML = '<option value="">全部分类</option>' + [...new Set(topics.map(t => t.category))].sort()
           .map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
@@ -292,7 +320,11 @@
       savePrefs();render();$('content').querySelector('[data-publish-sort]')?.focus({preventScroll:true});return;
     }
     if(target.dataset.timelineJump){jumpTimeline(target.closest('.timeline-panel').querySelector('[data-timeline-key]'),target.dataset.timelineJump);return;}
-    if(target.dataset.view){view=target.dataset.view;savePrefs();render();}
+    if(viewKeys.includes(target.dataset.view)){
+      view=target.dataset.view;
+      window.history.replaceState(null, '', boardViewHref(view,projectScope));
+      savePrefs();render();
+    }
     if(target.dataset.topic || target.dataset.day){detail={type:target.dataset.topic?'topic':'day',id:target.dataset.topic||target.dataset.day};if(!$('detail').open)$('detail').showModal();renderDetail();}
   });
   document.addEventListener('change',e=>{if(e.target.matches('[data-timeline-date]'))jumpTimeline(e.target.closest('.timeline-panel').querySelector('[data-timeline-key]'),e.target.value);});

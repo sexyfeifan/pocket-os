@@ -212,6 +212,11 @@
         <a class="workspace-view" href="/view" onclick="openReadonlyBoard(event)">只读看板</a>
       </nav>
     </header>
+    <nav class="workspace-readonly-views" aria-label="只读排期视图">
+      <span aria-hidden="true">只读排期</span>
+      <a href="/view?view=calendar" onclick="openReadonlyBoard(event)">周 / 月日历</a>
+      <a href="/view?view=panorama" onclick="openReadonlyBoard(event)">全景时间轴</a>
+    </nav>
     <div id="workflow-toolbar" class="workflow-toolbar">
       <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
       <select id="workbench-phase" class="form-control" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>

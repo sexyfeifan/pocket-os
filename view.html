@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
 <title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/viewer.css">
-<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/viewer.js"></script></head>
+<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/viewer.js"></script><script defer src="/viewer-export.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
@@ -24,9 +24,15 @@
 <button id="exit-fullscreen" type="button">退出全屏</button>
 <div class="heading viewer-heading">
   <div><h1>项目排期</h1><div class="viewer-status"><span id="connection" role="status">正在读取…</span><span id="version" class="muted"></span></div></div>
-  <div class="viewer-tools" role="group" aria-label="看板工具"><button id="refresh">刷新</button><button id="fullscreen">全屏</button><button id="sync-calendar" type="button" class="sync-btn">导出制作日历</button></div>
+  <div class="viewer-tools" role="group" aria-label="看板工具">
+    <button id="refresh">刷新</button><button id="fullscreen">全屏</button>
+    <button id="sync-calendar" type="button" class="sync-btn">导出制作日历</button>
+    <button id="export-view-image" type="button">导出图片</button>
+    <span id="export-image-status" role="status"></span>
+  </div>
 </div>
 <nav aria-label="看板视图"><button data-view="overview" aria-pressed="true">工作概览</button><button data-view="cards">项目卡片</button><button data-view="calendar">周 / 月日历</button><button data-view="panorama">全景时间轴</button></nav>
+<div id="project-scope" class="project-scope" hidden><span id="project-scope-name" role="status"></span><a id="clear-project-scope" class="edit-login" href="/view">显示全部项目</a></div>
 <section class="filters" aria-label="搜索与筛选">
 <div class="viewer-filter-fields">
 <input id="search" class="form-control" type="search" placeholder="搜索项目、节点或备注" aria-label="搜索项目、节点或备注">

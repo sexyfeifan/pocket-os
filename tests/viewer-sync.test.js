@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' } } = {}) {
+function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, query = '' } = {}) {
   const elements = new Map();
   const documentListeners = new Map();
   const intervals = new Map();
@@ -30,6 +30,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   content.querySelectorAll = selector => selector === '[data-timeline-key]' && content.innerHTML.includes('data-timeline-key="panorama"') ? [panorama] : [];
   content.querySelector = selector => selector === '[data-publish-sort]' ? sortButton : null;
   let storedPrefs = JSON.stringify(initialPrefs);
+  let currentViewAddress;
   const streams = [];
   class EventSource {
     static CLOSED = 2;
@@ -40,7 +41,8 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   }
   const context = vm.createContext({
     document: { hidden: false, getElementById: element, querySelector: () => null, querySelectorAll: () => [], addEventListener: (name, listener) => documentListeners.set(name, listener) },
-    window: { addEventListener() {} },
+    window: { location: { search: query }, history: { replaceState(_state, _title, address) { currentViewAddress = address; } }, addEventListener() {} },
+    URLSearchParams,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
     PocketCalendarDownload: { bind() {} }, EventSource, innerWidth: 1200,
@@ -67,7 +69,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
   }
   return {
-    element, intervals, timeouts, stream: streams[0], panorama, sortButton,
+    element, intervals, timeouts, stream: streams[0], panorama, sortButton, address: () => currentViewAddress,
     prefs: () => JSON.parse(storedPrefs),
     click: target => documentListeners.get('click')({ target: { closest: () => target } }),
     advance: milliseconds => { elapsed += milliseconds; },
@@ -146,4 +148,37 @@ test('全景标注发片日期并可反向排序，同日按项目名，未定�
   client.click({ dataset: { view: 'cards' }, hasAttribute: () => false });
   const cardHtml = client.element('content').innerHTML;
   assert.ok(cardHtml.indexOf('近期计划') < cardHtml.indexOf('最晚计划'));
+});
+
+test('直达周/月日历时项目范围只匹配公开项目 ID，并与常用筛选和视图隔离', async () => {
+  const selected = { ...fixture('同名项目'), completed: true };
+  const other = { ...fixture('同名项目'), id: 'other-project' };
+  const client = viewer([{ topics: [selected, other] }], {
+    query: '?view=calendar&project=fictional-project',
+    initialPrefs: { view: 'cards', search: '保存的筛选条件' }
+  });
+  await settle();
+  assert.match(client.element('content').innerHTML, /month-grid/);
+  assert.match(client.element('content').innerHTML, /data-topic="fictional-project"/);
+  assert.doesNotMatch(client.element('content').innerHTML, /data-topic="other-project"/);
+  assert.equal(client.element('project-scope-name').textContent, '仅查看：同名项目');
+  assert.equal(client.element('clear-project-scope').href, '/view?view=calendar');
+
+  client.click({ dataset: { view: 'panorama' }, hasAttribute: () => false });
+  assert.equal(client.address(), '/view?view=panorama&project=fictional-project');
+  assert.equal(client.prefs().view, 'cards');
+  assert.equal(client.prefs().search, '保存的筛选条件');
+  assert.match(client.panorama.innerHTML, /data-topic="fictional-project"/);
+  assert.doesNotMatch(client.panorama.innerHTML, /data-topic="other-project"/);
+});
+
+test('不可见项目的直达范围不会展开所有项目，未知视图回到普通偏好', async () => {
+  const unavailable = viewer([{ topics: [fixture('仍在看板的其他项目')] }], { query: '?view=panorama&project=not-public' });
+  const fallback = viewer([{ topics: [fixture('按偏好查看')] }], { query: '?view=invalid' });
+  await settle();
+  assert.doesNotMatch(unavailable.element('content').innerHTML, /仍在看板的其他项目|data-timeline-key/);
+  assert.equal(unavailable.element('project-scope-name').textContent, '该项目当前未在只读看板展示');
+  assert.equal(unavailable.element('clear-project-scope').href, '/view?view=panorama');
+  assert.match(fallback.element('content').innerHTML, /class="cards"/);
+  assert.equal(fallback.element('project-scope').hidden, true);
 });

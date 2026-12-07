@@ -6,10 +6,10 @@
 
 | 版本 | 来源 | 适用场景 |
 | --- | --- | --- |
-| 源码 **v1.9.31** | `main` 或 GitHub 标签 `v1.9.31` | 从源码构建及验证当前版本。 |
-| Docker 镜像 **1.9.31** | `sexyfeifan/pocket-os:1.9.31`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
+| 源码 **v1.9.32** | `main` 或 GitHub 标签 `v1.9.32` | 从源码构建及验证当前版本。 |
+| Docker 镜像 **1.9.32** | `sexyfeifan/pocket-os:1.9.32`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
 
-功能、权限和配置说明以 v1.9.31 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
+功能、权限和配置说明以 v1.9.32 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
 
 ## 功能特性
 
@@ -34,23 +34,23 @@
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.31 .
+docker build -t pocket-os:1.9.32 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.31
+  pocket-os:1.9.32
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.31`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.32`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.31
+    image: sexyfeifan/pocket-os:1.9.32
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -79,13 +79,13 @@ docker compose up -d
 docker run -d -p 8080:8080 --name pocket-os \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.31
+  sexyfeifan/pocket-os:1.9.32
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.31 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.32 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -100,7 +100,7 @@ POCKET_OS_PASSWORD=local-test-password npm start
 docker run -d -p 8080:8080 --name pocket-os \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.31
+  sexyfeifan/pocket-os:1.9.32
 ```
 
 ### 威联通 QTS
@@ -109,7 +109,7 @@ docker run -d -p 8080:8080 --name pocket-os \
 docker run -d -p 8080:8080 --name pocket-os \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.31
+  sexyfeifan/pocket-os:1.9.32
 ```
 
 ## Canbox 通告集成
@@ -161,7 +161,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 ## 工作台与只读看板（v1.9.9）
 
 - 工作台：`/admin`；只读入口：`/` 和 `/view`，旧 `/canbox` 地址兼容。
-- 看板包含工作概览、项目卡片、周/月日历、全景时间轴与只读详情。只有查看、搜索、筛选和全屏操作；无编辑、删除、勾选完成或拖拽改期功能。
+- 看板包含工作概览、项目卡片、周/月日历、全景时间轴与只读详情。支持查看、搜索、筛选、全屏和图片导出。
 - 看板通过独立只读 API 和 SSE 获取服务器已保存的数据，不读取管理设置、密钥、导入原文和历史快照。失败时保留旧画面并显示断线提示。
 - 项目状态（筹备、制作中、待反馈、已完成）与排期状态独立。点击“确认当前排期”只确认已安排的日期；改期会撤回确认，不会重排。
 - 新建可选口播、商业拍摄、短视频模板，也可把现有工序结构保存为模板。复制项目默认清空日期、完成状态、备注和通告绑定。
@@ -239,6 +239,12 @@ docker compose up -d pocket-os
 | `POCKET_OS_PUBLIC_VIEW` | `true` | 查看密码留空时允许匿名查看；设为 `false` 使用管理密码保护看板 |
 | `POCKET_OS_API_RATE_LIMIT` | `240` | 常规 API 每个连接来源每分钟的请求数上限。反向代理后可能共享配额；飞书 Agent 接口仍使用独立限流 |
 
+## 浏览排期与导出看板图片
+
+工作台页眉的「只读排期」提供周／月日历和全景时间轴入口。打开只读项目详情也可跳到该项目的日历或全景，清除项目范围即可恢复全局浏览。
+
+在只读看板点击「导出图片」可下载当前视图的 PNG，保留当前筛选结果。滚动的日历和时间轴使用当前可见窗口，便于只分享需要的日期范围。
+
 ## 导出到 Apple 日历
 
 点击工作台的「导出日历」或只读看板的「导出制作日历」，选择日期范围，下载 `.ics` 文件，然后用 Apple 日历打开导入。文件是导出时的快照。工作台导出包含日期备注，只读看板导出只包含制作节点。暂停、延期和等待反馈的节点需要先在 Pocket OS 确认安排，才会重新纳入导出。
@@ -266,8 +272,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.31`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.29 → 1.9.30 → 1.9.31`
+- 当前版本：`1.9.32`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.30 → 1.9.31 → 1.9.32`
 
 ## 检查与发布
 
