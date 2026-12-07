@@ -38,7 +38,7 @@ h1 {
 
 #preview-scope, #preview-range { margin: 2px 0 0; overflow-wrap: anywhere; }
 #preview-scope { font-weight: 600; }
-#preview-range, #preview-status { color: var(--preview-muted); }
+#preview-range, #preview-status, #preview-scroll-help { color: var(--preview-muted); }
 #preview-range { font-variant-numeric: tabular-nums; }
 
 .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -88,6 +88,7 @@ h1 {
 }
 
 .preview-image-frame[data-size="original"] img { max-width: none; }
+.preview-image-frame[data-layout="panorama"][data-size="original"] { max-block-size: 75dvh; }
 
 @media (max-width: 520px) {
   .preview-heading { align-items: start; }

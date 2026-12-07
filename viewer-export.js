@@ -40,14 +40,31 @@ const PocketScheduleImageExport = (() => {
     };
   }
 
-  function defaultDates(projects, projectScoped) {
-    if (projectScoped) {
-      const scheduled = W.events(projects, '0001-01-01', '9999-12-31', true).filter(event => !event.note);
-      const bounds = T.bounds(scheduled);
-      if (bounds) return [bounds.first, bounds.last];
+  function fullDates(projects) {
+    const dated = W.events(projects, '0001-01-01', '9999-12-31', true);
+    const scheduled = dated.filter(event => !event.note);
+    for (const { publishDate } of projects) {
+      if (S.validDate(publishDate)) scheduled.push({ start: publishDate, end: publishDate });
     }
+    const bounds = T.bounds(scheduled.length ? scheduled : dated);
+    if (bounds) return [bounds.first, bounds.last];
     const today = W.day();
-    return [today, T.add(today, 13)];
+    return [today, today];
+  }
+
+  function exportEvents(projects, from, to, complete) {
+    const events = W.events(projects, from, to, true);
+    if (complete) {
+      for (const project of projects) {
+        for (const step of project.productionSteps || []) {
+          if (S.ranges(step).length) continue;
+          const status = W.stepState(project, step);
+          events.push({ topicId: project.id, key: step.key, name: step.name, undated: true,
+            start: '', end: '', status, statusLabel: W.stateLabels[status] });
+        }
+      }
+    }
+    return events;
   }
 
   function bind({ projects, projectScoped }) {
@@ -57,8 +74,9 @@ const PocketScheduleImageExport = (() => {
     const form = dialog.querySelector('form');
     const start = form.elements.namedItem('from');
     const end = form.elements.namedItem('to');
+    const layout = form.elements.namedItem('layout');
     const actions = form.querySelectorAll('button[name=action]');
-    let scopeKey;
+    let defaults;
     let opening = 0;
     let exporting = false;
 
@@ -72,15 +90,13 @@ const PocketScheduleImageExport = (() => {
     }
 
     document.addEventListener('click', event => {
-      if (!event.target.closest('#export-view-image, [data-schedule-image-export]') || dialog.open) return;
+      const trigger = event.target.closest('#export-view-image, [data-schedule-image-export]');
+      if (!trigger || dialog.open) return;
       const items = projects();
-      const scoped = projectScoped();
-      const key = scoped ? 'project:' + (items[0]?.id || '') : 'workbench';
       opening++;
-      if (key !== scopeKey || !start.value || !end.value) {
-        [start.value, end.value] = defaultDates(items, scoped);
-        scopeKey = key;
-      }
+      defaults = fullDates(items);
+      [start.value, end.value] = defaults;
+      layout.value = trigger.dataset.scheduleImageLayout === 'panorama' ? 'panorama' : 'table';
       showScope(items);
       status.textContent = items.length ? '' : '当前没有可导出的项目。请检查搜索或筛选条件。';
       dialog.showModal();
@@ -90,21 +106,27 @@ const PocketScheduleImageExport = (() => {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (exporting) return;
+      const items = projects();
+      showScope(items);
+      if (!items.length) {
+        status.textContent = '当前没有可导出的项目。请检查搜索或筛选条件。';
+        return;
+      }
+      const bounds = fullDates(items);
+      if (start.value === defaults[0] && end.value === defaults[1]) {
+        defaults = bounds;
+        [start.value, end.value] = defaults;
+      }
       const from = start.value;
       const to = end.value;
       if (!S.validDate(from) || !S.validDate(to) || to < from) {
         status.textContent = '请选择有效日期，结束日期不能早于开始日期。';
         return;
       }
-      const renderer = typeof PocketScheduleImage === 'undefined' ? null : PocketScheduleImage;
+      const panorama = layout.value === 'panorama';
+      const renderer = panorama ? window.PocketSchedulePanorama : window.PocketScheduleImage;
       if (!renderer) {
         status.textContent = '图片组件加载失败，请刷新后重试。';
-        return;
-      }
-      const items = projects();
-      showScope(items);
-      if (!items.length) {
-        status.textContent = '当前没有可导出的项目。请检查搜索或筛选条件。';
         return;
       }
 
@@ -112,7 +134,8 @@ const PocketScheduleImageExport = (() => {
       const wantsPreview = event.submitter?.value !== 'download';
       const exportScope = scopeText(items);
       const name = projectScoped() ? items[0].title.replace(/[\\/:*?"<>|]/g, '-') : '全部筛选项目';
-      const filename = ['Pocket OS', name, from, to].join('_') + '.png';
+      const parts = panorama ? ['Pocket OS', '连续时间轴', name] : ['Pocket OS', name];
+      const filename = [...parts, from, to].join('_') + '.png';
       let sendPreview;
       exporting = true;
       showScope(items);
@@ -120,9 +143,9 @@ const PocketScheduleImageExport = (() => {
       try {
         // Open within the form gesture so mobile browsers allow the preview tab.
         if (wantsPreview) sendPreview = openPreview();
-        const events = W.events(items, from, to, true);
-        const png = await renderer.render({ start: from, end: to, topics: items, events });
-        if (sendPreview) await sendPreview({ type: 'pocket-schedule-preview-result', blob: png, filename, scope: exportScope, from, to });
+        const events = exportEvents(items, from, to, from <= bounds[0] && to >= bounds[1]);
+        const png = await renderer.render({ start: from, end: to, topics: items, events, today: W.day() });
+        if (sendPreview) await sendPreview({ type: 'pocket-schedule-preview-result', blob: png, filename, scope: exportScope, from, to, layout: panorama ? 'panorama' : 'table' });
         else if (dialog.open && request === opening) download(png, filename);
         if (dialog.open && request === opening) status.textContent = wantsPreview ? '排期表已在新页打开。' : '排期表 PNG 已生成。';
       } catch (error) {

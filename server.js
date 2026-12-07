@@ -40,7 +40,7 @@ const viewPaths = new Set([
   '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/events', '/api/view/calendar.ics',
   '/ai', '/ai-guide.css', '/ai-guide.js',
   '/schedule.js', '/workflow.js', '/timeline.js', '/viewer.js', '/viewer.css', '/forms.css', '/publish-badge.css', '/calendar-download.js',
-  '/viewer-export.js', '/schedule-image.js', '/html2canvas.min.js',
+  '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/html2canvas.min.js',
   '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css',
   '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico',
   ...platformIcons.map(icon => '/icons/' + icon + '-64.png')
@@ -159,7 +159,7 @@ app.get('/ai', (req, res) => {
 for (const file of ['ai-guide.css','ai-guide.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));

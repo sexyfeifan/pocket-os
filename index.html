@@ -3801,7 +3801,8 @@
     </div>
     <form novalidate>
       <p id="export-image-scope"></p>
-      <p id="export-image-help" class="workflow-help">按所选日期绘制排期表。筛选范围内没有排期的项目也会列出。</p>
+      <p id="export-image-help" class="workflow-help">默认覆盖完整排期，并列出未排期节点。缩短日期范围时只显示范围内的安排。</p>
+      <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option></select></label>
       <div class="form-grid" aria-describedby="export-image-help">
         <label class="form-field">开始日期 <input name="from" type="date" class="form-control" required></label>
         <label class="form-field">结束日期 <input name="to" type="date" class="form-control" required></label>
@@ -3815,6 +3816,7 @@
   </dialog>
   <script src="/calendar-download.js"></script>
   <script src="/schedule-image.js"></script>
+  <script src="/schedule-panorama.js"></script>
   <script src="/viewer-export.js"></script>
   <script>
     PocketCalendarDownload.bind(document.getElementById('sync-dialog'), document.getElementById('sync-calendar'), '/api/calendar.ics');

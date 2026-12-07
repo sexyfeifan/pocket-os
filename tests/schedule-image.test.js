@@ -69,6 +69,34 @@ test('PNG renders all passed projects and inclusive dates, independently of any 
   assert(bars[1].y > bars[0].y);
 });
 
+test('complete PNG keeps undated and skipped nodes with text but no timeline bars', async () => {
+  const { text, bars, labels, rowDividers } = await renderToRecordingCanvas({
+    start: '2026-12-04', end: '2027-01-08',
+    topics: [{ id: 'a', title: '完整排期' }, { id: 'b', title: '全部待排' }],
+    events: [
+      { topicId: 'a', key: 'shoot', name: '拍摄', start: '2026-12-04', end: '2026-12-05', statusLabel: '已确认完成' },
+      { topicId: 'a', key: 'shoot', name: '拍摄', start: '2026-12-20', end: '2026-12-21', statusLabel: '已确认完成' },
+      { topicId: 'a', key: 'note', name: '发布前提醒', start: '2027-01-07', end: '2027-01-07', note: true },
+      { topicId: 'a', key: 'outline', name: '大纲', start: '', end: '', undated: true, status: 'undated', statusLabel: '未设置日期' },
+      { topicId: 'a', key: 'skip', name: '跳过节点', start: '', end: '', undated: true, status: 'skipped', statusLabel: '不适用' },
+      { topicId: 'b', key: 'review', name: '审片', start: '', end: '', undated: true, status: 'waiting', statusLabel: '等待反馈' }
+    ]
+  });
+
+  for (const date of ['2026-12-04 至 2026-12-05', '2026-12-20 至 2026-12-21']) {
+    assert(text.join('').includes(`${date} · 已确认完成`), date);
+  }
+  for (const label of ['备注 · 发布前提醒', '大纲', '未排期', '跳过节点', '不适用', '审片', '未排期 · 等待反馈']) {
+    assert(text.includes(label), label);
+  }
+  assert.equal(text.filter(label => label === '拍摄').length, 2);
+  assert(!text.includes('所选日期内暂无安排'));
+  assert(!text.includes('未排期 · 未设置日期'));
+  assert.equal(bars.length, 3);
+  const pending = labels.find(label => label.value === '未排期 · 等待反馈');
+  assert(pending.y > rowDividers[0] && pending.y + 12 < rowDividers[1]);
+});
+
 test('PNG puts each full publish date on one prominent line within its own project group', async () => {
   const { labels, plaques, rowDividers } = await renderToRecordingCanvas({
     start: '2027-01-01', end: '2027-01-01',

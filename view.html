@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FAF7F2">
 <title>Pocket OS · 只读看板</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/view.webmanifest"><link rel="stylesheet" href="/forms.css"><link rel="stylesheet" href="/publish-badge.css"><link rel="stylesheet" href="/viewer.css">
-<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/viewer-export.js"></script><script defer src="/viewer.js"></script></head>
+<script defer src="/schedule.js"></script><script defer src="/workflow.js"></script><script defer src="/timeline.js"></script><script defer src="/calendar-download.js"></script><script defer src="/schedule-image.js"></script><script defer src="/schedule-panorama.js"></script><script defer src="/viewer-export.js"></script><script defer src="/viewer.js"></script></head>
 <body>
 <header class="viewer-header">
   <div class="brand"><span class="brand-icon" aria-hidden="true">P</span><strong>Pocket OS</strong><span class="badge">只读</span></div>
@@ -24,7 +24,8 @@
   <div class="form-heading"><h2 id="image-export-title">导出排期表 PNG</h2><button type="button" class="form-close" data-image-close>关闭</button></div>
   <form class="sync-content" novalidate>
     <p id="export-image-scope"></p>
-    <p class="help" id="export-image-help">按所选日期绘制排期表。选择在新页查看，或直接下载 PNG。</p>
+    <p class="help" id="export-image-help">默认覆盖完整排期，并列出未排期节点。缩短日期范围时只显示范围内的安排。</p>
+    <label class="form-field">图片版式 <select class="form-control" name="layout"><option value="table">排期明细表</option><option value="panorama">连续时间轴</option></select></label>
     <div class="form-grid" aria-describedby="export-image-help">
       <label class="form-field">开始日期 <input class="form-control" name="from" type="date" required></label>
       <label class="form-field">结束日期 <input class="form-control" name="to" type="date" required></label>

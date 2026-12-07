@@ -7,6 +7,7 @@
   const range = document.getElementById('preview-range');
   const frame = document.getElementById('preview-image-frame');
   const image = document.getElementById('preview-image');
+  const scrollHelp = document.getElementById('preview-scroll-help');
   const scale = document.getElementById('preview-scale');
   const download = document.getElementById('preview-download');
   const actions = document.getElementById('preview-actions');
@@ -19,9 +20,15 @@
     window.opener = null;
   }
 
+  function showOriginal(originalSize) {
+    frame.dataset.size = originalSize ? 'original' : 'fit';
+    scale.setAttribute('aria-pressed', String(originalSize));
+    scrollHelp.hidden = !originalSize || frame.dataset.layout !== 'panorama';
+  }
+
   function receive(event) {
     if (event.origin !== origin || event.source !== opener || !event.data) return;
-    const { type, blob, filename, scope: scopeLabel, from, to, message } = event.data;
+    const { type, blob, filename, scope: scopeLabel, from, to, message, layout } = event.data;
     if (type !== 'pocket-schedule-preview-result' && type !== 'pocket-schedule-preview-error') return;
     disconnect();
     if (type === 'pocket-schedule-preview-error') {
@@ -45,6 +52,8 @@
     image.addEventListener('load', () => {
       download.href = imageUrl;
       download.download = typeof filename === 'string' && filename ? filename : 'Pocket OS-排期表.png';
+      frame.dataset.layout = layout === 'panorama' ? 'panorama' : 'table';
+      showOriginal(layout === 'panorama');
       actions.hidden = false;
       frame.hidden = false;
       status.hidden = true;
@@ -57,11 +66,7 @@
     image.src = imageUrl;
   }
 
-  scale.addEventListener('click', () => {
-    const originalSize = frame.dataset.size !== 'original';
-    frame.dataset.size = originalSize ? 'original' : 'fit';
-    scale.setAttribute('aria-pressed', String(originalSize));
-  });
+  scale.addEventListener('click', () => showOriginal(frame.dataset.size !== 'original'));
 
   window.addEventListener('pagehide', event => {
     if (!event.persisted && imageUrl) URL.revokeObjectURL(imageUrl);

@@ -113,24 +113,34 @@
     lines.forEach((value, index) => text(ctx, value, x, y + index * lineHeight, style, color));
   }
 
+  function eventDetails(event) {
+    if (event.undated) {
+      if (event.status === 'skipped') return '不适用';
+      if (event.status === 'delayed' && event.statusLabel) return event.statusLabel;
+      return event.status !== 'undated' && event.statusLabel ? `未排期 · ${event.statusLabel}` : '未排期';
+    }
+    const dates = event.start === event.end ? event.start : `${event.start} 至 ${event.end}`;
+    return `${event.original ? '原计划 ' : ''}${dates}${event.statusLabel ? ` · ${event.statusLabel}` : ''}`;
+  }
+
   function eventRows(ctx, events, start, end) {
-    return events.filter(event => Schedule.validDate(event.start) && Schedule.validDate(event.end)
+    const scheduled = events.filter(event => !event.undated && Schedule.validDate(event.start) && Schedule.validDate(event.end)
         && event.start <= event.end && event.start <= end && event.end >= start)
-      .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
-      .map(event => {
-        const dates = event.start === event.end ? event.start : `${event.start} 至 ${event.end}`;
-        const details = `${event.original ? '原计划 ' : ''}${dates}${event.statusLabel ? ` · ${event.statusLabel}` : ''}`;
-        const name = event.note ? `备注 · ${event.name}` : event.name;
-        const labelLines = wrap(ctx, name || '制作节点', nodeWidth - 24, fonts.label);
-        const metaLines = wrap(ctx, details, nodeWidth - 24, fonts.small);
-        return {
-          event, labelLines, metaLines,
-          startIndex: dateNumber(event.start < start ? start : event.start) - dateNumber(start),
-          endIndex: dateNumber(event.end > end ? end : event.end) - dateNumber(start),
-          continuesBefore: event.start < start, continuesAfter: event.end > end,
-          height: 14 + labelLines.length * 17 + metaLines.length * 14
-        };
-      });
+      .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+    const unscheduled = events.filter(event => event.undated);
+    return [...scheduled, ...unscheduled].map(event => {
+      const name = event.note ? `备注 · ${event.name}` : event.name;
+      const labelLines = wrap(ctx, name || '制作节点', nodeWidth - 24, fonts.label);
+      const metaLines = wrap(ctx, eventDetails(event), nodeWidth - 24, fonts.small);
+      const row = { event, labelLines, metaLines, height: 14 + labelLines.length * 17 + metaLines.length * 14 };
+      if (event.undated) return row;
+      return {
+        ...row,
+        startIndex: dateNumber(event.start < start ? start : event.start) - dateNumber(start),
+        endIndex: dateNumber(event.end > end ? end : event.end) - dateNumber(start),
+        continuesBefore: event.start < start, continuesAfter: event.end > end
+      };
+    });
   }
 
   function projectRows(ctx, topics, events, start, end) {
@@ -242,7 +252,7 @@
         if (row.event) {
           drawLines(ctx, row.labelLines, nodeX + 12, rowTop + 7, fonts.label, colors.ink, 17);
           drawLines(ctx, row.metaLines, nodeX + 12, rowTop + 7 + row.labelLines.length * 17, fonts.small, colors.muted, 14);
-          drawBar(ctx, row, timelineX, rowTop, axis.dayWidth, right);
+          if (!row.event.undated) drawBar(ctx, row, timelineX, rowTop, axis.dayWidth, right);
         } else {
           text(ctx, '所选日期内暂无安排', nodeX + 12, rowTop + 15, fonts.body, colors.muted);
         }
@@ -303,5 +313,11 @@
     }
   }
 
-  return { render };
+  return {
+    render,
+    canvas: {
+      dateAxis, wrap, fill, text, drawLines, rounded, drawPublishBadge, continuation, eventDetails, fonts, colors,
+      projectWidth, projectPadding, projectLineHeight, margin, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight
+    }
+  };
 });
