@@ -629,7 +629,7 @@ globalThis.PocketStaffUI = (() => {
   });
 
   document.addEventListener('focusin', ({ target }) => {
-    if (modal?.kind !== 'roster' || working) return;
+    if (modal?.kind !== 'roster' || working || target.closest('.staff-roster-actions')) return;
     const row = target.closest('[data-staff-roster-role]');
     for (const candidateList of modalRoot().querySelectorAll('.staff-roster-candidates:not([hidden])')) {
       if (!row?.contains(candidateList)) candidateList.hidden = true;
