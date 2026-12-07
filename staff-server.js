@@ -13,21 +13,20 @@ const MAX_PREVIEWS = 256;
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
 const personId = () => 'person_' + randomUUID();
 const stateEpoch = state => state.settingsEpoch ?? null;
+const isGeneratedRole = key => typeof key === 'string' && /^custom_\d+_\d+$/.test(key);
+const hasGeneratedRoles = row => [row?.customFields, row?.legacyFields].some(fields =>
+  fields && typeof fields === 'object' && Object.keys(fields).some(isGeneratedRole));
 
-function canboxDate(config, date, password) {
-  const source = Staff.sourceString(config?.url);
-  const target = new URL(source + '/api/schedules');
-  target.searchParams.set('startDate', date);
-  target.searchParams.set('endDate', date);
+function canboxJson(config, target, password, timeout = 10000) {
   const headers = { Accept: 'application/json' };
   if (password) {
     if (typeof password !== 'string' || password.length > 512 || /[\r\n]/.test(password)) Staff.fail('通告系统凭证格式无效');
     headers['X-Admin-Password'] = password;
   }
   const client = target.protocol === 'https:' ? https : http;
-  const rows = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const failure = (message, status = 502) => reject(Object.assign(new Error(message), { status }));
-    const request = client.get(target, { headers, rejectUnauthorized: !config.allowSelfSigned, signal: AbortSignal.timeout(10000) }, response => {
+    const request = client.get(target, { headers, rejectUnauthorized: !config.allowSelfSigned, signal: AbortSignal.timeout(timeout) }, response => {
       if (response.statusCode !== 200) {
         response.resume();
         return failure(response.statusCode === 401 || response.statusCode === 403
@@ -43,20 +42,40 @@ function canboxDate(config, date, password) {
         } else chunks.push(chunk);
       });
       response.on('end', () => {
-        try {
-          const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
-              Object.entries(payload).some(([day, notices]) => !Schedule.validDate(day) || !Array.isArray(notices))) {
-            return failure('通告系统响应格式无效');
-          }
-          resolve(payload[date] || []);
-        } catch { failure('通告系统响应格式无效'); }
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch { failure('通告系统响应格式无效'); }
       });
       response.on('error', () => failure('通告系统响应中断'));
     });
     request.on('error', error => failure(error.code === 'ABORT_ERR' ? '通告系统读取超时' : '无法连接通告系统'));
   });
-  return rows.then(items => ({ source, items }));
+}
+
+async function canboxDate(config, date, password) {
+  const source = Staff.sourceString(config?.url);
+  const target = new URL(source + '/api/schedules');
+  target.searchParams.set('startDate', date);
+  target.searchParams.set('endDate', date);
+  const payload = await canboxJson(config, target, password);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      Object.entries(payload).some(([day, notices]) => !Schedule.validDate(day) || !Array.isArray(notices))) {
+    Staff.fail('通告系统响应格式无效', 502);
+  }
+  const items = payload[date] || [];
+  if (items.length > 500) Staff.fail('通告系统返回的日程过多', 502);
+  const extraRoles = { keys: new Map(), unavailable: new Set() };
+  if (items.some(hasGeneratedRoles)) {
+    const settings = await canboxJson(config, new URL(source + '/api/settings'), password, 3000).catch(() => null);
+    for (const { key, label } of Staff.roles.filter(role => ['editing', 'color'].includes(role.key))) {
+      if (!Array.isArray(settings?.roleCategories)) extraRoles.unavailable.add(key);
+      else {
+        const matches = new Set(settings.roleCategories.filter(role => role?.label === label && isGeneratedRole(role.key)).map(role => role.key));
+        if (matches.size === 1) extraRoles.keys.set(key, matches.values().next().value);
+        if (matches.size > 1) extraRoles.unavailable.add(key);
+      }
+    }
+  }
+  return { source, items, extraRoles };
 }
 
 function legacyMatch(topic, source, id) {
@@ -92,7 +111,8 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
   });
 
   const getStaff = state => Staff.normalize(state.settings?.staff);
-  const snapshot = (state, staff, extra = {}) => ({ ...staff, epoch: stateEpoch(state), roles: Staff.roles, ...extra });
+  const snapshot = (state, staff, extra = {}) => ({ ...staff, epoch: stateEpoch(state), roles: Staff.roles,
+    legacyRoles: Staff.legacyRoles, ...extra });
 
   function checkRevision(input, state, staff) {
     if (input?.revision !== staff.revision || input?.epoch !== stateEpoch(state)) {
@@ -136,9 +156,8 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
     });
     const config = state.settings?.canbox;
     if (!config?.url) Staff.fail('请先配置拍摄通告地址');
-    const { source, items } = await canboxDate(config, date, password);
-    if (items.length > 500) Staff.fail('通告系统返回的日程过多', 502);
-    const notices = items.map(item => Staff.normalizeNotice(item, source, date)).filter(Boolean);
+    const { source, items, extraRoles } = await canboxDate(config, date, password);
+    const notices = items.map(item => Staff.normalizeNotice(item, source, date, hasGeneratedRoles(item) ? extraRoles : undefined)).filter(Boolean);
     // A missing notice is only actionable if this project already linked it on this day.
     const known = [...project.bindings, ...(Staff.own(project.days, date)?.imports || [])];
     for (const item of known) {

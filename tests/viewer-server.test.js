@@ -34,7 +34,7 @@ test.before(async()=>{
 test.after(async()=>{await stopServer();if(dir)await fs.rm(dir,{recursive:true,force:true});});
 test('只读入口要求身份，管理凭证与查看凭证隔离',async()=>{
   assert.equal((await fetch(base+'/view')).status,401);
-  for (const route of aiGuideRoutes) {
+  for (const route of [...aiGuideRoutes, '/api/view/staff']) {
     assert.equal((await fetch(base + route)).status, 401, route);
     assert.equal((await request(route)).status, 200, route);
   }
@@ -153,7 +153,7 @@ test('关闭公开看板仍可保护首页，默认首页只读，编辑始终�
   let status = await (await request('/api/access', 'editor')).json();
   assert.deepEqual(status, { protected: true, viewerEnabled: false, publicView: false });
   const path = '/api/view/calendar.ics?from=2026-12-30&to=2027-01-03';
-  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/api/view/events', path, ...aiGuideRoutes]) {
+  for (const route of ['/', '/view', '/canbox', '/api/view/data', '/api/view/staff', '/api/view/events', path, ...aiGuideRoutes]) {
     assert.equal((await fetch(base + route)).status, 401, route);
   }
   assert.equal((await request('/view', 'editor')).status, 200);
@@ -281,6 +281,18 @@ test('项目延期从默认看板和日历消失，旧页保存与恢复都保�
   assert.equal(response.status, 200);
   const original = (await response.json()).topic;
   assert((await publicTopics()).some(t => t.id === seed.id));
+  const directory = await (await request('/api/staff', 'editor')).json();
+  response = await request('/api/staff/projects/' + seed.id, 'editor', 'PUT', {
+    revision: directory.revision, epoch: directory.epoch, date: '2030-05-02',
+    assignments: { audio: ['new_schedule_sample'] }, newPeople: [{ id: 'new_schedule_sample', name: '看板收音样例' }]
+  });
+  assert.equal(response.status, 200);
+  const publicStaff = async () => (await (await fetch(base + '/api/view/staff')).json()).projects;
+  assert.deepEqual((await publicStaff())[seed.id], {
+    team: [], days: [{ date: '2030-05-02', roles: [{ role: 'audio', label: '声音', people: ['看板收音样例'] }] }]
+  });
+  assert.equal((await fetch(base + '/api/staff')).status, 401);
+  assert.doesNotMatch(JSON.stringify(await publicTopics('?download=1')), /看板收音样例/);
   let privateTopic = { ...original, projectDeferred: defer };
   response = await update(privateTopic);
   assert.equal(response.status, 200);
@@ -304,6 +316,7 @@ test('项目延期从默认看板和日历消失，旧页保存与恢复都保�
   assert.equal((await update({ ...privateTopic, projectDeferred: { at: '2030-02-31T13:00:00.000Z', reason: '' } })).status, 400);
 
   for (const query of ['', '?download=1']) assert(!(await publicTopics(query)).some(t => t.id === seed.id));
+  assert.equal(Object.hasOwn(await publicStaff(), seed.id), false);
   assert.equal((await fetch(base + '/api/view/calendar.ics' + bookingWindow)).status, 404);
   const adminCalendar = await (await request('/api/calendar/events' + bookingWindow, 'editor')).json();
   assert.equal(adminCalendar.total, 0);

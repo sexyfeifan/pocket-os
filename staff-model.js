@@ -4,12 +4,15 @@ const Schedule = require('./schedule');
 const Canbox = require('./canbox-model');
 
 const roles = [
-  { key: 'design', label: '设计' }, { key: 'director', label: '导演' },
-  { key: 'production', label: '制片' }, { key: 'photographer', label: '摄影' },
-  { key: 'audio', label: '录音' }, { key: 'rd', label: '研发' },
-  { key: 'operational', label: '运营' }, { key: 'business', label: '商务' }
+  { key: 'director', label: '导演' }, { key: 'production', label: '制片' },
+  { key: 'photographer', label: '摄影' }, { key: 'audio', label: '声音' }, { key: 'rd', label: '研发' },
+  { key: 'operational', label: '运营' }, { key: 'business', label: '商务' },
+  { key: 'editing', label: '剪辑' }, { key: 'color', label: '调色' }
 ];
-const roleKeys = new Set(roles.map(role => role.key));
+const legacyRoles = [{ key: 'design', label: '设计' }];
+const storedRoles = [...roles, ...legacyRoles];
+const roleKeys = new Set(storedRoles.map(role => role.key));
+const planBStandardRoles = new Set(['director', 'production', 'photographer', 'audio', 'rd', 'operational', 'business']);
 const MAX_PEOPLE = 5000;
 const MAX_DAYS = 3660;
 const MAX_ASSIGNMENTS = 200;
@@ -38,13 +41,13 @@ const noticeKey = ({ source, noticeId, date }) => JSON.stringify([source, notice
 
 function roleList(values = []) {
   if (!Array.isArray(values) || values.some(value => !roleKeys.has(value))) fail('工作人员岗位无效');
-  return roles.map(role => role.key).filter(key => values.includes(key));
+  return storedRoles.map(role => role.key).filter(key => values.includes(key));
 }
 
 function assignments(value, ids) {
   if (!isRecord(value) || Object.keys(value).some(key => !roleKeys.has(key))) fail('工作人员名单格式无效');
   const result = {};
-  for (const { key } of roles) {
+  for (const { key } of storedRoles) {
     if (!Object.hasOwn(value, key)) continue;
     const list = value[key];
     if (!Array.isArray(list) || list.length > MAX_ASSIGNMENTS || list.some(id => !ids.has(id))) fail('名单包含无效人员');
@@ -84,7 +87,7 @@ function normalize(value) {
         const roster = assignments(item.assignments, ids);
         const sourceNames = {};
         if (item.sourceNames !== undefined && !isRecord(item.sourceNames)) fail('通告来源姓名格式无效');
-        for (const { key } of roles) {
+        for (const { key } of storedRoles) {
           const names = own(item.sourceNames, key);
           if (names === undefined) continue;
           if (!Array.isArray(names) || names.length !== (roster[key]?.length || 0)) fail('通告来源与工作人员名单不匹配');
@@ -103,7 +106,7 @@ function normalize(value) {
 }
 
 function rememberRoles(people, roster) {
-  for (const { key } of roles) {
+  for (const { key } of storedRoles) {
     for (const id of roster[key] || []) {
       const person = people.find(item => item.id === id);
       if (person && !person.roles.includes(key)) person.roles = roleList([...person.roles, key]);
@@ -117,10 +120,14 @@ function upsertPerson(staff, input, freshId) {
   if (input.id !== undefined && !existing) fail('工作人员不存在', 404);
   if (!existing && staff.people.length >= MAX_PEOPLE) fail('工作人员已达到数量上限');
   if (input.active !== undefined && typeof input.active !== 'boolean') fail('工作人员启用状态无效');
+  const requestedRoles = roleList(input.roles);
+  if (legacyRoles.some(({ key }) => requestedRoles.includes(key) && !existing?.roles.includes(key))) {
+    fail('历史岗位仅供查看');
+  }
   const person = {
     id: existing?.id || freshId(),
     name: personName(input.name),
-    roles: roleList([...(existing?.roles || []), ...roleList(input.roles)]),
+    roles: roleList([...(existing?.roles || []), ...requestedRoles]),
     active: input.active ?? existing?.active ?? true
   };
   if (existing) Object.assign(existing, person);
@@ -140,6 +147,17 @@ function setAssignments(staff, id, date, input, newPeople = [], freshId) {
     pending.set(person.id, personName(person.name));
   }
   const selected = assignments(input, new Set([...known, ...pending.keys()]));
+  const project = own(staff.projects, id) || emptyProject();
+  const day = team ? null : own(project.days, date) || emptyDay();
+  const previous = team ? project.team : day.manual;
+  for (const { key } of legacyRoles) {
+    const prior = previous[key] || [];
+    const incoming = selected[key] || [];
+    if (Object.hasOwn(input, key) && (prior.length !== incoming.length || prior.some((id, index) => incoming[index] !== id))) {
+      fail('历史岗位仅供查看');
+    }
+    if (prior.length) selected[key] = prior;
+  }
   const selectedIds = new Set(Object.values(selected).flat());
   const resolved = new Map();
   for (const [temporaryId, name] of pending) {
@@ -147,10 +165,8 @@ function setAssignments(staff, id, date, input, newPeople = [], freshId) {
     resolved.set(temporaryId, upsertPerson(staff, { name }, freshId));
   }
   const roster = Object.fromEntries(Object.entries(selected).map(([role, ids]) => [role, ids.map(id => resolved.get(id) || id)]));
-  const project = own(staff.projects, id) || emptyProject();
   if (team) project.team = roster;
   else {
-    const day = own(project.days, date) || emptyDay();
     day.manual = roster;
     if (Object.keys(roster).length || day.imports.length) project.days[date] = day;
     else delete project.days[date];
@@ -168,20 +184,33 @@ function noticePeople(value) {
   return [...normalized.values()];
 }
 
-function normalizeNotice(row, source, date) {
+function noticeRoleValue(row, key) {
+  const current = own(row, key);
+  if (current || (!planBStandardRoles.has(key) && current !== undefined)) return current;
+  const custom = own(row.customFields, key);
+  if (custom !== undefined) return custom;
+  return own(row.legacyFields, key);
+}
+
+function normalizeNotice(row, source, date, extraRoles) {
   const noticeId = short(row?.id, 220);
   if (!validId(noticeId)) return null;
   const rawStatus = short(row.status);
   const cancelled = /取消|^cancelled?$|^canceled$/i.test(rawStatus);
   const people = {};
+  const unavailableRoles = [];
   if (!cancelled) for (const { key } of roles) {
-    const names = noticePeople(row[key]);
+    const alternateKey = extraRoles?.keys.get(key);
+    const direct = noticeRoleValue(row, key);
+    if (direct === undefined && extraRoles?.unavailable.has(key)) unavailableRoles.push(key);
+    const names = noticePeople(direct === undefined && alternateKey ? noticeRoleValue(row, alternateKey) : direct);
     if (names.length) people[key] = names;
   }
   return {
     id: noticeId, source, date, label: short(row.name ?? row.title) || '未命名通告',
     projectCode: short(row.advertiserNo ?? row.projectCode, 100), startTime: short(row.startTime, 30),
-    status: cancelled ? 'cancelled' : rawStatus, roles: people
+    status: cancelled ? 'cancelled' : rawStatus, roles: people,
+    ...(unavailableRoles.length ? { unavailableRoles } : {})
   };
 }
 
@@ -201,6 +230,7 @@ function buildPreview(staff, project, notice) {
   const previous = previousImport(project, notice);
   const added = [], removed = [], requiresMapping = [];
   for (const { key } of roles) {
+    if (notice.unavailableRoles?.includes(key)) continue;
     const before = own(previous?.sourceNames, key) || (previous?.assignments[key] || [])
       .map(id => staff.people.find(person => person.id === id)?.name).filter(Boolean);
     const after = notice.roles[key] || [];
@@ -225,6 +255,11 @@ function applyNotice(staff, id, notice, action, mapping, freshId) {
   if (action === 'import') {
     const previous = previousImport(project, notice);
     const roster = {}, sourceNames = {};
+    const preservedRoles = [...legacyRoles.map(role => role.key), ...(notice.unavailableRoles || [])];
+    for (const key of preservedRoles) {
+      if (previous?.assignments[key]) roster[key] = previous.assignments[key];
+      if (previous?.sourceNames[key]) sourceNames[key] = previous.sourceNames[key];
+    }
     for (const { key: role } of roles) {
       const names = notice.roles[role] || [];
       if (!names.length) continue;
@@ -252,7 +287,28 @@ function applyNotice(staff, id, notice, action, mapping, freshId) {
   staff.projects = { ...staff.projects, [id]: project };
 }
 
+function boardRoster(staff, visibleIds) {
+  const names = new Map(staff.people.map(person => [person.id, person.name]));
+  const rows = assignments => roles.flatMap(({ key, label }) => {
+    const people = unique(assignments.flatMap(roster => roster[key] || [])).map(id => names.get(id)).filter(Boolean);
+    return people.length ? [{ role: key, label, people }] : [];
+  });
+  const projects = [];
+  for (const id of visibleIds) {
+    const project = own(staff.projects, id);
+    if (!project) continue;
+    const team = rows([project.team]);
+    const days = Object.keys(project.days).sort().flatMap(date => {
+      const day = project.days[date];
+      const roles = rows([day.manual, ...day.imports.map(entry => entry.assignments)]);
+      return roles.length ? [{ date, roles }] : [];
+    });
+    if (team.length || days.length) projects.push([id, { team, days }]);
+  }
+  return Object.fromEntries(projects);
+}
+
 module.exports = {
-  roles, own, fail, emptyProject, sourceString, noticeKey, normalize,
-  normalizeNotice, buildPreview, applyNotice, setAssignments, upsertPerson
+  roles, legacyRoles, storedRoles, own, fail, emptyProject, sourceString, noticeKey, normalize,
+  normalizeNotice, buildPreview, applyNotice, setAssignments, upsertPerson, boardRoster
 };

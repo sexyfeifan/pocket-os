@@ -7,7 +7,6 @@ globalThis.PocketStaffUI = (() => {
   let lookupProject = () => undefined;
   let modal;
   let directoryQuery = '';
-  let directoryRole = '';
   let working = false;
   let draftId = 0;
   const peopleIndex = new WeakMap();
@@ -18,8 +17,11 @@ globalThis.PocketStaffUI = (() => {
   const currentDay = () => PocketWorkflow.day();
   const assignmentsFor = (data, id) => data?.projects?.[id] || { team: {}, days: {}, bindings: [] };
   const roles = () => snapshot?.roles || [];
-  const roleName = role => roles().find(entry => entry.key === role)?.label || role;
+  const displayRoles = (data = snapshot) => [...(data?.roles || []), ...(data?.legacyRoles || [])
+    .map(role => ({ ...role, label: `${role.label}（历史）`, legacy: true }))];
+  const roleName = role => displayRoles().find(entry => entry.key === role)?.label || role;
   const ids = list => Array.isArray(list) ? list : [];
+  const nameKey = value => value.normalize('NFKC').trim().toLocaleLowerCase('zh-CN');
   const dateWeek = date => date + ' · 周' + '日一二三四五六'[new Date(date + 'T00:00:00Z').getUTCDay()];
 
   function directoryIndex(data) {
@@ -28,7 +30,8 @@ globalThis.PocketStaffUI = (() => {
     const byId = new Map(), countByName = new Map();
     for (const person of data.people || []) {
       byId.set(person.id, person);
-      countByName.set(person.name, (countByName.get(person.name) || 0) + 1);
+      const key = nameKey(person.name);
+      countByName.set(key, (countByName.get(key) || 0) + 1);
     }
     const index = { byId, countByName };
     peopleIndex.set(data, index);
@@ -70,8 +73,7 @@ globalThis.PocketStaffUI = (() => {
   function projectStaff(id, from = '', to = '', data = snapshot) {
     const project = assignmentsFor(data, id);
     const { byId } = directoryIndex(data);
-    const ordered = data?.roles || [];
-    const summarize = inputs => ordered.flatMap(({ key, label }) => {
+    const summarize = inputs => displayRoles(data).flatMap(({ key, label }) => {
       const members = [...new Set(inputs.flatMap(input => ids(input?.[key])))].map(personId => byId.get(personId)?.name).filter(Boolean);
       return members.length ? [{ role: key, label, people: members }] : [];
     });
@@ -153,37 +155,44 @@ globalThis.PocketStaffUI = (() => {
     });
   }
 
-  function roleOptions(selected, allLabel) {
-    const empty = allLabel ? '<option value="">' + esc(allLabel) + '</option>' : '';
-    return empty + roles().map(role => `<option value="${esc(role.key)}"${role.key === selected ? ' selected' : ''}>${esc(role.label)}</option>`).join('');
-  }
-
   function peopleSorted(role, pending = []) {
     return [...(snapshot?.people || []), ...pending].sort((a, b) => Number(b.active !== false) - Number(a.active !== false)
       || Number(ids(b.roles).includes(role)) - Number(ids(a.roles).includes(role)) || a.name.localeCompare(b.name, 'zh') || a.id.localeCompare(b.id));
   }
 
-  function personQualifier(person) {
+  function sameNameCount(person, pending = []) {
+    const key = nameKey(person.name);
+    return (directoryIndex(snapshot).countByName.get(key) || 0) + pending.filter(item => nameKey(item.name) === key).length;
+  }
+
+  function personQualifier(person, pending = []) {
     const usedRoles = ids(person.roles).map(roleName).join(' / ');
-    const commonName = directoryIndex(snapshot).countByName.get(person.name) > 1;
-    return [usedRoles, commonName ? '编号 ' + person.id.slice(-8) : '', person.active === false ? '已停用' : '',
+    return [usedRoles, sameNameCount(person, pending) > 1 ? '编号 ' + person.id.slice(-8) : '', person.active === false ? '已停用' : '',
       person.id.startsWith('new_') ? '待保存' : ''].filter(Boolean).join(' · ');
   }
 
-  function directoryResults() {
-    const query = directoryQuery.toLowerCase();
-    return peopleSorted(directoryRole).filter(person => (!query || person.name.toLowerCase().includes(query)) &&
-      (!directoryRole || ids(person.roles).includes(directoryRole)));
+  function directoryGroup(role, people) {
+    const { key, label, legacy } = role;
+    const list = people.length ? `<ul class="staff-directory-list">${people.map(person => `<li>
+      <span><strong>${esc(person.name)}</strong><small>${esc(personQualifier(person))}</small></span>
+      <button type="button" class="editor-button" data-staff="edit-person" data-person="${esc(person.id)}" aria-label="编辑 ${esc(person.name)}">编辑</button>
+    </li>`).join('')}</ul>` : `<p class="workflow-help">${directoryQuery ? '没有匹配姓名。' : '暂无人员。'}</p>`;
+    return `<section class="staff-directory-group" aria-labelledby="staff-directory-${esc(key)}" data-staff-directory-role="${esc(key)}">
+      <header><h3 id="staff-directory-${esc(key)}">${esc(label)}</h3>
+      ${legacy ? '' : `<button type="button" class="editor-button" data-staff="add-person" data-role="${esc(key)}" aria-label="添加${esc(label)}人员">添加</button>`}</header>${list}
+    </section>`;
   }
 
   function paintDirectoryList() {
     const target = document.getElementById('staff-directory-results');
     if (!target || !snapshot) return;
-    const rows = directoryResults();
-    target.innerHTML = rows.length ? `<ul class="staff-directory-list">${rows.map(person =>
-      `<li><span><strong>${esc(person.name)}</strong><small>${esc(personQualifier(person))}</small></span>
-      <button type="button" class="editor-button" data-staff="edit-person" data-person="${esc(person.id)}">编辑</button></li>`).join('')}</ul>`
-      : '<p class="workflow-help">暂无符合条件的工作人员。</p>';
+    const query = nameKey(directoryQuery);
+    const people = peopleSorted('').filter(person => !query || nameKey(person.name).includes(query));
+    const groups = displayRoles().map(role => ({ role, people: people.filter(person => ids(person.roles).includes(role.key)) }));
+    const unassigned = people.filter(person => !ids(person.roles).length);
+    if (unassigned.length) groups.push({ role: { key: 'unassigned', label: '未分类' }, people: unassigned });
+    target.innerHTML = groups.filter(group => !group.role.legacy || group.people.length)
+      .map(group => directoryGroup(group.role, group.people)).join('');
   }
 
   async function openDirectory() {
@@ -191,14 +200,12 @@ globalThis.PocketStaffUI = (() => {
     if (!target) return;
     target.innerHTML = `<section class="staff-directory">
       <header class="staff-directory-heading"><h2>工作人员</h2><button type="button" class="editor-button primary-action" data-staff="add-person">添加工作人员</button></header>
-      <div class="form-grid staff-directory-filters">
+      <div class="staff-directory-filters">
         <label class="form-field">搜索姓名<input type="search" class="form-control" data-staff-field="directory-query" value="${esc(directoryQuery)}"></label>
-        <label class="form-field">按使用岗位筛选<select class="form-control" aria-label="按使用岗位筛选" data-staff-field="directory-role"></select></label>
-      </div><div id="staff-directory-results" aria-live="polite">正在读取工作人员…</div>
+      </div><div id="staff-directory-results" class="staff-directory-grid">正在读取工作人员…</div>
     </section>`;
     try {
       await load(true);
-      target.querySelector('[data-staff-field="directory-role"]').innerHTML = roleOptions(directoryRole, '全部岗位');
       paintDirectoryList();
     } catch (error) {
       target.querySelector('#staff-directory-results').textContent = error.message;
@@ -249,17 +256,15 @@ globalThis.PocketStaffUI = (() => {
 
   function paintPerson() {
     const person = modal.person || {};
+    const historical = displayRoles().filter(role => role.legacy && ids(person.roles).includes(role.key));
     return dialogFrame(person.id ? '编辑工作人员' : '添加工作人员', `<form id="staff-person-form">
       <label class="form-field">姓名<input name="name" class="form-control" maxlength="100" required value="${esc(person.name)}"></label>
       <fieldset class="staff-role-options"><legend>使用过的岗位</legend>${roles().map(role =>
-        `<label><input type="checkbox" name="roles" value="${esc(role.key)}"${ids(person.roles).includes(role.key) ? ' checked disabled' : ''}> ${esc(role.label)}</label>`).join('')}</fieldset>
+        `<label><input type="checkbox" name="roles" value="${esc(role.key)}"${ids(person.roles).includes(role.key) ? ' checked disabled' : modal.initialRole === role.key ? ' checked' : ''}> ${esc(role.label)}</label>`).join('')}</fieldset>
+      ${historical.length ? `<p class="workflow-help">${historical.map(role => esc(role.label)).join('、')}</p>` : ''}
       ${person.id ? `<label class="staff-active"><input type="checkbox" name="active"${person.active !== false ? ' checked' : ''}> 在候选中显示</label>` : ''}
       <div class="form-actions"><button class="editor-button primary-action" type="submit">保存人员</button></div>
     </form>`);
-  }
-
-  function rosterSelected() {
-    return modal.assignments?.[modal.role] || [];
   }
 
   function rosterDirty() {
@@ -267,45 +272,76 @@ globalThis.PocketStaffUI = (() => {
     return JSON.stringify(modal.assignments) !== modal.savedAssignments;
   }
 
-  function paintRosterChoices() {
-    const target = document.getElementById('staff-roster-choices');
-    if (!target) return;
-    const query = modal.query.toLowerCase();
-    const selected = rosterSelected();
-    const rows = peopleSorted(modal.role, modal.newPeople).filter(person => (person.active !== false || selected.includes(person.id))
-      && (!query || person.name.toLowerCase().includes(query)));
-    target.innerHTML = rows.length ? rows.map(person => `<label class="staff-choice">
-      <input type="checkbox" value="${esc(person.id)}" data-staff-field="roster-person"${selected.includes(person.id) ? ' checked' : ''}>
-      <span>${esc(person.name)}<small>${esc(personQualifier(person))}</small></span>
-    </label>`).join('') : '<p class="workflow-help">暂无匹配人名。</p>';
-    const selectedSummary = document.getElementById('staff-roster-selected');
+  function rosterRow(role) {
+    return modalRoot().querySelector(`[data-staff-roster-role="${CSS.escape(role)}"]`);
+  }
+
+  function rosterMembers(role) {
+    const imports = assignmentsFor(snapshot, modal.projectId).days?.[modal.date]?.imports || [];
+    const manual = modal.assignments[role];
+    const imported = new Set(imports.flatMap(item => ids(item.assignments?.[role])));
+    return { manual, imported };
+  }
+
+  function paintRosterChips(role) {
+    const row = rosterRow(role);
+    const target = row.querySelector('.staff-roster-chips');
+    const { manual, imported } = rosterMembers(role);
     const { byId } = directoryIndex(snapshot);
-    const names = selected.map(id => byId.get(id)?.name || modal.newPeople.find(person => person.id === id)?.name).filter(Boolean);
-    selectedSummary.textContent = names.length ? '已选 · ' + names.join('、') : '当前岗位未选人员';
-    const summary = document.getElementById('staff-roster-summary');
-    const filled = roles().filter(role => modal.assignments[role.key]?.length)
-      .map(role => role.label + ' ' + modal.assignments[role.key].length + ' 人');
-    summary.textContent = filled.length ? filled.join(' · ') : '名单暂无人员';
+    const people = [...new Set([...manual, ...imported])].map(id => byId.get(id) || modal.newPeople.find(person => person.id === id)).filter(Boolean);
+    target.hidden = !people.length;
+    target.innerHTML = people.map(person => {
+      const fromNotice = imported.has(person.id);
+      const title = `${person.name}${fromNotice ? ' · 通告' : ''}`;
+      const qualifier = personQualifier(person, modal.newPeople);
+      return `<span class="staff-roster-chip" title="${esc(qualifier)}"><span>${esc(title)}</span>
+        ${sameNameCount(person, modal.newPeople) > 1 ? `<small>编号 ${esc(person.id.slice(-8))}</small>` : ''}
+        ${manual.includes(person.id) ? `<button type="button" data-staff="remove-roster-person" data-person="${esc(person.id)}"
+          aria-label="${esc(`移除${roleName(role)}的手动安排：${person.name}${qualifier ? `，${qualifier}` : ''}`)}">×</button>` : ''}</span>`;
+    }).join('');
+  }
+
+  function paintRosterCandidates(row) {
+    const role = row.dataset.staffRosterRole;
+    const target = row.querySelector('.staff-roster-candidates');
+    const query = nameKey(row.querySelector('input').value);
+    const { manual, imported } = rosterMembers(role);
+    const people = peopleSorted(role, modal.newPeople);
+    const rows = people.filter(person => person.active !== false && !manual.includes(person.id) &&
+      (query ? nameKey(person.name).includes(query) : ids(person.roles).includes(role)));
+    const exact = query && people.some(person => nameKey(person.name) === query);
+    target.hidden = false;
+    target.innerHTML = `${rows.slice(0, 12).map(person => {
+      const qualifier = [personQualifier(person, modal.newPeople), imported.has(person.id) ? '来自通告，可保留为手动安排' : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="staff-candidate" data-staff="choose-roster-person" data-person="${esc(person.id)}">
+        <strong>${esc(person.name)}</strong><small>${esc(qualifier)}</small></button>`;
+    }).join('')}
+      ${rows.length > 12 ? '<p class="workflow-help">继续输入以缩小范围。</p>' : ''}
+      ${!rows.length && !exact ? `<p class="workflow-help">${query ? '没有匹配的候选人。' : '输入姓名以查找候选人。'}</p>` : ''}
+      ${exact ? '<button type="button" class="staff-candidate staff-homonym" data-staff="add-roster-homonym">新建同名人员</button>' : ''}`;
   }
 
   function paintRoster() {
     const { date, projectId } = modal;
-    const saved = date ? projectStaff(projectId, date, date).days[0]?.roles : [];
+    const saved = projectStaff(projectId, date, date);
+    const legacyKeys = new Set(displayRoles().filter(role => role.legacy).map(role => role.key));
+    const historical = (date ? saved.days[0]?.roles || [] : saved.team).filter(row => legacyKeys.has(row.role));
     return dialogFrame(date ? '按日安排工作人员' : '编辑项目班底', `
       ${date ? `<label class="form-field">安排日期<input class="form-control" type="date" data-staff-field="roster-date" value="${esc(date)}"></label>` : ''}
-      ${saved?.length ? `<details class="staff-saved"><summary>当天已保存的人员</summary>${staffRows(saved)}</details>` : ''}
-      <p id="staff-roster-summary" class="workflow-help"></p>
-      <div class="form-grid">
-        <label class="form-field">岗位<select class="form-control" aria-label="岗位" data-staff-field="roster-role">${roleOptions(modal.role)}</select></label>
-        <label class="form-field">搜索候选人<input class="form-control" type="search" data-staff-field="roster-query" value="${esc(modal.query)}"></label>
-      </div>
-      <p id="staff-roster-selected" class="staff-selected"></p>
-      <form id="staff-name-form" class="staff-inline-form">
-        <label class="form-field">新增姓名<input name="name" class="form-control" maxlength="100" required></label>
-        <button type="submit" class="editor-button">添加到岗位</button>
-      </form>
-      <div id="staff-roster-choices" class="staff-choices" aria-label="工作人员候选"></div>
-    `, `<div class="form-actions"><button type="button" class="editor-button primary-action" data-staff="save-roster">保存人员安排</button></div>`);
+      <div class="staff-roster-roles">${roles().map(({ key, label }) => `
+        <section class="staff-roster-row" data-staff-roster-role="${esc(key)}" aria-labelledby="staff-roster-${esc(key)}">
+          <h3 id="staff-roster-${esc(key)}">${esc(label)}</h3>
+          <div class="staff-roster-content"><div class="staff-roster-chips" hidden></div>
+            <form class="staff-roster-search" data-staff-roster-form>
+              <input name="name" class="form-control" type="search" data-staff-field="roster-query" maxlength="100" autocomplete="off"
+                placeholder="搜索或填写姓名" aria-label="${esc(label)}姓名">
+              <button type="submit" class="editor-button" aria-label="添加${esc(label)}人员">添加</button>
+            </form>
+            <div class="staff-roster-candidates" hidden></div>
+          </div>
+        </section>`).join('')}</div>
+      ${historical.length ? `<div class="staff-roster-history">${staffRows(historical)}</div>` : ''}
+    `, `<div class="form-actions staff-roster-actions"><button type="button" class="editor-button primary-action" data-staff="save-roster">保存人员安排</button></div>`);
   }
 
   function noticeState(notice) {
@@ -321,8 +357,10 @@ globalThis.PocketStaffUI = (() => {
       `<li>${esc(roleName(item.role))} · ${esc(item.name)}</li>`).join('')}</ul></div>` : '';
     const roleRows = roles().flatMap(({ key, label }) => ids(preview.notice?.roles?.[key]).length ?
       [{ label, people: preview.notice.roles[key] }] : []);
+    const unavailable = ids(preview.notice?.unavailableRoles).map(roleName);
     return `<section class="staff-preview" aria-label="导入差异">
       <h3>通告人员 · ${esc(dateWeek(preview.date))}</h3>${roleRows.length ? staffRows(roleRows) : '<p class="workflow-help">通告当前没有可导入的工作人员。</p>'}
+      ${unavailable.length ? `<p class="workflow-help">暂时无法读取${esc(unavailable.join('、'))}岗位，已保存的对应人员会保留。</p>` : ''}
       <div class="staff-diff">${list(added, '新增')}${list(removed, '从该通告移除')}
         ${!added.length && !removed.length ? '<p class="workflow-help">本次人员名单没有变动。</p>' : ''}</div>
       ${(preview.requiresMapping || []).map(({ role, name, people }) => `<label class="form-field">
@@ -366,13 +404,10 @@ globalThis.PocketStaffUI = (() => {
 
   function paintModal() {
     const target = modalRoot();
+    target.classList.toggle('staff-roster-dialog', modal.kind === 'roster');
     target.innerHTML = modal.kind === 'person' ? paintPerson() : modal.kind === 'roster' ? paintRoster() : paintNotice();
-    if (modal.kind === 'roster') paintRosterChoices();
+    if (modal.kind === 'roster') for (const { key } of roles()) paintRosterChips(key);
     if (modal.kind === 'notice') target.querySelector('[data-staff-field="notice-password"]').value = modal.password;
-  }
-
-  function firstRole(assignment) {
-    return roles().find(role => assignment[role.key]?.length)?.key || roles()[0]?.key || '';
   }
 
   function suggestedDate(projectId) {
@@ -384,15 +419,15 @@ globalThis.PocketStaffUI = (() => {
   }
 
   async function openAction(button) {
-    const { staff, project, date, person, notice, source } = button.dataset;
+    const { staff, project, date, person, notice, source, role } = button.dataset;
     await load(true);
     if (staff === 'add-person' || staff === 'edit-person') {
-      openModal({ kind: 'person', person: snapshot.people.find(item => item.id === person) });
+      openModal({ kind: 'person', person: snapshot.people.find(item => item.id === person), initialRole: role });
     } else if (staff === 'edit-team' || staff === 'edit-day') {
       const assignmentDate = staff === 'edit-day' ? date || suggestedDate(project) : '';
       const assignments = assigned(assignmentDate, project);
       openModal({ kind: 'roster', projectId: project, date: assignmentDate, assignments,
-        savedAssignments: JSON.stringify(assignments), role: firstRole(assignments), query: '', newPeople: [] });
+        savedAssignments: JSON.stringify(assignments), newPeople: [] });
     } else if (staff === 'open-bind' || staff === 'open-import') {
       openModal({ kind: 'notice', projectId: project, date: PocketSchedule.validDate(date) ? date : suggestedDate(project),
         password: sessionPassword() || '', operation: staff === 'open-bind' ? 'bind' : 'import',
@@ -422,20 +457,43 @@ globalThis.PocketStaffUI = (() => {
     closeAndRefresh();
   }
 
-  function addName(form) {
-    const name = new FormData(form).get('name').trim();
+  function editRosterPerson(row, id, remove = false) {
+    const role = row.dataset.staffRosterRole;
+    const { manual } = rosterMembers(role);
+    if (remove) {
+      modal.assignments[role] = manual.filter(member => member !== id);
+      modal.newPeople = modal.newPeople.filter(person => Object.values(modal.assignments).some(assigned => assigned.includes(person.id)));
+    } else if (!manual.includes(id)) {
+      manual.push(id);
+      const pending = modal.newPeople.find(person => person.id === id);
+      if (pending && !pending.roles.includes(role)) pending.roles.push(role);
+    }
+    row.querySelector('input').focus();
+    for (const { key } of roles()) paintRosterChips(key);
+    paintRosterCandidates(row);
+  }
+
+  function addName(row, homonym = false) {
+    const input = row.querySelector('input');
+    const name = input.value.trim();
     if (!name) throw new Error('请输入人员姓名。');
-    const key = value => value.normalize('NFKC').trim().toLocaleLowerCase('zh');
-    const same = [...snapshot.people, ...modal.newPeople].filter(person => key(person.name) === key(name) && person.active !== false);
-    if (same.length && !window.confirm('候选中已有同名人员。确认新建一条独立记录？取消后可以在候选中选择。')) return;
+    const matches = peopleSorted(row.dataset.staffRosterRole, modal.newPeople).filter(person => nameKey(person.name) === nameKey(name));
+    const active = matches.filter(person => person.active !== false);
+    if (matches.length && !homonym) {
+      if (active.length === 1) {
+        input.value = '';
+        editRosterPerson(row, active[0].id);
+      } else {
+        paintRosterCandidates(row);
+        dialogStatus(active.length ? '有同名记录，请按编号选择人员。' : '同名人员已停用。可以新建独立记录，或到工作人员页启用原记录。');
+      }
+      return;
+    }
+    if (homonym && !window.confirm('确认新建一条独立的同名人员记录？')) return;
     const id = 'new_' + (++draftId);
-    modal.newPeople.push({ id, name, roles: [modal.role] });
-    modal.assignments[modal.role].push(id);
-    form.reset();
-    modal.query = '';
-    modalRoot().querySelector('[data-staff-field="roster-query"]').value = '';
-    paintRosterChoices();
-    dialogStatus('保存人员安排后，将新增人员写入项目名单和候选。');
+    modal.newPeople.push({ id, name, roles: [row.dataset.staffRosterRole] });
+    input.value = '';
+    editRosterPerson(row, id);
   }
 
   async function saveRoster() {
@@ -540,6 +598,11 @@ globalThis.PocketStaffUI = (() => {
     }
     if (key === 'unbind') return act(() => unbind(button));
     if (key === 'apply-notice') return act(() => applyNotice(button.dataset.staffOperation));
+    const row = button.closest('[data-staff-roster-role]');
+    if (key === 'choose-roster-person' || key === 'remove-roster-person') {
+      return act(() => editRosterPerson(row, button.dataset.person, key === 'remove-roster-person'));
+    }
+    if (key === 'add-roster-homonym') return act(() => addName(row, true));
     const handlers = { 'save-roster': saveRoster, 'load-notices': loadNotices, 'preview-notice': previewNotice };
     if (handlers[key]) act(handlers[key]);
     else act(() => openAction(button));
@@ -547,9 +610,9 @@ globalThis.PocketStaffUI = (() => {
 
   document.addEventListener('submit', event => {
     const form = event.target;
-    if (form.id !== 'staff-person-form' && form.id !== 'staff-name-form') return;
+    if (form.id !== 'staff-person-form' && !form.hasAttribute('data-staff-roster-form')) return;
     event.preventDefault();
-    act(() => form.id === 'staff-person-form' ? savePerson(form) : addName(form));
+    act(() => form.id === 'staff-person-form' ? savePerson(form) : addName(form.closest('[data-staff-roster-role]')));
   });
 
   document.addEventListener('input', event => {
@@ -559,28 +622,25 @@ globalThis.PocketStaffUI = (() => {
       directoryQuery = target.value;
       paintDirectoryList();
     } else if (field === 'roster-query') {
-      modal.query = target.value;
-      paintRosterChoices();
+      paintRosterCandidates(target.closest('[data-staff-roster-role]'));
     } else if (field === 'notice-password') {
       modal.password = target.value;
     }
   });
 
+  document.addEventListener('focusin', ({ target }) => {
+    if (modal?.kind !== 'roster' || working) return;
+    const row = target.closest('[data-staff-roster-role]');
+    for (const candidateList of modalRoot().querySelectorAll('.staff-roster-candidates:not([hidden])')) {
+      if (!row?.contains(candidateList)) candidateList.hidden = true;
+    }
+    if (target.dataset.staffField === 'roster-query') paintRosterCandidates(row);
+  });
+
   document.addEventListener('change', event => {
     const { target } = event;
     const field = target.dataset.staffField;
-    if (field === 'directory-role') {
-      directoryRole = target.value;
-      paintDirectoryList();
-    } else if (field === 'roster-role') {
-      modal.role = target.value;
-      paintRosterChoices();
-    } else if (field === 'roster-person') {
-      const selected = rosterSelected();
-      modal.assignments[modal.role] = target.checked ? [...new Set([...selected, target.value])] : selected.filter(id => id !== target.value);
-      paintRosterChoices();
-      modalRoot().querySelector('[data-staff-field="roster-person"][value="' + CSS.escape(target.value) + '"]')?.focus();
-    } else if (field === 'roster-date') {
+    if (field === 'roster-date') {
       if (!target.value) { target.value = modal.date; return; }
       if (rosterDirty() && !window.confirm('当前日期有未保存修改，确认切换日期？')) {
         target.value = modal.date;
@@ -591,6 +651,7 @@ globalThis.PocketStaffUI = (() => {
       modal.savedAssignments = JSON.stringify(modal.assignments);
       modal.newPeople = [];
       paintModal();
+      modalRoot().querySelector('[data-staff-field="roster-date"]').focus();
     } else if (field === 'notice-date') {
       if (!target.value) { target.value = modal.date; return; }
       modal.date = target.value;

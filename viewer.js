@@ -5,7 +5,7 @@
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
   const expandedStaff = new Set();
-  let staffSnapshot;
+  let staffSnapshot, boardStaff, boardStaffSignature;
   const viewKeys = ['overview','cards','calendar','panorama'];
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
@@ -67,6 +67,7 @@
       <h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}<p class="help">${esc(W.businessText(t))}</p><div class="badges">${badges(t)}</div>
       <div class="progress"><span style="width:${st.percent}%"></span></div><small>${esc(W.progressText(t))}</small>
       <div>${nodes(t,6)}</div>${t.productionSteps.length > 6 ? `<span class="extra">另有 ${t.productionSteps.length-6} 个节点</span>` : ''}
+      ${staffSummary(t.id, 'card')}
       <button data-topic="${esc(t.id)}">查看项目详情 ↗</button></article>`;
     }).join('')}</div>`;
   }
@@ -103,13 +104,17 @@
   }
   function timelineState(root) { return timelineStates.get(root.dataset.timelineKey); }
 
-  function staffSummary(projectId) {
-    if (!internal || !staffSnapshot) return '';
-    const { team, days } = PocketStaffUI.projectStaff(projectId, undefined, undefined, staffSnapshot);
+  function staffSummary(projectId, placement = 'timeline') {
+    const shared = boardStaff && Object.hasOwn(boardStaff, projectId) ? boardStaff[projectId] : null;
+    const roster = internal && staffSnapshot
+      ? PocketStaffUI.projectStaff(projectId, undefined, undefined, staffSnapshot)
+      : shared;
+    if (!roster) return '';
+    const { team, days } = roster;
     if (!team.length && !days.length) return '';
     const lines = roles => roles.map(role => `<div><strong>${esc(role.label)}</strong> · ${role.people.map(esc).join('、')}</div>`).join('');
     const expandable = (kind, label, contents) => {
-      const key = `${projectId}:${kind}`;
+      const key = `${placement}:${projectId}:${kind}`;
       return `<details data-staff-expand="${esc(key)}" ${expandedStaff.has(key) ? 'open' : ''}><summary>${esc(label)}</summary>${contents}</details>`;
     };
     const base = team.length > 3 || team.some(role => role.people.length > 3)
@@ -118,20 +123,21 @@
     const dayRow = day => `<div class="timeline-staff-day"><time datetime="${esc(day.date)}">${esc(day.date)}</time>${lines(day.roles)}</div>`;
     const remaining = days.slice(0, -1);
     const dated = days.length ? dayRow(days.at(-1)) : '';
-    return `<div class="timeline-staff">${base}${dated}${remaining.length ? expandable('days', '其他按日安排 · ' + remaining.length + ' 天', remaining.map(dayRow).join('')) : ''}</div>`;
+    const card = placement === 'card';
+    return `<section class="${card ? 'card-staff' : 'timeline-staff'}" aria-label="工作人员">${card ? '<h3>工作人员</h3>' : ''}${base}${dated}${remaining.length ? expandable('days', '其他按日安排 · ' + remaining.length + ' 天', remaining.map(dayRow).join('')) : ''}</section>`;
   }
 
   if (internal) {
     document.title = '内部连续时间轴 · Pocket OS';
     document.querySelector('.brand .badge').textContent = '内部';
     document.querySelector('.viewer-login').textContent = '返回工作台';
-    document.addEventListener('toggle', event => {
-      const key = event.target.dataset?.staffExpand;
-      if (!key) return;
-      if (event.target.open) expandedStaff.add(key);
-      else expandedStaff.delete(key);
-    }, true);
   }
+  document.addEventListener('toggle', event => {
+    const key = event.target.dataset?.staffExpand;
+    if (!key) return;
+    if (event.target.open) expandedStaff.add(key);
+    else expandedStaff.delete(key);
+  }, true);
   function rememberTimeline(root) {
     const state=timelineState(root), day=root.scrollLeft/state.cell;
     state.date=T.add(state.start,Math.floor(day));state.fraction=day-Math.floor(day);state.top=root.scrollTop;
@@ -165,7 +171,7 @@
       const title = `<span class="timeline-title">${esc(row.title)}</span>`;
       const meta = `<span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>`;
       const rowHeading = row.staff
-        ? `<div class="timeline-name timeline-project" style="width:${titleW}px"><button type="button" data-topic="${esc(row.id)}" class="timeline-staff-project">${title}</button>${W.publishBadge(row.publishDate, true)}${row.staff}${meta}</div>`
+        ? `<div class="timeline-name timeline-project" style="width:${titleW}px"><button type="button" data-topic="${esc(row.id)}" class="timeline-staff-project">${title}</button>${W.publishBadge(row.publishDate, true)}${meta}${row.staff}</div>`
         : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
@@ -309,6 +315,28 @@
     if (readRetry !== null) clearTimeout(readRetry);
     readRetry = null;
   }
+  async function loadStaff() {
+    try {
+      if (internal) {
+        const staff = await PocketStaffUI.load(true);
+        const changed = staff.revision !== staffSnapshot?.revision || staff.epoch !== staffSnapshot?.epoch;
+        staffSnapshot = staff;
+        return changed;
+      }
+      const response = await fetch('/api/view/staff', { cache: 'no-store' });
+      if (response.ok) {
+        const { projects } = await response.json();
+        const signature = JSON.stringify(projects);
+        const changed = signature !== boardStaffSignature;
+        boardStaff = projects;
+        boardStaffSignature = signature;
+        return changed;
+      }
+    } catch {
+      // The schedule remains available and the next board refresh retries the roster.
+    }
+    return false;
+  }
   async function load(force = false) {
     if (document.hidden) return;
     if (force) clearReadRetry();
@@ -322,9 +350,7 @@
         throw new Error('read failed');
       }
       const data=await res.json(); if(!Array.isArray(data.topics))throw new Error('bad data');
-      const staff = internal ? await PocketStaffUI.load(true).catch(() => null) : null;
-      const staffChanged = internal && (staff?.revision !== staffSnapshot?.revision || staff?.epoch !== staffSnapshot?.epoch);
-      if (internal) staffSnapshot = staff;
+      const staffChanged = await loadStaff();
       W.setClock(data.serverTime||data.fetchedAt);
       if (!loaded) anchor = today();
       readFailures = 0;

@@ -38,7 +38,7 @@ if (VIEW_PASSWORD && (!ACCESS_PASSWORD || VIEW_PASSWORD === ACCESS_PASSWORD)) {
 const PUBLIC_VIEW_ENABLED = !VIEW_PASSWORD && (process.env.POCKET_OS_PUBLIC_VIEW || 'true') === 'true';
 const platformIcons = ['weibo', 'douyin', 'bilibili', 'wechat', 'xiaohongshu', 'orientation'];
 const viewPaths = new Set([
-  '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/events', '/api/view/calendar.ics',
+  '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/staff', '/api/view/events', '/api/view/calendar.ics',
   '/ai', '/ai-guide.css', '/ai-guide.js',
   '/schedule.js', '/workflow.js', '/timeline.js', '/viewer.js', '/viewer.css', '/forms.css', '/publish-badge.css', '/calendar-download.js',
   '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/schedule-calendar.js', '/tool-drawer.js', '/html2canvas.min.js',
@@ -234,6 +234,15 @@ app.get('/api/view/data', async (req, res) => {
     res.json(data);
   } catch { res.status(500).json({ error: '看板数据读取失败' }); }
 });
+app.get('/api/view/staff', async (req, res) => {
+  try {
+    const projects = await withMutationLock(async () => {
+      const [state, topics] = await Promise.all([readAppState(), readVisibleTopics()]);
+      return Staff.boardRoster(Staff.normalize(state.settings?.staff), topics.map(topic => topic.id));
+    });
+    res.json({ projects });
+  } catch { res.status(500).json({ error: '看板人员名单读取失败' }); }
+});
 app.get('/api/view/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders(); res.write('event: connected\ndata: {}\n\n'); viewClients.add(res);
@@ -357,7 +366,11 @@ importService = require('./imports-server')({ dataDir: DATA_DIR, passwordEnabled
   lock: withMutationLock, atomicWrite, readTopics: readAllTopics, saveTopic: persistTopic, broadcast: broadcastSSE });
 app.use('/api/integrations/feishu', importService.admin);
 app.use('/api/staff', require('./staff-server')({
-  readState: readAppState, writeState: state => atomicWrite(APP_STATE_FILE, state),
+  readState: readAppState,
+  async writeState(state) {
+    await atomicWrite(APP_STATE_FILE, state);
+    broadcastSSE('staff-update', {});
+  },
   readTopics: readAllTopics, lock: withMutationLock
 }));
 
@@ -843,7 +856,7 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
     const topic = JSON.parse(await fs.readFile(topicFile, 'utf-8'));
     if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
     if (topic.canboxImport && typeof topic.canboxImport === 'object') {
-      for (const { key } of Staff.roles) delete topic.canboxImport[key];
+      for (const { key } of Staff.storedRoles) delete topic.canboxImport[key];
     }
     delete topic.staff;
     res.json(topic);

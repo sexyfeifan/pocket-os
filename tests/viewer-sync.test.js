@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const PocketScheduleCalendar = require('../schedule-calendar');
 
-function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, query = '' } = {}) {
+function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, query = '', roster = {} } = {}) {
   const elements = new Map();
   const documentListeners = new Map();
   const intervals = new Map();
@@ -57,6 +57,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     setInterval: (run, delay) => intervals.set(delay, run),
     clearInterval: delay => intervals.delete(delay),
     fetch: async url => {
+      if (url === '/api/view/staff') return { ok: true, json: async () => ({ projects: roster }) };
       assert.equal(url, '/api/view/data');
       const next = responses[requests++];
       assert.ok(next, 'Unexpected feed request');
@@ -109,6 +110,25 @@ test('只读看板读数据失败保留旧画面，按 Retry-After 自动重试�
   assert.equal(client.requests(), 3);
   assert.match(client.element('content').innerHTML, /新项目名称/);
   assert.doesNotMatch(client.element('connection').textContent, /旧数据/);
+});
+
+test('只读卡片和全景左列显示看板名单，随后实时变更可清除该项目名单', async () => {
+  const listed = { ...fixture('有人员项目'), publishDate: '2027-01-02' };
+  const other = { ...fixture('空名单项目'), id: 'no-roster' };
+  const roster = {
+    [listed.id]: { team: [], days: [{ date: '2026-12-02', roles: [{ role: 'audio', label: '声音', people: ['甲 & 乙'] }] }] }
+  };
+  const client = viewer([{ topics: [listed, other] }, { topics: [listed, other] }], { roster });
+  await settle();
+  const cards = client.element('content').innerHTML;
+  assert.equal([...cards.matchAll(/class="card-staff"/g)].length, 1);
+  assert.match(cards, /class="card-staff"[\s\S]+?2026-12-02[\s\S]+?声音[\s\S]+?甲 &amp; 乙[\s\S]+?查看项目详情/);
+  client.click({ dataset: { view: 'panorama' }, hasAttribute: () => false });
+  assert.match(client.panorama.innerHTML, /有人员项目[\s\S]+?2027\.01\.02[\s\S]+?class="timeline-meta"[\s\S]+?class="timeline-staff"[\s\S]+?甲 &amp; 乙/);
+  delete roster[listed.id];
+  client.stream.emit('changed');
+  await settle();
+  assert.doesNotMatch(client.panorama.innerHTML, /甲 &amp; 乙/);
 });
 
 test('东京项目跨午夜时，看板本地重绘状态，无需等服务器给出新快照', async () => {

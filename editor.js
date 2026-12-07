@@ -454,5 +454,5 @@ function applyProgression() {
 }
 
 function canboxMetadata(cb) {
-  return [['location','拍摄地'],['director','导演'],['photographer','摄影'],['production','制片'],['rd','研发'],['operational','运营'],['audio','收音'],['business','商务'],['advertiserNo','商单']].filter(([key])=>cb[key]).map(([key,label])=>`<p class="workflow-help">${label}：${escapeHtml(cb[key])}</p>`).join('');
+  return [['location','拍摄地'],['director','导演'],['production','制片'],['photographer','摄影'],['audio','声音'],['rd','研发'],['operational','运营'],['business','商务'],['advertiserNo','商单']].filter(([key])=>cb[key]).map(([key,label])=>`<p class="workflow-help">${label}：${escapeHtml(cb[key])}</p>`).join('');
 }

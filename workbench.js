@@ -169,8 +169,8 @@ function initWorkbench(){
   document.getElementById('workbench-search').value=workbenchFilter.query;document.getElementById('workbench-phase').value=workbenchFilter.lifecycle;document.getElementById('workbench-completed').checked=workbenchFilter.completed;
   fetch('/api/access').then(r=>r.json()).then(data=>{
     const note = document.getElementById('viewer-access-note');
-    if (data.viewerEnabled) note.textContent = '看板使用独立查看密码，可将 /view 分享给查看者。';
-    else if (data.publicView) note.textContent = '看板已开启免密访问。能访问站点的人都可查看排期。';
+    if (data.viewerEnabled) note.textContent = '看板使用独立查看密码，查看者可在 /view 查看排期与项目人员。';
+    else if (data.publicView) note.textContent = '看板已开启免密访问。能访问站点的人都可查看排期与项目人员。';
     else if (data.protected) note.textContent = '看板使用管理密码。需要分享时可设置独立查看密码。';
     else note.textContent = '当前未设置访问密码，适合可信的本地网络。';
   }).catch(()=>{});

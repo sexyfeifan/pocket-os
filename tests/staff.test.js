@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const day = '2026-12-12';
 const nextDay = '2026-12-13';
+const designer = 'legacy-designer';
 const credentials = password => 'Basic ' + Buffer.from('team:' + password).toString('base64');
 const admin = credentials('test-personnel-admin');
 const viewer = credentials('test-personnel-viewer');
@@ -18,19 +19,24 @@ const legacyKey = 'example-staff-legacy-test';
 const originalTopic = {
   id: 'alpha', title: '项目 A', projectCode: 'PLANB-1',
   preparationTasks: [{ id: 'old', text: '历史准备事项', done: false }],
-  canboxImport: { director: '不公开的旧导演', location: '示例场地' },
+  canboxImport: { director: '不公开的旧导演', design: '不公开的旧设计', editing: '不公开的剪辑',
+    color: '不公开的调色', location: '示例场地' },
   productionSteps: [{ key: 'script', name: '脚本', startDate: '2026-12-01', endDate: '2026-12-01' }],
   _version: 7
 };
 const sourceRows = {
   [day]: [
-    { id: 'notice1', name: '现场通告', advertiserNo: 'PLANB-1', startTime: '10:00', status: '已确定', director: '同名导演、第二位导演', audio: '录音师' },
+    { id: 'notice1', name: '现场通告', advertiserNo: 'PLANB-1', startTime: '10:00', status: '已确定',
+      director: '同名导演、第二位导演', audio: '录音师', design: '新通告的旧岗位' },
     { id: 'other1', name: '另一个通告', advertiserNo: 'UNRELATED' }
   ],
-  [nextDay]: [{ id: 'notice2', name: '第二天', advertiserNo: 'PLANB-1', director: '当天导演' }]
+  [nextDay]: [{ id: 'notice2', name: '第二天', advertiserNo: 'PLANB-1', director: '当天导演',
+    customFields: { director: '之前的导演名单', custom_123_1: '当天剪辑', custom_123_3: '不匹配的人员' },
+    legacyFields: { custom_123_2: ['当天调色'] } }]
 };
 let child, location, temporary, source;
 const seenDates = [];
+let roleSettingsAvailable = true, roleSettingsCalls = 0;
 
 const request = async (route, method = 'GET', body = null, auth = admin, extras = {}) => {
   const headers = { ...extras };
@@ -46,7 +52,7 @@ const add = async (staff, name, roles) => {
   return result.body;
 };
 const noticeRequest = (topic, operation, payload) => request('/api/staff/projects/' + topic + '/' + operation, 'POST', payload);
-let staff;
+let staff, first;
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -58,6 +64,16 @@ test.before(async () => {
   source = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const from = url.searchParams.get('startDate'), to = url.searchParams.get('endDate');
+    if (url.pathname === '/api/settings' && req.headers['x-admin-password'] === 'test-planb-password') {
+      roleSettingsCalls += 1;
+      if (!roleSettingsAvailable) {
+        res.statusCode = 503;
+        return res.end();
+      }
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ roleCategories: [{ key: 'custom_123_1', label: '剪辑' }, { key: 'custom_123_2', label: '调色' },
+        { key: 'custom_123_3', label: '剪片' }] }));
+    }
     if (url.pathname !== '/api/schedules' || !from || from !== to || req.headers['x-admin-password'] !== 'test-planb-password') {
       res.statusCode = 401;
       return res.end();
@@ -71,8 +87,13 @@ test.before(async () => {
   await fs.mkdir(path.join(temporary, 'topics'));
   await fs.writeFile(path.join(temporary, 'topics', 'alpha.json'), JSON.stringify(originalTopic));
   await fs.writeFile(path.join(temporary, 'topics', 'beta.json'), JSON.stringify({ id: 'beta', title: '项目 B', productionSteps: [] }));
+  const oldImport = { source: url, noticeId: 'notice2', date: nextDay, label: '第二天', projectCode: 'PLANB-1',
+    assignments: { design: [designer] }, sourceNames: { design: ['历史设计人员'] } };
   await fs.writeFile(path.join(temporary, 'app_state.json'), JSON.stringify({
-    settings: { theme: 'beige-light', apiKey: legacyKey, canbox: { url }, projectTemplates: [{ id: 'old', name: '历史模板', steps: [], tasks: ['保留'] }] }
+    settings: { theme: 'beige-light', apiKey: legacyKey, canbox: { url }, projectTemplates: [{ id: 'old', name: '历史模板', steps: [], tasks: ['保留'] }],
+      staff: { revision: 1, people: [{ id: designer, name: '历史设计人员', roles: ['design'], active: true }],
+        projects: { alpha: { team: { design: [designer] }, days: { [day]: { manual: { design: [designer] }, imports: [] },
+          [nextDay]: { manual: {}, imports: [oldImport] } }, bindings: [] } } } }
   }));
   const probe = http.createServer();
   location = await listen(probe);
@@ -95,27 +116,37 @@ test.after(async () => {
 });
 
 test('手填复用、同名区分、跨岗位履历、过期拒绝和公开数据隔离', async () => {
-  assert.deepEqual(staff.roles.map(role => role.key), ['design','director','production','photographer','audio','rd','operational','business']);
+  assert.deepEqual(staff.roles.map(role => [role.key, role.label]), [['director', '导演'], ['production', '制片'],
+    ['photographer', '摄影'], ['audio', '声音'], ['rd', '研发'], ['operational', '运营'], ['business', '商务'],
+    ['editing', '剪辑'], ['color', '调色']]);
+  assert.deepEqual(staff.legacyRoles, [{ key: 'design', label: '设计' }]);
   const old = version(staff);
   staff = await add(staff, '同名导演', ['director']);
-  const first = staff.personId;
-  staff = await add(staff, '同名导演', ['design']);
+  first = staff.personId;
+  staff = await add(staff, '同名导演', ['color', 'editing']);
   const second = staff.personId;
   assert.notEqual(first, second);
+  assert.equal((await request('/api/staff/people', 'PUT', { ...version(staff), name: '新设计人员', roles: ['design'] })).status, 400);
+  assert.equal((await request('/api/staff/projects/alpha', 'PUT', {
+    ...version(staff), assignments: { design: [first] }
+  })).status, 400);
   const stale = await request('/api/staff/people', 'PUT', { ...old, name: '过期写入' });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.snapshot.revision, staff.revision);
-  const team = await request('/api/staff/projects/alpha', 'PUT', { ...version(staff), assignments: { director: [first, second, first], audio: [first] } });
+  const team = await request('/api/staff/projects/alpha', 'PUT', {
+    ...version(staff), assignments: { director: [first, second, first], audio: [first], editing: [second], color: [second] }
+  });
   assert.equal(team.status, 200, JSON.stringify(team.body));
   staff = team.body;
-  assert.deepEqual(staff.projects.alpha.team, { director: [first, second], audio: [first] });
+  assert.deepEqual(staff.projects.alpha.team, { director: [first, second], audio: [first], editing: [second], color: [second], design: [designer] });
   assert.deepEqual(staff.people.find(person => person.id === first).roles, ['director', 'audio']);
+  assert.deepEqual(staff.people.find(person => person.id === designer).roles, ['design']);
   const pending = [{ id: 'new_example', name: '临时填写的制片' }];
   const discarded = await request('/api/staff/projects/alpha', 'PUT', {
     ...version(staff), newPeople: pending, assignments: staff.projects.alpha.team
   });
   assert.equal(discarded.status, 400);
-  assert.equal((await request('/api/staff')).body.people.length, 2);
+  assert.equal((await request('/api/staff')).body.people.length, 3);
   const created = await request('/api/staff/projects/alpha', 'PUT', {
     ...version(staff), newPeople: pending, assignments: { ...staff.projects.alpha.team, production: ['new_example'] }
   });
@@ -145,12 +176,11 @@ test('手填复用、同名区分、跨岗位履历、过期拒绝和公开数�
   assert.equal(Object.hasOwn(adminData.body.settings, 'staff'), false);
   const oldDetail = await request('/api/public/topics/alpha', 'GET', null, admin, { 'x-api-key': legacyKey });
   assert.equal(oldDetail.status, 200);
-  assert.equal(oldDetail.body.canboxImport.director, undefined);
+  assert.doesNotMatch(JSON.stringify(oldDetail.body), /不公开的/);
   assert.equal(oldDetail.body.canboxImport.location, '示例场地');
 });
 
 test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工来源独立保留', async () => {
-  const first = staff.people[0].id;
   let result = await request('/api/staff/projects/alpha', 'PUT', { ...version(staff), date: day, assignments: { director: [first] } });
   assert.equal(result.status, 200);
   staff = result.body;
@@ -160,6 +190,9 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.notices.map(notice => notice.match), ['project-code', 'other']);
   assert.deepEqual(listed.body.notices[0].roles.director, ['同名导演', '第二位导演']);
+  assert.deepEqual(listed.body.notices[0].roles.audio, ['录音师']);
+  assert.equal(listed.body.notices[0].roles.design, undefined);
+  assert.equal(roleSettingsCalls, 0);
   const preview = async (project = 'alpha', date = day, noticeId = 'notice1') => {
     const result = await noticeRequest(project, 'preview', { ...query, date, noticeId });
     assert.equal(result.status, 200, JSON.stringify(result.body));
@@ -203,6 +236,21 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
   assert.equal(result.status, 200);
   staff = result.body;
   assert.equal(staff.projects.alpha.days[nextDay].imports[0].noticeId, 'notice2');
+  const nextImport = staff.projects.alpha.days[nextDay].imports[0];
+  assert.deepEqual(nextImport.assignments.design, [designer]);
+  assert.deepEqual(nextImport.sourceNames, { design: ['历史设计人员'], director: ['当天导演'], editing: ['当天剪辑'], color: ['当天调色'] });
+  assert.ok(roleSettingsCalls > 0);
+
+  roleSettingsAvailable = false;
+  const partial = await preview('alpha', nextDay, 'notice2');
+  assert.deepEqual(partial.notice.roles, { director: ['当天导演'] });
+  assert.deepEqual(partial.notice.unavailableRoles, ['editing', 'color']);
+  assert.deepEqual(partial.diff.removed, []);
+  result = await apply(partial);
+  roleSettingsAvailable = true;
+  assert.equal(result.status, 200);
+  staff = result.body;
+  assert.deepEqual(staff.projects.alpha.days[nextDay].imports[0], nextImport);
 
   sourceRows[day] = sourceRows[day].filter(item => item.id !== 'notice1');
   review = await preview();
@@ -212,7 +260,7 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
   assert.equal(result.status, 200);
   staff = result.body;
   assert.deepEqual(staff.projects.alpha.days[day].imports[0].assignments, {});
-  assert.deepEqual(staff.projects.alpha.days[day].manual.director, [first]);
+  assert.deepEqual(staff.projects.alpha.days[day].manual, { director: [first], design: [designer] });
   assert.equal(staff.projects.alpha.days[nextDay].imports.length, 1);
   assert.ok(seenDates.includes(nextDay));
   assert.deepEqual((await request('/api/data')).body.topics.find(topic => topic.id === 'alpha'), originalTopic);
