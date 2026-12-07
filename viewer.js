@@ -11,7 +11,9 @@
   const projectScope = parameters.get('project') || '';
   const preferencesKey = internal ? 'pocket-internal-view-prefs' : 'pocket-view-prefs';
   let prefs = {}; try { prefs = JSON.parse(localStorage.getItem(preferencesKey) || '{}'); } catch {}
-  let view = viewKeys.includes(requestedView) ? requestedView : internal ? 'panorama' : viewKeys.includes(prefs.view) ? prefs.view : 'overview';
+  const useSavedView = !internal && window.location.pathname !== '/';
+  let view = viewKeys.includes(requestedView) ? requestedView
+    : useSavedView && viewKeys.includes(prefs.view) ? prefs.view : 'panorama';
   let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
   let situatedProject = false;

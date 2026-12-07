@@ -231,16 +231,16 @@ test('公开 AI 指南无需运行脚本即可读取，JSON 下载与看板使�
   assert.equal(page.headers.get('cache-control'), 'no-store');
   const html = await page.text();
   assert.ok(html.includes(base + '/api/view/data'));
-  for (const text of ['请作为我的 Pocket OS 项目排期助手', '我的问题是：', '未来两周有哪些项目要发片',
+  for (const text of ['请作为我的 Pocket OS 项目排期助手', '另起一行写下要查的问题', '未来两周有哪些项目要发片',
     '哪些项目已经有排期', '这个月有哪些拍摄日期重叠', 'href="/api/view/data?download=1"', 'href="/">返回只读看板']) {
     assert.ok(html.includes(text), text);
   }
   const prompt = html.match(/<pre id="ai-prompt">([\s\S]+?)<\/pre>/)?.[1];
   assert.ok(prompt?.startsWith('请作为我的 Pocket OS 项目排期助手'));
-  assert.ok(prompt.endsWith('我的问题是：'));
+  assert.match(prompt, /同时检查 notes 中该日期范围内的日期备注/);
   assert.match(html, /id="copy-prompt"[^>]*>复制完整提示词<\/button>[\s\S]+?id="ai-prompt"/);
   assert.match(html, /<\/pre>[\s\S]+?<h2 id="usage-heading">如何使用<\/h2>[\s\S]+?以下为虚构示例[\s\S]+?你的问题[\s\S]+?AI 的回答/);
-  assert.doesNotMatch(prompt, /如何使用|虚构示例|DEMO-01|\/api\/view\/staff/);
+  assert.doesNotMatch(prompt, /如何回答|我的问题是|如何使用|虚构示例|DEMO-01|\/api\/view\/staff/);
   assert.doesNotMatch(html, /\{\{DATA_URL\}\}|\/api\/agent\/v1|\/api\/export/);
   const forwardedPage = await new Promise((resolve, reject) => {
     require('node:http').get(base + '/ai', { headers: { Host: 'schedule.example:8443', 'X-Forwarded-Proto': 'https' } }, res => {

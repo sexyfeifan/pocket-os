@@ -6,10 +6,10 @@
 
 | 版本 | 来源 | 适用场景 |
 | --- | --- | --- |
-| 源码 **v1.9.42** | `main` 或 GitHub 标签 `v1.9.42` | 从源码构建及验证当前版本。 |
-| Docker 镜像 **1.9.42** | `sexyfeifan/pocket-os:1.9.42`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
+| 源码 **v1.9.43** | `main` 或 GitHub 标签 `v1.9.43` | 从源码构建及验证当前版本。 |
+| Docker 镜像 **1.9.43** | `sexyfeifan/pocket-os:1.9.43`，Linux amd64 / arm64 | 在 Docker 或 NAS 使用固定版本。拉取前可以查看 Docker Hub 标签；也可从 GitHub Release 下载镜像并运行 `docker load`。 |
 
-功能、权限和配置说明以 v1.9.42 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
+功能、权限和配置说明以 v1.9.43 为准。建议生产部署使用固定标签。[更新记录](CHANGELOG.md) · [Docker Hub 标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) · [GitHub 发布](https://github.com/sexyfeifan/pocket-os/releases)
 
 ## 功能特性
 
@@ -25,7 +25,7 @@
 - **工序设置**：自定义标准制作流程，拖拽排序，颜色选择
 - **数据持久化**：Docker Volume 挂载，JSON 文件存储
 
-根地址默认展示全局只读看板。编辑者可从「登录编辑」进入工作台，通过工作台页眉的「只读看板」切回查看。TML 保留跨年日期、多段拍摄和日期备注，飞书候选核对已确认的字段与节点映射。
+根地址默认打开只读看板的全景时间轴。编辑者可从「登录编辑」进入工作台，通过工作台页眉的「只读看板」切回查看。TML 保留跨年日期、多段拍摄和日期备注，飞书候选核对已确认的字段与节点映射。
 
 ## 快速开始
 
@@ -34,23 +34,23 @@
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.42 .
+docker build -t pocket-os:1.9.43 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.42
+  pocket-os:1.9.43
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.42`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.43`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.42
+    image: sexyfeifan/pocket-os:1.9.43
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -79,13 +79,13 @@ docker compose up -d
 docker run -d -p 8080:8080 --name pocket-os \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.42
+  sexyfeifan/pocket-os:1.9.43
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.42 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.43 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -100,7 +100,7 @@ POCKET_OS_PASSWORD=local-test-password npm start
 docker run -d -p 8080:8080 --name pocket-os \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.42
+  sexyfeifan/pocket-os:1.9.43
 ```
 
 ### 威联通 QTS
@@ -109,7 +109,7 @@ docker run -d -p 8080:8080 --name pocket-os \
 docker run -d -p 8080:8080 --name pocket-os \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.42
+  sexyfeifan/pocket-os:1.9.43
 ```
 
 ## Canbox 通告集成
@@ -212,7 +212,7 @@ Pocket OS 支持从通告排期系统自动拉取拍摄安排。
 
 ### 对外只读分享
 
-只读看板和编辑工作台右上角的「AI 读取指南」打开 `/ai`。点击「复制完整提示词」后粘贴到支持联网读取的 AI，再在提示词末尾写下问题。完整提示词下方提供使用步骤和问答范例，可下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
+只读看板和编辑工作台右上角的「AI 读取指南」打开 `/ai`。点击「复制完整提示词」后粘贴到 Muse 等支持联网读取的 AI，另起一行写下问题，再一起发送。完整提示词下方提供使用步骤和问答范例，可下载公开 JSON 作为快照上传。网页和 JSON 都使用看板权限，包含全部公开项目（含已完成）、制作节点及日期备注。JSON 获取时间见 `fetchedAt`，涉及今天等日期时按项目时区判断。
 
 根地址和 `/view` 默认公开只读看板，含项目排期和日期备注。点击「登录编辑」会进入 `/admin`，浏览器登录用户名可填 `admin`，权限由密码区分。在 Compose 所在目录的 `.env` 中设置管理密码并重建容器。
 
@@ -280,8 +280,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.42`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.40 → 1.9.41 → 1.9.42`
+- 当前版本：`1.9.43`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.41 → 1.9.42 → 1.9.43`
 
 ## 检查与发布
 

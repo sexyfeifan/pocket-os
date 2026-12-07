@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const PocketScheduleCalendar = require('../schedule-calendar');
 
-function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, query = '', roster = {} } = {}) {
+function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, pathname = '/view', query = '', roster = {} } = {}) {
   const elements = new Map();
   const documentListeners = new Map();
   const intervals = new Map();
@@ -43,7 +43,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
   }
   const context = vm.createContext({
     document: { hidden: false, getElementById: element, querySelector: () => null, querySelectorAll: () => [], addEventListener: (name, listener) => documentListeners.set(name, listener) },
-    window: { location: { search: query }, history: { replaceState(_state, _title, address) { currentViewAddress = address; } }, addEventListener() {} },
+    window: { location: { pathname, search: query }, history: { replaceState(_state, _title, address) { currentViewAddress = address; } }, addEventListener() {} },
     URLSearchParams,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
@@ -96,6 +96,15 @@ function fixture(title) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('首页直接打开全景时间轴，显式视图链接仍生效', async () => {
+  const responses = [{ topics: [fixture('已读取项目')] }];
+  const home = viewer(responses, { pathname: '/', initialPrefs: { view: 'cards' } });
+  const linked = viewer(responses, { pathname: '/', query: '?view=calendar' });
+  await settle();
+  assert.match(home.element('content').innerHTML, /data-timeline-key="panorama"/);
+  assert.equal(linked.element('export-current-view').dataset.scheduleImageLayout, 'calendar-month');
+});
 
 test('只读看板读数据失败保留旧画面，按 Retry-After 自动重试并清除过期提示', async () => {
   const client = viewer([{ topics: [fixture('已读取项目')] }, { status: 429, retryAfter: '7' }, { topics: [fixture('新项目名称')] }]);
