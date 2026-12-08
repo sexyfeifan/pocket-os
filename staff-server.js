@@ -7,10 +7,12 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const Schedule = require('./schedule');
 const Staff = require('./staff-model');
+const StSync = require('./st-sync-model');
 
 const PREVIEW_EXPIRY = 10 * 60 * 1000;
 const MAX_PREVIEWS = 256;
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
+const MAX_SYNC_SELECTION = 500;
 const personId = () => 'person_' + randomUUID();
 const stateEpoch = state => state.settingsEpoch ?? null;
 const isGeneratedRole = key => typeof key === 'string' && /^custom_\d+_\d+$/.test(key);
@@ -51,18 +53,20 @@ function canboxJson(config, target, password, timeout = 10000) {
   });
 }
 
-async function canboxDate(config, date, password) {
+async function canboxSchedule(config, password, from, to) {
   const source = Staff.sourceString(config?.url);
   const target = new URL(source + '/api/schedules');
-  target.searchParams.set('startDate', date);
-  target.searchParams.set('endDate', date);
+  if (from) target.searchParams.set('startDate', from);
+  if (to) target.searchParams.set('endDate', to);
   const payload = await canboxJson(config, target, password);
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
       Object.entries(payload).some(([day, notices]) => !Schedule.validDate(day) || !Array.isArray(notices))) {
     Staff.fail('通告系统响应格式无效', 502);
   }
-  const items = payload[date] || [];
-  if (items.length > 500) Staff.fail('通告系统返回的日程过多', 502);
+  return { source, payload };
+}
+
+async function resolveExtraRoles(config, source, items, password) {
   const extraRoles = { keys: new Map(), unavailable: new Set() };
   if (items.some(hasGeneratedRoles)) {
     const settings = await canboxJson(config, new URL(source + '/api/settings'), password, 3000).catch(() => null);
@@ -75,12 +79,75 @@ async function canboxDate(config, date, password) {
       }
     }
   }
+  return extraRoles;
+}
+
+async function canboxDate(config, date, password) {
+  const { source, payload } = await canboxSchedule(config, password, date, date);
+  const items = payload[date] || [];
+  if (items.length > 500) Staff.fail('通告系统返回的日程过多', 502);
+  const extraRoles = await resolveExtraRoles(config, source, items, password);
   return { source, items, extraRoles };
+}
+
+async function canboxSelection(config, password, { from, to, ids }) {
+  // ST can move a notice to a different day without changing its ID. Read the
+  // full source when resolving IDs so a moved notice can still be found.
+  const { source, payload } = ids.size ? await canboxSchedule(config, password) :
+    await canboxSchedule(config, password, from, to);
+  const entries = [];
+  for (const [date, rows] of Object.entries(payload)) {
+    const withinRange = from && date >= from && date <= to;
+    if (withinRange && rows.length > 500) Staff.fail('通告系统返回的日程过多', 502);
+    for (const row of rows) {
+      if (withinRange || ids.has(row?.id)) entries.push({ date, row });
+    }
+  }
+  const extraRoles = await resolveExtraRoles(config, source, entries.map(entry => entry.row), password);
+  const notices = new Map();
+  for (const { date, row } of entries) {
+    const normalized = Staff.normalizeNotice(row, source, date, hasGeneratedRoles(row) ? extraRoles : undefined);
+    if (!normalized) continue;
+    if (notices.has(normalized.id)) Staff.fail('通告系统存在重复的通告编号，请先核对来源', 409);
+    notices.set(normalized.id, {
+      ...normalized, location: noticeText(row.location), endTime: noticeText(row.endTime, 30)
+    });
+  }
+  return { source, notices };
+}
+
+function noticeText(value, length = 300) {
+  return typeof value === 'string' ? value.trim().slice(0, length) : '';
+}
+
+function confirmedNotice(notice) {
+  return ['已确认', '已完成', 'confirmed', 'completed'].includes(notice?.status.toLowerCase());
+}
+
+function readNoticeIds(value) {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_SYNC_SELECTION ||
+      value.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,220}$/.test(id)) ||
+      new Set(value).size !== value.length) Staff.fail('请选择有效且互不重复的已确认通告');
+  return new Set(value);
+}
+
+function makePreview(cache, entry) {
+  const now = Date.now();
+  for (const [token, item] of cache) if (item.expires <= now) cache.delete(token);
+  if (cache.size >= MAX_PREVIEWS) cache.delete(cache.keys().next().value);
+  const token = randomUUID();
+  cache.set(token, { ...entry, expires: now + PREVIEW_EXPIRY });
+  return token;
 }
 
 function legacyMatch(topic, source, id) {
   const legacy = topic.canboxImport;
   return legacy?.sourceUrl === source && Array.isArray(legacy.sourceRefs) && legacy.sourceRefs.includes('notice:' + id);
+}
+
+function managedBinding(topic, source, id) {
+  if (!Array.isArray(topic.canboxImport?.syncNotices)) return undefined;
+  return StSync.listBindings(topic, source).find(item => item.id === id);
 }
 
 function boundMatch(project, notice) {
@@ -93,9 +160,10 @@ function noticeMatch(project, topic, notice) {
   return code && code.toLowerCase() === notice.projectCode.toLowerCase() ? 'project-code' : 'other';
 }
 
-module.exports = function createStaff({ readState, writeState, readTopics, lock }) {
+module.exports = function createStaff({ readState, writeState, readTopics, lock, commitSync }) {
   const router = express.Router();
   const previews = new Map();
+  const syncPreviews = new Map();
   const safe = handler => async (req, res) => {
     try { await handler(req, res); }
     catch (error) {
@@ -148,12 +216,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
   async function lookup(id, input) {
     const { date, password } = input || {};
     if (!Schedule.validDate(date)) Staff.fail('请选择有效日期');
-    const { state, staff, topic, project } = await lock(async () => {
-      const state = await readState();
-      const staff = getStaff(state);
-      const { topic, project } = await projectFor(staff, id);
-      return { state, staff, topic, project };
-    });
+    const { state, staff, topic, project } = await lock(() => projectContext(id));
     const config = state.settings?.canbox;
     if (!config?.url) Staff.fail('请先配置拍摄通告地址');
     const { source, items, extraRoles } = await canboxDate(config, date, password);
@@ -170,6 +233,72 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
     const priority = { bound: 0, 'project-code': 1, other: 2 };
     available.sort((a, b) => priority[a.match] - priority[b.match] || a.startTime.localeCompare(b.startTime) || a.label.localeCompare(b.label, 'zh-CN'));
     return { state, staff, project, source, notices: available };
+  }
+
+  async function projectContext(id) {
+    const state = await readState();
+    const staff = getStaff(state);
+    const topics = await readTopics();
+    return { state, staff, topics, ...await projectFor(staff, id, topics) };
+  }
+
+  function noticeClaims(context, source) {
+    const claimed = new Set();
+    for (const topic of context.topics) {
+      if (topic.id === context.topic.id) continue;
+      for (const item of StSync.listBindings(topic, source)) claimed.add(item.id);
+      const legacy = topic.canboxImport;
+      if (legacy?.sourceUrl === source && Array.isArray(legacy.sourceRefs)) {
+        for (const ref of legacy.sourceRefs) {
+          if (typeof ref === 'string' && ref.startsWith('notice:')) claimed.add(ref.slice(7));
+        }
+      }
+      for (const item of Staff.own(context.staff.projects, topic.id)?.bindings || []) {
+        if (item.source === source) claimed.add(item.noticeId);
+      }
+    }
+    return claimed;
+  }
+
+  function syncConfig(state) {
+    const config = state.settings?.canbox;
+    if (!config?.url) Staff.fail('请先配置 Plan B 服务地址');
+    return config;
+  }
+
+  function assertRequestedSource(config, requestedSource) {
+    if (requestedSource !== undefined &&
+        Staff.sourceString(requestedSource) !== Staff.sourceString(config.url)) {
+      Staff.fail('ST 服务地址已变化，请重新打开并读取通告', 409);
+    }
+  }
+
+  async function selectedNotices(config, password, ids) {
+    const { source, notices } = await canboxSelection(config, password, { ids });
+    const selected = [...ids].map(id => notices.get(id));
+    if (selected.some(notice => !confirmedNotice(notice))) {
+      Staff.fail('所选通告有取消、待确认或已不存在的记录，请重新读取并核对所选通告', 409);
+    }
+    return { source, notices: selected };
+  }
+
+  function checkNoticeClaims(context, source, notices) {
+    const claimed = noticeClaims(context, source);
+    if (notices.some(notice => claimed.has(notice.id))) {
+      Staff.fail('所选通告已关联其他 Pocket OS 项目，请核对绑定', 409);
+    }
+  }
+
+  function assertSyncFresh(entry, context) {
+    if (entry.epoch !== stateEpoch(context.state) || entry.revision !== context.staff.revision ||
+        !isDeepStrictEqual(entry.config, context.state.settings?.canbox) ||
+        !isDeepStrictEqual(entry.topicVersion, topicVersion(context.topic))) {
+      Staff.fail('项目、人员名单或 Plan B 连接已更新，请重新预览', 409);
+    }
+  }
+
+  function topicVersion(topic) {
+    return [topic._version, topic._syncEpoch, topic.updatedAt];
   }
 
   router.get('/', safe(async (req, res) => {
@@ -197,11 +326,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
     const { state, staff, project, notices } = await lookup(req.params.id, req.body);
     const notice = notices.find(item => item.id === req.body.noticeId);
     if (!notice) Staff.fail('所选日期没有这条通告，请重新读取', 404);
-    const now = Date.now();
-    for (const [token, entry] of previews) if (entry.expires <= now) previews.delete(token);
-    if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value);
-    const token = randomUUID();
-    previews.set(token, { id: req.params.id, notice, revision: staff.revision, epoch: stateEpoch(state), expires: now + PREVIEW_EXPIRY });
+    const token = makePreview(previews, { id: req.params.id, notice, revision: staff.revision, epoch: stateEpoch(state) });
     res.json({ token, date: notice.date, notice, ...Staff.buildPreview(staff, project, notice) });
   }));
 
@@ -216,10 +341,11 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
         Staff.fail('名单或通告连接已更新，请重新预览', 409);
       }
       const topics = await readTopics();
-      await projectFor(staff, req.params.id, topics);
-      if (topics.some(topic => topic.id !== req.params.id && (legacyMatch(topic, entry.notice.source, entry.notice.id) ||
-          boundMatch(Staff.own(staff.projects, topic.id) || Staff.emptyProject(), entry.notice)))) {
-        Staff.fail('此通告已关联另一个项目，请核对后再绑定', 409);
+      const project = await projectFor(staff, req.params.id, topics);
+      checkNoticeClaims({ ...project, topics, staff }, entry.notice.source, [entry.notice]);
+      const syncBinding = managedBinding(project.topic, entry.notice.source, entry.notice.id);
+      if (syncBinding && (syncBinding.date !== entry.notice.date || !confirmedNotice(entry.notice))) {
+        Staff.fail('已同步的通告有改期或状态变化，请在“同步 Plan B 通告”中核对', 409);
       }
       Staff.applyNotice(staff, req.params.id, entry.notice, action, mapping, personId);
     }));
@@ -230,10 +356,109 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock 
     const { source, noticeId, date } = req.body || {};
     if (typeof source !== 'string' || typeof noticeId !== 'string' || !Schedule.validDate(date)) Staff.fail('通告绑定格式无效');
     res.json(await update(req.body, async (state, staff) => {
-      const { project } = await projectFor(staff, req.params.id);
+      const { topic, project } = await projectFor(staff, req.params.id);
+      if (managedBinding(topic, source, noticeId)) {
+        Staff.fail('该通告由项目同步管理，请在“同步 Plan B 通告”中调整绑定', 409);
+      }
       const key = Staff.noticeKey({ source, noticeId, date });
       project.bindings = project.bindings.filter(item => Staff.noticeKey(item) !== key);
     }));
+  }));
+
+  router.post('/projects/:id/st-sync/notices', safe(async (req, res) => {
+    const { from, to, password } = req.body || {};
+    if (!Schedule.validDate(from) || !Schedule.validDate(to) || to < from || to > Schedule.addDays(from, 365)) {
+      Staff.fail('请选择不超过 366 天的查询范围');
+    }
+    const context = await lock(() => projectContext(req.params.id));
+    const config = context.state.settings?.canbox;
+    if (!config?.url) return res.json({ connected: false, source: '', notices: [], selectedIds: [] });
+    assertRequestedSource(config, req.body?.source);
+    const source = Staff.sourceString(config.url);
+    const bindings = StSync.listBindings(context.topic, source);
+    const ids = new Set(bindings.map(item => item.id));
+    const { notices } = await canboxSelection(config, password, { from, to, ids });
+    const claimed = noticeClaims(context, source);
+    const available = [...notices.values()].map(notice => ({
+      ...notice, match: ids.has(notice.id) ? 'bound' : noticeMatch(context.project, context.topic, notice),
+      selectable: confirmedNotice(notice) && !claimed.has(notice.id),
+      ...(claimed.has(notice.id) ? { unavailableReason: '已关联其他项目' } : {})
+    }));
+    for (const binding of bindings) {
+      if (!notices.has(binding.id)) available.push({
+        id: binding.id, source, date: binding.date || '', label: binding.label || binding.id,
+        projectCode: '', startTime: '', endTime: '', location: '', status: 'missing',
+        roles: {}, match: 'bound', selectable: false
+      });
+    }
+    available.sort((a, b) => a.date.localeCompare(b.date) ||
+      a.startTime.localeCompare(b.startTime) || a.label.localeCompare(b.label, 'zh-CN'));
+    res.json({ connected: true, source, notices: available, selectedIds: [...ids] });
+  }));
+
+  router.post('/projects/:id/st-sync/preview', safe(async (req, res) => {
+    const ids = readNoticeIds(req.body?.noticeIds);
+    const context = await lock(() => projectContext(req.params.id));
+    const config = syncConfig(context.state);
+    assertRequestedSource(config, req.body?.source);
+    const { source, notices } = await selectedNotices(config, req.body?.password, ids);
+    checkNoticeClaims(context, source, notices);
+    const { topic: _topic, staff: _staff, ...preview } = StSync.buildPlan(context.topic, context.staff, source, notices);
+    const token = makePreview(syncPreviews, { id: req.params.id, config, notices, ids,
+      revision: context.staff.revision, epoch: stateEpoch(context.state), topicVersion: topicVersion(context.topic) });
+    res.json({ ...preview, title: context.topic.title, token, notices });
+  }));
+
+  router.post('/projects/:id/st-sync/apply', safe(async (req, res) => {
+    const { token, password, mappings } = req.body || {};
+    const entry = syncPreviews.get(token);
+    if (!entry || entry.id !== req.params.id || entry.expires <= Date.now()) {
+      Staff.fail('同步预览已失效，请重新预览', 409);
+    }
+    assertSyncFresh(entry, await lock(() => projectContext(req.params.id)));
+    const { source, notices } = await selectedNotices(entry.config, password, entry.ids);
+    if (!isDeepStrictEqual(entry.notices, notices)) Staff.fail('Plan B 通告已更新，请重新预览', 409);
+    const result = await lock(async () => {
+      if (syncPreviews.get(token) !== entry || entry.expires <= Date.now()) {
+        Staff.fail('同步预览已失效，请重新预览', 409);
+      }
+      const context = await projectContext(req.params.id);
+      assertSyncFresh(entry, context);
+      checkNoticeClaims(context, source, notices);
+      const { topic, staff, datesChanged, staffChanged, bindingChanged } =
+        StSync.buildPlan(context.topic, context.staff, source, notices, { mappings, freshId: personId });
+      const saved = await commitSync({ current: context.topic, topic, state: context.state, staff,
+        datesChanged, staffChanged, bindingChanged });
+      syncPreviews.delete(token);
+      return { topic: saved.topic, staff: snapshot(saved.state || context.state, saved.staff),
+        datesChanged, staffChanged, bindingChanged };
+    });
+    res.json(result);
+  }));
+
+  router.post('/projects/:id/st-sync/disconnect', safe(async (req, res) => {
+    const { topicVersion: expectedVersion, topicEpoch: expectedEpoch = null } = req.body || {};
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 ||
+        (expectedEpoch !== null && typeof expectedEpoch !== 'string')) Staff.fail('项目版本格式无效');
+    const result = await lock(async () => {
+      const { state, staff, topic: current, project } = await projectContext(req.params.id);
+      if ((current._version || 0) !== expectedVersion || (current._syncEpoch ?? null) !== expectedEpoch) {
+        Staff.fail('项目已更新，请刷新后重新核对关联', 409);
+      }
+      const managed = current.canboxImport;
+      if (!Array.isArray(managed?.syncNotices)) {
+        return { topic: current, staff: snapshot(state, staff), datesChanged: false, staffChanged: false, bindingChanged: false };
+      }
+      const ids = new Set(managed.syncNotices.map(notice => notice.id));
+      const bindings = project.bindings.filter(item => item.source !== managed.sourceUrl || !ids.has(item.noticeId));
+      const staffChanged = bindings.length !== project.bindings.length;
+      if (staffChanged) staff.projects[current.id] = { ...project, bindings };
+      const { canboxImport: _binding, ...topic } = current;
+      const saved = await commitSync({ current, topic, state, staff, datesChanged: false, staffChanged, bindingChanged: true });
+      return { topic: saved.topic, staff: snapshot(saved.state || state, saved.staff),
+        datesChanged: false, staffChanged, bindingChanged: true };
+    });
+    res.json(result);
   }));
 
   return router;

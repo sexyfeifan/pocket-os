@@ -22,6 +22,7 @@ const DATA_DIR = process.env.POCKET_OS_DATA_DIR
   : path.join(__dirname, 'data');
 const TOPICS_DIR = path.join(DATA_DIR, 'topics');
 const APP_STATE_FILE = path.join(DATA_DIR, 'app_state.json');
+const ST_SYNC_JOURNAL = path.join(DATA_DIR, '.st-sync-pending.json');
 const PUBLIC_API_KEY_FILE = path.join(DATA_DIR, 'public-api-key.json');
 const LEGACY_DATA_FILE = path.join(DATA_DIR, 'schedule_data.json');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
@@ -167,7 +168,7 @@ app.get('/ai', (req, res) => {
 for (const file of ['ai-guide.css','ai-guide.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','tool-drawer.js'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','st-sync-ui.js','st-sync-ui.css','tool-drawer.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));
@@ -317,22 +318,26 @@ async function readVisibleTopics() {
   return (await readAllTopics()).filter(topic => !Workflow.isProjectDeferred(topic));
 }
 
-async function atomicWrite(filePath, data) {
+async function atomicWrite(filePath, data, options) {
   const tmp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2));
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), options);
   await fs.rename(tmp, filePath);
 }
 
 // 串行化所有会改变 JSON 文件的操作，避免并发 read-modify-write 丢数据。
 let mutationQueue = Promise.resolve();
+let stSyncPending = false;
 function withMutationLock(task) {
-  const result = mutationQueue.then(task, task);
+  const result = mutationQueue.then(async () => {
+    if (stSyncPending) await finishStSync();
+    return task();
+  });
   mutationQueue = result.catch(() => {});
   return result;
 }
 
 // Both human edits and confirmed imports share the same commit/version/history path.
-async function persistTopic(existing, topic, { updateProjectDeferred = false, ...orderOptions } = {}) {
+function prepareTopic(existing, topic, { updateProjectDeferred = false, ...orderOptions } = {}) {
   const existingSteps = existing ? existing.productionSteps || [] : null;
   const incoming = topic.productionSteps === undefined ? existingSteps || [] : topic.productionSteps;
   const order = NodeOrder.checkedSteps(existingSteps, incoming, orderOptions);
@@ -359,9 +364,54 @@ async function persistTopic(existing, topic, { updateProjectDeferred = false, ..
     saved.scheduleHistory = saved.scheduleHistory.slice(-30);
   }
   if (existing?.scheduleConfirmed && Workflow.confirmedDatesChanged(before, after)) saved.scheduleConfirmed = false;
+  return saved;
+}
+
+async function persistTopic(existing, topic, options) {
+  const saved = prepareTopic(existing, topic, options);
   await atomicWrite(path.join(TOPICS_DIR, saved.id + '.json'), saved);
   return saved;
 }
+
+async function finishStSync() {
+  let pending;
+  try {
+    pending = JSON.parse(await fs.readFile(ST_SYNC_JOURNAL, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    stSyncPending = false;
+    return;
+  }
+  if (!isValidTopicId(pending.topic?.id) || !pending.state?.settings?.staff) {
+    throw new Error('Plan B 同步恢复记录无效');
+  }
+  await atomicWrite(path.join(TOPICS_DIR, pending.topic.id + '.json'), pending.topic, { flush: true });
+  await atomicWrite(APP_STATE_FILE, pending.state, { flush: true });
+  await fs.unlink(ST_SYNC_JOURNAL);
+  stSyncPending = false;
+}
+
+async function commitStSync({ current, topic, state, staff, datesChanged, staffChanged, bindingChanged }) {
+  const topicChanged = datesChanged || bindingChanged;
+  const saved = topicChanged ? prepareTopic(current, topic) : current;
+  const savedStaff = staffChanged ? { ...staff, revision: staff.revision + 1 } : staff;
+  const savedState = staffChanged ? { ...state, settings: { ...state.settings, staff: savedStaff },
+    lastModified: new Date().toISOString() } : state;
+  if (topicChanged && staffChanged) {
+    // Recover both files together before startup or a later request reads either result.
+    await atomicWrite(ST_SYNC_JOURNAL, { topic: saved, state: savedState }, { mode: 0o600, flush: true });
+    stSyncPending = true;
+    await finishStSync();
+  } else if (topicChanged) {
+    await atomicWrite(path.join(TOPICS_DIR, saved.id + '.json'), saved);
+  } else if (staffChanged) {
+    await atomicWrite(APP_STATE_FILE, savedState);
+  }
+  if (topicChanged) broadcastSSE('topic-update', { id: saved.id, _version: saved._version, updatedAt: saved.updatedAt, title: saved.title });
+  if (staffChanged) broadcastSSE('staff-update', {});
+  return { topic: saved, staff: savedStaff, state: savedState };
+}
+
 importService = require('./imports-server')({ dataDir: DATA_DIR, passwordEnabled: !!ACCESS_PASSWORD,
   lock: withMutationLock, atomicWrite, readTopics: readAllTopics, saveTopic: persistTopic, broadcast: broadcastSSE });
 app.use('/api/integrations/feishu', importService.admin);
@@ -371,7 +421,7 @@ app.use('/api/staff', require('./staff-server')({
     await atomicWrite(APP_STATE_FILE, state);
     broadcastSSE('staff-update', {});
   },
-  readTopics: readAllTopics, lock: withMutationLock
+  readTopics: readAllTopics, lock: withMutationLock, commitSync: commitStSync
 }));
 
 // ── GET /api/data — 读取全部数据（兼容旧格式）──
@@ -857,6 +907,7 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
     if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
     if (topic.canboxImport && typeof topic.canboxImport === 'object') {
       for (const { key } of Staff.storedRoles) delete topic.canboxImport[key];
+      delete topic.canboxImport.syncNotices;
     }
     delete topic.staff;
     res.json(topic);
@@ -901,7 +952,7 @@ process.on('uncaughtException', (error) => {
 });
 
 // ── 启动 ──
-backupStore.initialize().then(migrateFromLegacy).then(migrateLegacyPublicApiKey).then(() => {
+backupStore.initialize().then(finishStSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey).then(() => {
   app.listen(PORT, () => {
     console.log(`\n  ✨ Pocket OS v${BUILD_VERSION} 已启动`);
     console.log(`  ➜ 本地访问: http://localhost:${PORT}`);

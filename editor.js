@@ -212,6 +212,8 @@ function applyTopicConflictReview() {
 
 function projectEditorHtml(t) {
   const W=PocketWorkflow,cb=t.canboxImport,conflict=_topicConflicts.get(t.id);
+  const stSync = typeof PocketStSync === 'object' ? PocketStSync : null;
+  const boundStDetails = stSync?.boundDetails(t) || '';
   const platforms = Array.isArray(t.platforms) ? t.platforms.filter(value => typeof value === 'string') : [];
   const platformOptions = [...new Set([...PLATFORMS, ...platforms])];
   const deferred = W.isProjectDeferred(t);
@@ -263,7 +265,8 @@ function projectEditorHtml(t) {
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
-      <button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>
+      ${stSync && !deferred ? stSync.button(t) : !deferred
+        ? `<button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>` : ''}
       ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'导入通告人员',date:cb?.shootStart}):''}
       <button type="button" class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
     </div>
@@ -288,7 +291,7 @@ function projectEditorHtml(t) {
     ${Object.entries(t.notes||{}).sort().map(([d,n])=>`<p class="workflow-help">${escapeHtml(d)} · ${escapeHtml(n)}</p>`).join('')}
   </details>
 
-  ${cb?`<details id="bound-canbox" class="accordion-row" data-remember>
+  ${boundStDetails || (cb?`<details id="bound-canbox" class="accordion-row" data-remember>
     <summary class="accordion-row__title">
       <span class="accordion-row__label">拍摄排期关联的通告</span>
     </summary>
@@ -300,7 +303,7 @@ function projectEditorHtml(t) {
       <button class="editor-button" onclick="importShootDates('${t.id}')">预览应用拍摄日期</button>
       <button class="editor-button" onclick="unlinkCanbox('${t.id}')">解除绑定</button>
     </div>
-  </details>`:''}
+  </details>`:'')}
 
   ${t.tmlNote?`<details id="project-tml" class="accordion-row" data-remember>
     <summary class="accordion-row__title">

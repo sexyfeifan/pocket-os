@@ -125,6 +125,7 @@
 <link rel="stylesheet" href="/forms.css">
 <link rel="stylesheet" href="/publish-badge.css">
 <link rel="stylesheet" href="/staff-ui.css">
+<link rel="stylesheet" href="/st-sync-ui.css">
 </head>
 <body class="min-h-screen flex">
 
@@ -178,6 +179,7 @@
       <details name="workbench-tool-group">
         <summary>导入与集成</summary>
         <div class="tool-drawer-group">
+          <button type="button" data-drawer-action data-st-sync-open="settings" aria-haspopup="dialog">ST 服务设置</button>
           <button type="button" data-drawer-action onclick="openCanboxImport()">从拍摄通告导入</button>
           <button type="button" data-drawer-action onclick="PocketImports.open()">从飞书项目导入</button>
         </div>
@@ -2617,46 +2619,89 @@
   let canboxProjects = [];
   let canboxSelected = new Set();
   let canboxPasswordSession = '';
+  let canboxPasswordSource = '';
   let canboxConfigBase = null;
+
+  function planBSessionPassword() {
+    return appState.settings?.canbox?.url === canboxPasswordSource ? canboxPasswordSession : '';
+  }
+  function setPlanBSessionPassword(password, source) {
+    canboxPasswordSession = password;
+    canboxPasswordSource = source;
+  }
 
   function openCanboxImport() {
     const cfg = appState.settings?.canbox || {};
     canboxConfigBase = { before: settingValue(appState.settings, 'canbox'), epoch: appState.settingsEpoch };
     document.getElementById('canbox-url').value = cfg.url || '';
-    document.getElementById('canbox-password').value = canboxPasswordSession;
+    document.getElementById('canbox-password').value = planBSessionPassword();
     document.getElementById('canbox-self-signed').checked = cfg.allowSelfSigned || false;
     document.getElementById('canbox-projects').classList.add('hidden');
     document.getElementById('canbox-status').textContent = '';
     document.getElementById('canbox-import-status').textContent = '';
     const bindBtn = document.getElementById('canbox-bind-btn');
-    if (currentView === 'edit' && selectedTopicId) { bindBtn.classList.remove('hidden'); }
+    const topic = appState.topics.find(item => item.id === selectedTopicId);
+    if (currentView === 'edit' && topic && !Array.isArray(topic.canboxImport?.syncNotices)) { bindBtn.classList.remove('hidden'); }
     else { bindBtn.classList.add('hidden'); }
     document.getElementById('canbox-modal').classList.remove('hidden');
   }
   function closeCanboxImport() { document.getElementById('canbox-modal').classList.add('hidden'); }
 
+  function planBConnection() {
+    return { ...appState.settings?.canbox, password: planBSessionPassword(),
+      baseline: { before: settingValue(appState.settings || {}, 'canbox'), epoch: appState.settingsEpoch } };
+  }
+
+  async function savePlanBConnection({ url: input, password, allowSelfSigned }, baseline) {
+    let url;
+    try { url = PocketCanbox.sourceAddress(input.trim()); }
+    catch { throw new Error('请输入有效的 ST 服务地址。'); }
+    appState.settings.canbox = { ...appState.settings.canbox, url,
+      allowSelfSigned: Boolean(allowSelfSigned) };
+    delete appState.settings.canbox.password;
+    markSettingsDirty('canbox', _settingsChanges.has('canbox') ? null : baseline);
+    persistLocalDraft();
+    for (let attempt = 0; attempt < 2 && _settingsChanges.has('canbox'); attempt++) {
+      if (settingConflicted('canbox', _settingsChanges.get('canbox'))) throw new Error('连接配置有冲突，请先核对设置。');
+      await flushSave();
+    }
+    if (_settingsChanges.has('canbox')) throw new Error('保存连接配置失败，请重试。');
+    setPlanBSessionPassword(password, url);
+    return url;
+  }
+
+  async function prepareStSync(id) {
+    for (let attempt = 0; attempt < 2 && (savingPromise || _dirtyTopics.has(id) || _settingsChanges.has('canbox')); attempt++) {
+      await flushSave();
+    }
+    const topic = appState.topics.find(item => item.id === id);
+    if (!topic || _deletingTopics.has(id)) throw new Error('项目已不存在，请刷新项目列表。');
+    if (_dirtyTopics.has(id) || _savingTopics.has(id) || _topicConflicts.has(id) || !topicVersion(topic)) {
+      throw new Error('请先保存此项目或解决同步冲突。');
+    }
+    if (_settingsChanges.has('canbox')) throw new Error('请先保存 ST 服务设置。');
+    return topic;
+  }
+
+  async function finishStSync(id, result, message) {
+    await refreshSyncedTopics(_sseSource, { id });
+    PocketStaffUI.renderProject(id);
+    const changes = [result.datesChanged && '拍摄日期', result.staffChanged && '按日人员',
+      result.bindingChanged && '通告绑定'].filter(Boolean);
+    showToast(message || (changes.length ? `已同步${changes.join('、')}。` : '通告、日期和人员一致。'), 'success');
+    document.querySelector(`[data-st-sync-open="selection"][data-project="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }
+
   async function fetchCanboxProjects() {
     const input = document.getElementById('canbox-url').value.trim();
     const password = document.getElementById('canbox-password').value.trim();
-    let url;
-    try { url = PocketCanbox.sourceAddress(input); }
-    catch { showToast('请输入有效的通告系统地址', 'warn'); return; }
-
-    appState.settings.canbox = { ...appState.settings.canbox, url,
-      allowSelfSigned: document.getElementById('canbox-self-signed').checked };
-    delete appState.settings.canbox.password;
-    canboxPasswordSession = password;
-    markSettingsDirty('canbox', _settingsChanges.has('canbox') ? null : canboxConfigBase);
-    persistLocalDraft();
     const status = document.getElementById('canbox-status');
     status.textContent = '正在连接...'; status.className = 'text-xs text-coffee-light';
 
     try {
-      for (let attempt = 0; attempt < 2 && _settingsChanges.has('canbox'); attempt++) {
-        if (settingConflicted('canbox', _settingsChanges.get('canbox'))) throw new Error('连接配置有冲突，请先核对设置');
-        await flushSave();
-      }
-      if (_settingsChanges.has('canbox')) throw new Error('保存连接配置失败');
+      const url = await savePlanBConnection({
+        url: input, password, allowSelfSigned: document.getElementById('canbox-self-signed').checked
+      }, canboxConfigBase);
       canboxConfigBase = { before: settingValue(_settingsBaseline, 'canbox'), epoch: appState.settingsEpoch };
       const apiUrl = `${url}/api/schedules`;
       const res = await fetch('/api/canbox/proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: apiUrl, password }) });
@@ -3829,9 +3874,16 @@
   <script src="/schedule-calendar.js"></script>
   <script src="/viewer-export.js"></script>
   <script src="/staff-ui.js"></script>
+  <script src="/st-sync-ui.js"></script>
   <script>
     PocketCalendarDownload.bind(document.getElementById('sync-dialog'), document.getElementById('sync-calendar'), '/api/calendar.ics');
-    PocketStaffUI.init({ planBPassword: () => canboxPasswordSession, getProject: id => appState.topics.find(topic => topic.id === id) });
+    PocketStaffUI.init({ planBPassword: planBSessionPassword, getProject: id => appState.topics.find(topic => topic.id === id) });
+    PocketStSync.init({
+      getConnection: planBConnection, saveConnection: savePlanBConnection, prepare: prepareStSync,
+      setSessionPassword: setPlanBSessionPassword,
+      getProject: id => appState.topics.find(topic => topic.id === id),
+      synced: finishStSync, notify: message => showToast(message, 'success')
+    });
     PocketScheduleImageExport.bind({ projects: workbenchScheduleExportProjects, projectScoped: () => currentView === 'edit', staff: async (projects, from, to) => {
       const snapshot = await PocketStaffUI.load(true);
       return Object.fromEntries(projects.map(project => [project.id, PocketStaffUI.projectStaff(project.id, from, to, snapshot)]));
