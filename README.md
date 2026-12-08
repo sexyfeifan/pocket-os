@@ -11,17 +11,17 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 | 看项目进度和发片日期 | 打开首页 `/`。默认进入全景时间轴，也可切换到工作概览、项目卡片或周／月日历。 |
 | 编辑排期和人员 | 点击「登录编辑」进入工作台 `/admin`。项目详情可编辑制作节点、日期备注和项目实施人员。 |
 | 查某天的拍摄通告和人员安排 | 打开团队的 Plan B（罐头场通告排期）。Pocket OS 可从通告导入拍摄日期，也可为当前项目导入指定日期的人员。 |
-| 用 AI 查询排期 | 打开「AI 读取指南」`/ai`。复制完整提示词到 Muse 等支持联网的 AI，再另起一行写下问题。 |
+| 用 AI 查询排期 | 打开「AI 读取指南」`/ai`。复制完整提示词到支持终端或联网读取的 AI，再另起一行写下问题。 |
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.43**。本版将全景时间轴设为首页默认视图，并将 AI 指南的提问步骤与回答示例移到提示词下方。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.44**。本版的 AI 指南提供可直接运行的 CLI 读取命令，支持终端的 AI 可以下载完整排期 JSON 再查询。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.43 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.43) |
-| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.43`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
-| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.43` 标签 | 通过团队的 Forgejo 仓库访问。 |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.44 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.44) |
+| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.44`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
+| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.44` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
 ## 功能特性
 
@@ -38,23 +38,23 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.43 .
+docker build -t pocket-os:1.9.44 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.43
+  pocket-os:1.9.44
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.43`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.44`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.43
+    image: sexyfeifan/pocket-os:1.9.44
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -87,13 +87,13 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.43
+  sexyfeifan/pocket-os:1.9.44
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.43 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.44 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -111,7 +111,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.43
+  sexyfeifan/pocket-os:1.9.44
 ```
 
 ### 威联通 QTS
@@ -121,7 +121,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.43
+  sexyfeifan/pocket-os:1.9.44
 ```
 
 ## Plan B 通告集成
@@ -224,7 +224,7 @@ Plan B 管理拍摄通告和人员排期。Pocket OS 可以沿用同一个通告
 
 ## AI 读取指南
 
-从只读看板或工作台打开「AI 读取指南」`/ai`，点击「复制完整提示词」，粘贴到 Muse 等支持联网读取的 AI。另起一行写下问题，一起发送。
+从只读看板或工作台打开「AI 读取指南」`/ai`，点击「复制完整提示词」。提示词里有可直接运行的 `curl` 命令，支持终端的 AI 可以下载完整 JSON 再解析。Muse 等只提供联网读取的工具可以用同一个地址。另起一行写下问题，一起发送。
 
 > 今天和明天有哪些拍摄和发片安排？按日期和项目列出，同一天的日期备注也带上。
 
@@ -300,8 +300,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.43`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.41 → 1.9.42 → 1.9.43`
+- 当前版本：`1.9.44`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.42 → 1.9.43 → 1.9.44`
 
 ## 检查与发布
 

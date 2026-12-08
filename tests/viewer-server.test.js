@@ -237,6 +237,9 @@ test('公开 AI 指南无需运行脚本即可读取，JSON 下载与看板使�
   }
   const prompt = html.match(/<pre id="ai-prompt">([\s\S]+?)<\/pre>/)?.[1];
   assert.ok(prompt?.startsWith('请作为我的 Pocket OS 项目排期助手'));
+  assert.match(prompt, /pocket_data="\$\(mktemp\)" &amp;&amp;\s+curl --fail --silent --show-error --max-time 30/);
+  assert.ok(prompt.includes(`--output "$pocket_data" '<a id="prompt-source" href="/api/view/data">${base}/api/view/data</a>'`));
+  assert.match(prompt, /如果没有终端，用联网或 HTTP 工具对命令里的地址发起 GET/);
   assert.match(prompt, /同时检查 notes 中该日期范围内的日期备注/);
   assert.match(html, /id="copy-prompt"[^>]*>复制完整提示词<\/button>[\s\S]+?id="ai-prompt"/);
   assert.match(html, /<\/pre>[\s\S]+?<h2 id="usage-heading">如何使用<\/h2>[\s\S]+?以下为虚构示例[\s\S]+?你的问题[\s\S]+?AI 的回答/);
