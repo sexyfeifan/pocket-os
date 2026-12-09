@@ -112,8 +112,9 @@
 .st-sync-match-reasons { color: #385943; font-size: 12px; }
 .st-sync-picked { margin-top: 12px; }
 .st-sync-picked > summary { padding: 8px 0; cursor: pointer; }
-.st-sync-picked-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 4px; border-block-start: 1px solid #eee8df; }
-.st-sync-picked-row > span { overflow-wrap: anywhere; }
+.st-sync-picked-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-block: 4px; border-block-start: 1px solid #eee8df; }
+.st-sync-picked-row > span { flex: 1 1 180px; overflow-wrap: anywhere; }
+.st-sync-target { flex: 0 1 180px; min-inline-size: 0; }
 .st-sync-picked-row button { flex-shrink: 0; }
 .st-sync-diff-block, .st-sync-diff-grid > div, .st-sync-diff-row {
   padding: 12px;
@@ -134,6 +135,7 @@
 .st-sync-status:empty { display: none; }
 .st-sync-status--error { color: #a0382f; }
 .st-sync-footer { flex: 0 0 auto; padding-top: 10px; border-top: 1px solid #e8e4dc; margin-top: 12px; }
+.st-sync-footer [hidden] { display: none; }
 .st-sync-footer #st-sync-preview-count { margin-inline-end: auto; }
 .st-sync-dialog button:disabled { opacity: .52; cursor: default; }
 .st-sync-bound-list { display: grid; gap: 5px; padding: 5px 0; }

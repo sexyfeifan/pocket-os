@@ -5,7 +5,8 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
-  let staffSnapshot, boardStaff, boardAppearanceDates, boardDetailsSignature;
+  let staffSnapshot, boardStaff, boardAppearanceDates, boardDetailsSignature, staffRequest;
+  let staffRefreshQueued = false;
   const viewKeys = ['overview','cards','calendar','panorama'];
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
@@ -364,28 +365,43 @@
     if (readRetry !== null) clearTimeout(readRetry);
     readRetry = null;
   }
-  async function loadStaff() {
-    try {
-      if (internal) {
-        const staff = await PocketStaffUI.load(true);
-        const changed = staff.revision !== staffSnapshot?.revision || staff.epoch !== staffSnapshot?.epoch;
-        staffSnapshot = staff;
-        return changed;
-      }
-      const response = await fetch('/api/view/staff', { cache: 'no-store' });
-      if (response.ok) {
-        const { projects, appearanceDates } = await response.json();
-        const signature = JSON.stringify([projects, appearanceDates]);
-        const changed = signature !== boardDetailsSignature;
-        boardStaff = projects;
-        boardAppearanceDates = appearanceDates;
-        boardDetailsSignature = signature;
-        return changed;
-      }
-    } catch {
-      // The schedule remains available and the next board refresh retries the roster.
-    }
-    return false;
+  function loadStaff() {
+    if (staffRequest) return staffRequest;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const endpoint = internal ? '/api/staff' : '/api/view/staff';
+    staffRequest = fetch(endpoint, { cache: 'no-store', signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('人员名单读取失败，请稍后重试。');
+        return response.json();
+      }).then(staff => {
+        if (internal) {
+          const changed = staff.revision !== staffSnapshot?.revision || staff.epoch !== staffSnapshot?.epoch;
+          staffSnapshot = staff;
+          if (changed) refreshDisplayedDay(true);
+        } else {
+          const { projects, appearanceDates } = staff;
+          const signature = JSON.stringify([projects, appearanceDates]);
+          const changed = signature !== boardDetailsSignature;
+          boardStaff = projects;
+          boardAppearanceDates = appearanceDates;
+          boardDetailsSignature = signature;
+          if (changed) refreshDisplayedDay(true);
+        }
+        return staff;
+      }).finally(() => {
+        clearTimeout(timeout);
+        staffRequest = null;
+        if (staffRefreshQueued) {
+          staffRefreshQueued = false;
+          if (!document.hidden) refreshStaff();
+        }
+      });
+    return staffRequest;
+  }
+  function refreshStaff() {
+    if (staffRequest) staffRefreshQueued = true;
+    else loadStaff().catch(() => {});
   }
   async function load(force = false) {
     if (document.hidden) return;
@@ -400,7 +416,6 @@
         throw new Error('read failed');
       }
       const data=await res.json(); if(!Array.isArray(data.topics))throw new Error('bad data');
-      const staffChanged = await loadStaff();
       W.setClock(data.serverTime||data.fetchedAt);
       if (!loaded) anchor = today();
       readFailures = 0;
@@ -427,7 +442,9 @@
         $('category').value = category;
       }
       status();
-      refreshDisplayedDay(changed || staffChanged);
+      refreshDisplayedDay(changed);
+      // A slow roster request must not hold back the schedule or its live updates.
+      refreshStaff();
     } catch {
       readFailures++;
       status();
@@ -514,7 +531,7 @@
   PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), '/api/view/calendar.ics');
   PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope),
     projectById: id => topics.find(topic => topic.id === id), staff: internal ? async (projects, from, to) => {
-      const snapshot = await PocketStaffUI.load(true);
+      const snapshot = await loadStaff();
       return Object.fromEntries(projects.map(project => [project.id, PocketStaffUI.projectStaff(project.id, from, to, snapshot)]));
     } : null });
   startTimers();

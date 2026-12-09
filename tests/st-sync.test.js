@@ -26,7 +26,7 @@ async function listen(server) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function setup(t, { recoverPending = false } = {}) {
+async function setup(t, { recoverPending = false, extraSteps = [] } = {}) {
   const rows = {
     [firstDay]: [
       { id: 'notice_main', name: '拍摄主组', status: '已确认', advertiserNo: 'B-101', location: '一号摄影棚',
@@ -58,6 +58,7 @@ async function setup(t, { recoverPending = false } = {}) {
   const originalSteps = [
     { key: 'script', name: '脚本', startDate: '2026-12-01', endDate: '2026-12-01', orderRole: 'original' },
     { key: 'shoot', name: '拍摄', startDate: firstDay, endDate: secondDay, done: true, orderRole: 'original' },
+    ...extraSteps,
     { key: 'publish', name: '发布', startDate: '2026-12-20', endDate: '2026-12-20', orderRole: 'original' }
   ];
   await fs.writeFile(topicPath('alpha'), JSON.stringify({
@@ -214,6 +215,58 @@ test('按日多选合并同日并保留隔天，预览同名对应，绑定已�
   assert.deepEqual(disconnected.topic.scheduleHistory, moved.topic.scheduleHistory);
   assert.deepEqual(disconnected.staff.projects.alpha.days, moved.staff.projects.alpha.days);
   assert.deepEqual(disconnected.staff.projects.alpha.bindings, []);
+});
+
+test('多拍摄节点由用户确认，所有已绑定通告取消时才清理来源排期', async t => {
+  const indoor = { key: 'inside', name: '内景拍摄', orderRole: 'custom', startDate: secondDay, endDate: secondDay };
+  const { rows, sync, request } = await setup(t, { extraSteps: [indoor] });
+  const ids = ['notice_main', 'notice_next', 'notice_last'];
+  const clearing = { noticeIds: [], clearCancelled: true };
+  assert.deepEqual(ok(await sync('notices', wholeRange)).shootTargets, [
+    { key: 'shoot', name: '拍摄' }, { key: 'inside', name: '内景拍摄' }
+  ]);
+  assert.equal((await sync('preview', { noticeIds: ids })).status, 400);
+  assert.equal((await sync('preview', { noticeIds: ids, stepTargets: { notice_main: 'script' } })).status, 400);
+  const preview = ok(await sync('preview', { noticeIds: ids,
+    stepTargets: { notice_main: 'shoot', notice_next: 'inside', notice_last: 'inside' } }));
+  assert.deepEqual(preview.shootChanges.find(row => row.key === 'inside').after, [range(secondDay), range(lastDay)]);
+  const applied = ok(await sync('apply', { token: preview.token, mappings }));
+  const topicBefore = applied.topic;
+  assert.deepEqual(topicBefore.canboxImport.syncNotices.map(notice => notice.stepKey), ['shoot', 'inside', 'inside']);
+  const view = ok(await request('/api/view/data', 'GET', undefined, viewPassword));
+  assert.deepEqual(view.topics.find(row => row.id === 'alpha').productionSteps.find(step => step.key === 'inside').segments,
+    [range(secondDay), range(lastDay)]);
+
+  const edited = { ...topicBefore, productionSteps: topicBefore.productionSteps.map(step => step.key !== 'inside' ? step : ({
+    ...step, endDate: movedDay, segments: [...step.segments, { ...range(movedDay), label: '手填补拍' }]
+  })) };
+  ok(await request('/api/topic/alpha', 'POST', edited));
+  const lastNotice = rows[lastDay][0];
+  rows[firstDay][0].status = '已取消';
+  rows[secondDay][0].status = 'canceled';
+  delete rows[lastDay];
+  assert.equal(ok(await sync('notices', wholeRange)).canClearCancelled, false);
+  assert.equal((await sync('preview', clearing)).status, 409);
+
+  rows[lastDay] = [{ ...lastNotice, status: '已取消' }];
+  assert.equal(ok(await sync('notices', wholeRange)).canClearCancelled, true);
+  const clearPreview = ok(await sync('preview', clearing));
+  assert.equal(clearPreview.clearCancelled, true);
+  assert.deepEqual(clearPreview.shootChanges.find(row => row.key === 'shoot').after, []);
+  assert.deepEqual(clearPreview.shootChanges.find(row => row.key === 'inside').after, [range(movedDay)]);
+  rows[lastDay] = [lastNotice];
+  assert.equal((await sync('apply', { token: clearPreview.token })).status, 409);
+  rows[lastDay][0].status = '已取消';
+  const verified = ok(await sync('preview', clearing));
+  const saved = ok(await sync('apply', { token: verified.token }));
+  assert.equal(saved.topic.canboxImport, undefined);
+  assert.deepEqual(saved.topic.productionSteps.find(step => step.key === 'inside').segments, [
+    { ...range(movedDay), label: '手填补拍' }
+  ]);
+  assert.equal(saved.topic.productionSteps.find(step => step.key === 'shoot').cleared, true);
+  assert.deepEqual(saved.staff.projects.alpha.days, { [firstDay]: { manual: { production: ['hand-written'] }, imports: [] } });
+  assert.deepEqual(saved.staff.projects.alpha.team, { production: ['hand-written'] });
+  assert.deepEqual(saved.staff.projects.alpha.bindings, []);
 });
 
 test('同日更新仅写人员，重试无变化不重写，ST 或 Pocket 修改后拒绝旧预览', async t => {

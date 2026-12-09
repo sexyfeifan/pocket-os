@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Pocket OS Agent Import API",
-    "version": "1.9.52",
+    "version": "1.9.53",
     "description": "单向飞书导入。Bearer Token 仅允许提交待确认草稿，不能调用管理接口；由用户在 Pocket OS 选择绑定/新建并确认。需先配置 POCKET_OS_PASSWORD，管理页面生成独立凭证。"
   },
   "servers": [

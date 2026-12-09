@@ -221,3 +221,23 @@ test('an oversized single calendar reports the image limit instead of creating p
     /超出清晰的单张 PNG 容量/
   );
 });
+
+test('a single calendar rejects impossible date ranges before creating a canvas or inspecting events', async () => {
+  const before = globalThis.document;
+  let canvasCreated = false;
+  globalThis.document = { createElement() { canvasCreated = true; throw new Error('unexpected canvas allocation'); } };
+  try {
+    await assert.rejects(
+      render({ start: '0001-01-01', end: '9999-12-31', topics: [topic] }),
+      /超出清晰的单张 PNG 容量/
+    );
+    await assert.rejects(
+      render({ start: '0000-12-31', end: '0001-01-05', topics: [topic] }),
+      /请选择有效的日历日期范围/
+    );
+    assert.equal(canvasCreated, false);
+  } finally {
+    if (before === undefined) delete globalThis.document;
+    else globalThis.document = before;
+  }
+});

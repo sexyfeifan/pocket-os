@@ -97,6 +97,8 @@ function openMoveNode(id, key) {
 
 function editorStepHtml(t,s) {
   const W=PocketWorkflow,rs=getStepRanges(s),multi=rs.length>1,key=s.key;
+  const shootSegments=key==='shoot'||(key!=='publish'&&(Array.isArray(s.segments)||
+    (Array.isArray(t.canboxImport?.syncNotices)&&t.canboxImport.syncNotices.some(notice=>notice.stepKey===key))));
   const role=PocketNodeOrder.role(s),movable=PocketNodeOrder.canMove(s);
   const input=(r,i,field)=>{
     const isStart=field==='start';
@@ -124,7 +126,7 @@ function editorStepHtml(t,s) {
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',-1)">前移一天</button><button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',1)">后移一天</button>
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="clearStep('${t.id}','${key}')">清空日期</button>
       ${s.orderRole==='original'?'':`<button class="editor-button danger-action" onclick="deleteStep('${t.id}','${key}')">删除节点</button>`}
-      ${key==='shoot'?`<label class="form-field">新增拍摄段<input class="form-control" type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
+      ${shootSegments?`<label class="form-field">新增拍摄段<input class="form-control" type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
     </div>
   </div>`;
 }

@@ -678,6 +678,81 @@ test('普通设置只提交被修改字段，同一字段冲突保留到人工�
   assert.equal(a.run('appState.settings.projectTemplates[0].id'), 'old');
 });
 
+test('标准工序空名称留在设置页，服务器拒绝的草稿等到修改后再提交', async () => {
+  const a = app(), requests = [];
+  const step = { key: 'script', name: '脚本', color: '#B37D56' };
+  const start = { topics: [a.data()], settingsVersion: 1, settingsEpoch: null, settings: { stepDefs: [step] } };
+  a.context.fetch = async (url, options) => {
+    if (url === '/api/data') return reply(start);
+    if (url === '/api/settings/apikey') return reply({ configured: false });
+    assert.equal(url, '/api/settings');
+    const { changes } = JSON.parse(options.body);
+    requests.push(changes.stepDefs.value);
+    return requests.length === 1
+      ? reply({ error: '设置字段或格式无效', invalidFields: ['stepDefs'] }, 400)
+      : reply({ ...start, settingsVersion: 2, settings: { stepDefs: changes.stepDefs.value } });
+  };
+  let closed = 0;
+  a.element('settings-modal').classList.add = () => { closed++; };
+  await a.run('loadData()');
+  a.run("openSettings();settingsDraft[0].name='   '");
+  await a.run('saveSettings()');
+  assert.equal(requests.length, 0);
+  assert.equal(closed, 0);
+
+  a.run("settingsDraft[0].name='试拍';settingsDraft[0].color='invalid'");
+  await a.run('saveSettings()');
+  await a.run('flushSave()');
+  assert.equal(requests.length, 1);
+  assert.equal(closed, 0);
+  assert.equal(a.run('hasWritableSettings()'), false);
+  assert.equal(a.run('getStepDefs()[0].name'), '脚本');
+
+  a.run("settingsDraft[0].color='#B37D56'");
+  await a.run('saveSettings()');
+  assert.equal(requests.length, 2);
+  assert.equal(closed, 1);
+  assert.equal(a.run('getStepDefs()[0].name'), '试拍');
+});
+
+test('保存被拒后保留项目草稿，新修改才重新提交', async () => {
+  const a = app(), base = a.data(), requests = [];
+  a.context.fetch = async (url, options) => {
+    if (url === '/api/data') return reply({ topics: [base] });
+    const posted = JSON.parse(options.body);
+    requests.push(posted);
+    return requests.length === 1 ? reply({ error: '结束日期早于开始日期' }, 400)
+      : reply({ topic: { ...posted, _version: 1 } });
+  };
+  await a.run('loadData()');
+  a.run("appState.topics[0].productionSteps[0].endDate='2026-08-01';markDirty('test');saveData()");
+  await a.run('flushSave()');
+  await a.run('flushSave()');
+  assert.equal(requests.length, 1);
+  assert.equal(a.run('currentPendingDraft().topics.length'), 1);
+  assert.match(a.run("_topicValidationErrors.get('test')"), /结束日期早于开始日期/);
+  a.run("appState.topics[0].productionSteps[0].endDate='2026-09-02';markDirty('test');saveData()");
+  await a.run('flushSave()');
+  assert.equal(requests.length, 2);
+  assert.equal(a.run('currentPendingDraft().topics.length'), 0);
+});
+
+test('TML 往返保留 ST 自定义拍摄节点的非连续日期', () => {
+  const a = app();
+  const parsed = JSON.parse(a.run(`(() => {
+    const step = appState.topics[0].productionSteps.find(item => item.key === 'custom_review');
+    step.name = '内景拍摄';
+    PocketSchedule.setRanges(step, [{ start: '2026-09-12', end: '2026-09-12' }, { start: '2026-09-15', end: '2026-09-16' }]);
+    const text = tmlScheduleLines(appState.topics[0]).join('\\n');
+    PocketSchedule.clear(step);
+    return JSON.stringify(parseTmlText(text, appState.topics[0], 2026));
+  })()`));
+  assert.deepEqual(parsed.steps.custom_review.segments, [
+    { start: '2026-09-12', end: '2026-09-12' }, { start: '2026-09-15', end: '2026-09-16' }
+  ]);
+  assert.deepEqual(parsed.warnings, []);
+});
+
 test('SSE 判断远端已删除时保留本机草稿，另存使用不同的项目 ID', async () => {
   const a = app(), base = { ...a.data(), _version: 1, feishuBinding: {workItem: 'example'} };
   a.context.fetch = async () => reply({ topics: [base] });
@@ -1090,4 +1165,25 @@ test('鼠标和触屏的节点排序只移动自加节点，顺序同时变化�
   assert.equal(a.data().productionSteps[0].key, 'custom_review');
   assert.equal(a.data().productionSteps.at(-1).key, 'custom_other');
   assert.equal(a.run('nodeOrderDrag'), null);
+});
+
+test('点击甘特色块定位稳定的节点标识和对应拍摄段', () => {
+  const a = app();
+  const events = [];
+  a.context.selectForTest = id => events.push(['open', id]);
+  a.context.clickForTest = { stopPropagation: () => events.push(['stop']) };
+  const row = a.element('step-row-shoot');
+  row.scrollIntoView = options => events.push(['scroll', options.block]);
+  row.querySelector = selector => selector.includes('data-range="1"')
+    ? { focus: options => events.push(['focus-segment', options.preventScroll]) }
+    : selector === '.node-name:enabled' ? { focus: () => events.push(['focus-name']) } : null;
+
+  a.run(`renderGanttTable('test-gantt', ['2026-09-03', '2026-09-04', '2026-09-08'], [appState.topics[0]], false, true)`);
+  assert.match(a.element('test-gantt').innerHTML, /onGanttBlockClick\(event,'test','shoot',1\)/);
+
+  a.run("selectTopic = selectForTest; onGanttBlockClick(clickForTest, 'test', 'shoot', 1)");
+  assert.deepEqual(events, [['stop'], ['open', 'test'], ['scroll', 'center'], ['focus-segment', true]]);
+  events.length = 0;
+  a.run("onGanttBlockClick(clickForTest, 'test', 'shoot', 0)");
+  assert.deepEqual(events, [['stop'], ['open', 'test'], ['scroll', 'center'], ['focus-name']]);
 });

@@ -58,8 +58,9 @@ globalThis.PocketStSync = (() => {
   }
 
   function defaultRange(project) {
-    const shoot = project.productionSteps?.find(step => step.key === 'shoot');
-    const ranges = PocketSchedule.ranges(shoot);
+    const keys = new Set(['shoot', ...boundNotices(project).map(notice => notice.stepKey)]);
+    const ranges = (project.productionSteps || []).filter(step => keys.has(step.key))
+      .flatMap(PocketSchedule.ranges).sort((a, b) => a.start.localeCompare(b.start));
     if (!ranges.length) {
       const hasPublishDate = PocketSchedule.validDate(project.publishDate);
       const anchor = hasPublishDate ? project.publishDate : PocketWorkflow.day(project);
@@ -99,7 +100,8 @@ globalThis.PocketStSync = (() => {
       }
       current = {
         project, mode, connection, password: connection.password || '', ...defaultRange(project),
-        notices: new Map(), recommendations: [], selected: new Map(), loaded: false, filter: '', selectionMode: 'smart'
+        notices: new Map(), recommendations: [], selected: new Map(), targets: [], stepTargets: new Map(),
+        canClearCancelled: false, loaded: false, filter: '', selectionMode: 'smart'
       };
     }
     render();
@@ -257,6 +259,7 @@ globalThis.PocketStSync = (() => {
       ${loaded ? `<div id="st-sync-days" class="st-sync-results" role="region" aria-label="按日期选择通告" tabindex="-1"></div>
       <details class="st-sync-picked">
         <summary id="st-sync-selection-count" aria-live="polite"></summary>
+        ${current.targets.length > 1 ? '<p class="workflow-help">为每条通告选择对应的拍摄节点，同一天可以分别同步到不同节点。</p>' : ''}
         <div id="st-sync-selected"></div>
       </details>` : ''}
       <details class="st-sync-query">
@@ -265,6 +268,7 @@ globalThis.PocketStSync = (() => {
         <button type="button" class="editor-button" data-st-sync-action="people-only">仅导入当天人员</button>
       </details>`,
     loaded ? `<span id="st-sync-preview-count"></span>
+      ${current.canClearCancelled ? '<button type="button" class="editor-button" data-st-sync-action="clear-cancelled">查看取消通告差异</button>' : ''}
       <button type="button" class="editor-button primary-action" data-st-sync-action="preview">查看同步差异</button>` : '');
   }
 
@@ -288,12 +292,19 @@ globalThis.PocketStSync = (() => {
     document.getElementById('st-sync-preview-count').textContent = count;
     document.getElementById('st-sync-selected').innerHTML = entries.length ? entries.map(notice => `
       <div class="st-sync-picked-row">
-        <span>${escape([notice.date, notice.label || '待核对的通告',
+        <span id="st-sync-selection-${escape(notice.id)}">${escape([notice.date, notice.label || '待核对的通告',
           notice.selectable ? '' : notice.unavailableReason || statusLabel(notice)].filter(Boolean).join(' · '))}</span>
+        ${notice.selectable && current.targets.length > 1 ? `<label class="form-field st-sync-target">拍摄节点
+          <select class="form-control" data-st-sync-target="${escape(notice.id)}" aria-describedby="st-sync-selection-${escape(notice.id)}" required>
+            <option value="">选择对应节点</option>
+            ${current.targets.map(({ key, name }) => `<option value="${escape(key)}" ${current.stepTargets.get(notice.id) === key ? 'selected' : ''}>${escape(name)}</option>`).join('')}
+          </select></label>` : ''}
         <button type="button" class="editor-button" data-st-sync-action="remove" data-notice="${escape(notice.id)}">取消选择</button>
       </div>`).join('') : '<p class="workflow-help">从上方日期卡片勾选通告。</p>';
     const preview = dialog().querySelector('[data-st-sync-action="preview"]');
     if (preview) preview.disabled = !entries.length || entries.some(notice => !notice.selectable);
+    const clearing = dialog().querySelector('[data-st-sync-action="clear-cancelled"]');
+    if (clearing) clearing.hidden = entries.some(notice => notice.selectable);
     for (const checkbox of dialog().querySelectorAll('[data-st-sync-notice]')) {
       const id = checkbox.dataset.stSyncNotice;
       checkbox.checked = current.selected.has(id);
@@ -346,7 +357,21 @@ globalThis.PocketStSync = (() => {
     return `<article class="st-sync-diff-row"><h4>${escape(dayLabel(entry.date))} · ${escape(entry.label)}</h4>
       ${entry.previousDates?.length ? `<p class="workflow-help">原导入日期 ${escape(entry.previousDates.join('、'))}</p>` : ''}
       ${changed.length ? `<ul>${changed.join('')}</ul>` : '<p class="workflow-help">岗位和姓名相同。</p>'}
+      ${entry.retainedRoles?.length ? `<p class="workflow-help">ST 未提供${escape(entry.retainedRoles.map(roleLabel).join('、'))}，沿用上次名单。</p>` : ''}
       ${mapping}</article>`;
+  }
+
+  function shootDiff(data) {
+    return `<article class="st-sync-diff-row"><h4>${escape(data.shootName)}</h4>
+      <p>${data.createShoot ? '新增拍摄节点。' : data.datesChanged ? '将更新该节点的拍摄日期。' : '拍摄日期一致。'}</p>
+      ${data.shootStatus ? `<p class="workflow-help">当前节点状态 ${escape(data.shootStatus)}</p>` : ''}
+      <div class="form-grid st-sync-diff-grid">
+        <div><h4>Pocket OS 当前拍摄日</h4>${rangeList(data.before)}</div>
+        <div><h4>同步后的拍摄日</h4>${rangeList(data.after)}</div>
+      </div>
+      ${data.addedDays?.length ? `<p class="workflow-help">新增日期 ${escape(data.addedDays.join('、'))}</p>` : ''}
+      ${data.removedRanges?.length ? `<div class="workflow-help">移除日期${rangeList(data.removedRanges)}</div>` : ''}
+    </article>`;
   }
 
   function previewView() {
@@ -355,31 +380,26 @@ globalThis.PocketStSync = (() => {
     return frame('核对 ST 同步差异', `
       <p class="st-sync-project">${escape(current.project.title)}</p>
       <form id="st-sync-apply" data-st-sync-form="apply" class="st-sync-stack">
-        <section class="st-sync-diff-block"><h3>拍摄排期${data.shootName ? ` · ${escape(data.shootName)}` : ''}</h3>
-          <p>${data.createShoot ? '新增拍摄节点，日期取自所选 ST 通告。'
-            : data.datesChanged ? '仅更新项目的拍摄节点。' : '拍摄日期一致，本次无需修改拍摄节点。'}</p>
-          ${data.shootStatus ? `<p class="workflow-help">当前节点状态 ${escape(data.shootStatus)}</p>` : ''}
-          <div class="form-grid st-sync-diff-grid">
-            <div><h4>Pocket OS 当前拍摄日</h4>${rangeList(data.before)}</div>
-            <div><h4>ST 确认的拍摄日</h4>${rangeList(data.after)}</div>
-          </div>
-          ${data.addedDays?.length ? `<p class="workflow-help">新增日期 ${escape(data.addedDays.join('、'))}</p>` : ''}
-          ${data.removedRanges?.length ? `<div class="workflow-help">移除日期${rangeList(data.removedRanges)}</div>` : ''}
+        <section class="st-sync-diff-block"><h3>拍摄排期</h3>
+          ${data.clearCancelled && data.shootChanges?.length === 0 ? '<p>现有拍摄排期保留。</p>'
+            : (data.shootChanges || [data]).map(shootDiff).join('')}
         </section>
         <section class="st-sync-diff-block"><h3>通告与按日人员</h3>
-          <p>本次核对 ${data.notices?.length || 0} 条通告。手填名单和项目班底保留。</p>
+          <p>${data.clearCancelled ? 'ST 已确认原通告全部取消。本次清除这些通告同步的安排。'
+            : `本次核对 ${data.notices?.length || 0} 条通告。`}手填名单和项目班底保留。</p>
           ${removed.length ? `<p class="workflow-help">取消绑定 ${escape(removed.map(item =>
             [item.date, item.label || item.id || item].filter(Boolean).join(' ')).join('、'))}</p>` : ''}
           ${(data.personnel || []).map(personnelView).join('')}
           ${!data.staffChanged && !data.bindingChanged ? '<p class="workflow-help">通告关联和按日人员一致。</p>' : ''}
         </section>
         ${data.appearanceChanges?.length ? `<section class="st-sync-diff-block"><h3>老刀出镜</h3><ul>
-          ${data.appearanceChanges.map(({ label, before, after, unverified }) => `<li>${escape(label)} · ${escape(before && after
-            ? `改期 ${before} → ${after}` : after ? `新增 ${after}` : unverified ? `来源未提供标记，${before} 待核对` : `撤下 ${before}`)}</li>`).join('')}
+          ${data.appearanceChanges.map(({ label, before, after, unverified }) => `<li>${escape(label)} · ${escape(unverified
+            ? `来源未提供出镜标记，沿用上次记录 ${after}` : before && after
+              ? `改期 ${before} → ${after}` : after ? `新增 ${after}` : `撤下 ${before}`)}</li>`).join('')}
         </ul></section>` : ''}
       </form>`,
     `<button type="button" class="editor-button" data-st-sync-action="back">返回选通告</button>
-     <button type="submit" form="st-sync-apply" class="editor-button primary-action">确认绑定并同步</button>`);
+     <button type="submit" form="st-sync-apply" class="editor-button primary-action">${data.clearCancelled ? '确认清除取消通告' : '确认绑定并同步'}</button>`);
   }
 
   function render() {
@@ -436,6 +456,8 @@ globalThis.PocketStSync = (() => {
     const response = await request('notices', { from: current.from, to: current.to, source: current.connection.url });
     current.notices = new Map(response.notices.map(notice => [notice.id, notice]));
     current.recommendations = Array.isArray(response.recommendations) ? response.recommendations : [];
+    current.targets = response.shootTargets || [];
+    current.canClearCancelled = response.canClearCancelled === true;
     current.loadedSource = response.source;
     current.readFrom = current.from;
     current.readTo = current.to;
@@ -446,6 +468,9 @@ globalThis.PocketStSync = (() => {
     }
     for (const notice of current.notices.values()) {
       if (current.selected.has(notice.id)) current.selected.set(notice.id, notice);
+      if (!current.stepTargets.has(notice.id) && current.targets.some(target => target.key === notice.stepKey)) {
+        current.stepTargets.set(notice.id, notice.stepKey);
+      }
     }
     for (const [id, notice] of current.selected) {
       if (!current.notices.has(id) && notice.date >= current.from && notice.date <= current.to) {
@@ -458,9 +483,12 @@ globalThis.PocketStSync = (() => {
     document.getElementById('st-sync-days').focus({ preventScroll: true });
   }
 
-  async function preview() {
+  async function preview(clearCancelled = false) {
     await options.prepare(current.project.id);
-    current.preview = await request('preview', { noticeIds: [...current.selected.keys()], source: current.loadedSource });
+    const noticeIds = clearCancelled ? [] : [...current.selected.keys()];
+    const stepTargets = Object.fromEntries(noticeIds.map(id => [id, current.stepTargets.get(id)])
+      .filter(([, key]) => current.targets.some(target => target.key === key)));
+    current.preview = await request('preview', { noticeIds, source: current.loadedSource, stepTargets, clearCancelled });
     render();
     document.getElementById('st-sync-title').setAttribute('tabindex', '-1');
     document.getElementById('st-sync-title').focus();
@@ -499,6 +527,9 @@ globalThis.PocketStSync = (() => {
         current.notices.clear();
         current.recommendations = [];
         current.selected.clear();
+        current.targets = [];
+        current.stepTargets.clear();
+        current.canClearCancelled = false;
         current.loaded = false;
       }
       current.connection = next;
@@ -572,7 +603,17 @@ globalThis.PocketStSync = (() => {
         updateSelections();
         if (button.disabled) document.getElementById('st-sync-days').focus({ preventScroll: true });
         return;
-      case 'preview': return busy('正在核对日期和人员…', preview);
+      case 'clear-cancelled': return busy('正在核对已取消的通告…', () => preview(true));
+      case 'preview': {
+        const missing = [...dialog().querySelectorAll('[data-st-sync-target]')].find(input => !input.value);
+        if (missing) {
+          missing.closest('details').open = true;
+          missing.focus();
+          missing.reportValidity();
+          return;
+        }
+        return busy('正在核对日期和人员…', preview);
+      }
     }
   });
 
@@ -589,7 +630,9 @@ globalThis.PocketStSync = (() => {
   document.addEventListener('change', event => {
     if (!current?.loaded || current.busy) return;
     const { target } = event;
-    if (target.dataset.stSyncNotice) {
+    if (target.dataset.stSyncTarget) {
+      current.stepTargets.set(target.dataset.stSyncTarget, target.value);
+    } else if (target.dataset.stSyncNotice) {
       const notice = current.notices.get(target.dataset.stSyncNotice);
       select(notice, target.checked);
       updateSelections();
@@ -617,7 +660,10 @@ globalThis.PocketStSync = (() => {
   return {
     init(callbacks) { options = callbacks; },
     button(project) {
-      const label = boundNotices(project).length ? '核对并同步 ST 通告' : '绑定 ST 通告并同步';
+      const refs = project.canboxImport?.sourceRefs;
+      const hasBindings = boundNotices(project).length || (Array.isArray(refs) && refs.some(ref =>
+        typeof ref === 'string' && ref.startsWith('notice:')));
+      const label = hasBindings ? '核对并同步 ST 通告' : '绑定 ST 通告并同步';
       return `<button type="button" class="editor-button primary-action" data-st-sync-open="selection"
         data-project="${escape(project.id)}" aria-haspopup="dialog">${label}</button>`;
     },
@@ -631,7 +677,8 @@ globalThis.PocketStSync = (() => {
         <ul class="st-sync-bound-list">${notices.map(notice => `<li>
           <strong>${escape(dayLabel(notice.date))} · ${escape(notice.label)}</strong>
           <span class="workflow-help">${escape([[notice.startTime, notice.endTime].filter(Boolean).join('–'),
-            notice.location, statusLabel(notice), notice.laodao === true && PocketSchedule.confirmedNotice(notice) ? '老刀出镜' : '']
+            notice.location, project.productionSteps?.find(step => step.key === notice.stepKey)?.name,
+            statusLabel(notice), notice.laodao === true && PocketSchedule.confirmedNotice(notice) ? '老刀出镜' : '']
             .filter(Boolean).join(' · '))}</span>
         </li>`).join('')}</ul>
         <button type="button" class="editor-button" data-st-sync-open="disconnect" data-project="${escape(project.id)}"

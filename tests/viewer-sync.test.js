@@ -7,7 +7,7 @@ const PocketScheduleCalendar = require('../schedule-calendar');
 
 function viewer(responses, {
   serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' },
-  pathname = '/view', query = '', roster = {}, appearanceDates = {}, innerWidth = 1200
+  pathname = '/view', query = '', roster = {}, appearanceDates = {}, innerWidth = 1200, staffResponse
 } = {}) {
   const elements = new Map();
   const elementListeners = new Map();
@@ -50,7 +50,7 @@ function viewer(responses, {
   const context = vm.createContext({
     document: { hidden: false, getElementById: element, querySelector: () => null, querySelectorAll: () => [], addEventListener: (name, listener) => documentListeners.set(name, listener) },
     window: { location: { pathname, search: query }, history: { replaceState(_state, _title, address) { currentViewAddress = address; } }, addEventListener() {} },
-    URLSearchParams,
+    URLSearchParams, AbortController,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
     PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, PocketScheduleCalendar, EventSource, innerWidth,
@@ -62,8 +62,11 @@ function viewer(responses, {
     clearTimeout: id => timeouts.delete(id),
     setInterval: (run, delay) => intervals.set(delay, run),
     clearInterval: delay => intervals.delete(delay),
-    fetch: async url => {
-      if (url === '/api/view/staff') return { ok: true, json: async () => ({ projects: roster, appearanceDates }) };
+    fetch: async (url, { signal } = {}) => {
+      if (url === '/api/view/staff' || url === '/api/staff') {
+        if (staffResponse) return staffResponse(signal);
+        return { ok: true, json: async () => ({ projects: roster, appearanceDates }) };
+      }
       assert.equal(url, '/api/view/data');
       const next = responses[requests++];
       assert.ok(next, 'Unexpected feed request');
@@ -158,6 +161,34 @@ test('只读卡片和全景左列显示看板名单，随后实时变更可清�
   client.stream.emit('changed');
   await settle();
   assert.doesNotMatch(client.panorama.innerHTML, /甲 &amp; 乙/);
+});
+
+test('人员请求挂起时排期仍能首次加载与实时更新，超时后可重新读取名单', async () => {
+  const listed = fixture('首个项目名称');
+  const updated = { ...listed, title: '更新后的项目名称' };
+  const roster = { [listed.id]: { team: [{ role: 'audio', label: '声音', people: ['恢复后的工作人员'] }] } };
+  let staffCalls = 0, firstSignal;
+  const client = viewer([{ topics: [listed] }, { topics: [updated] }], {
+    staffResponse(signal) {
+      staffCalls++;
+      if (staffCalls > 1) return { ok: true, json: async () => ({ projects: roster, appearanceDates: {} }) };
+      firstSignal = signal;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    }
+  });
+  await settle();
+  assert.match(client.element('content').innerHTML, /首个项目名称/);
+  assert.equal(staffCalls, 1);
+  client.stream.emit('changed');
+  await settle();
+  assert.match(client.element('content').innerHTML, /更新后的项目名称/);
+  assert.equal(staffCalls, 1);
+  assert.deepEqual([...client.timeouts.values()].map(timer => timer.delay), [10000]);
+  await client.runRetry();
+  assert.equal(firstSignal.aborted, true);
+  assert.equal(staffCalls, 2);
+  assert.match(client.element('content').innerHTML, /恢复后的工作人员/);
+  assert.equal(client.timeouts.size, 0);
 });
 
 test('只读月历、周历和手机周议程在同一天只标一次老刀出镜', async () => {

@@ -15,13 +15,13 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.52**。项目编辑页右上角可将完整的单项目周历、月历导出为一张 PNG。同日有多份拍摄通告时，人员按通告分组显示。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.53**。ST 通告可分别同步到多个拍摄节点，按日保留各组名单。项目编辑页右上角可将完整的单项目周历、月历导出为一张 PNG。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.52 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.52) |
-| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.52`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
-| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.52` 标签 | 通过团队的 Forgejo 仓库访问。 |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.53 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.53) |
+| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.53`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
+| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.53` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
 ## 功能特性
 
@@ -38,27 +38,28 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.52 .
+docker build -t pocket-os:1.9.53 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.52
+  pocket-os:1.9.53
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.52`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.53`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.52
+    image: sexyfeifan/pocket-os:1.9.53
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
       POCKET_OS_PUBLIC_VIEW: "${POCKET_OS_PUBLIC_VIEW:-true}"
+      POCKET_OS_PUBLIC_ORIGIN: "${POCKET_OS_PUBLIC_ORIGIN:-}"
       POCKET_OS_API_RATE_LIMIT: "${POCKET_OS_API_RATE_LIMIT:-240}"
     ports:
       - "8080:8080"
@@ -87,13 +88,13 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.52
+  sexyfeifan/pocket-os:1.9.53
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.52 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.53 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -111,7 +112,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.52
+  sexyfeifan/pocket-os:1.9.53
 ```
 
 ### 威联通 QTS
@@ -121,7 +122,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.52
+  sexyfeifan/pocket-os:1.9.53
 ```
 
 ## Plan B 通告集成
@@ -141,15 +142,15 @@ Plan B 管理拍摄通告和人员排期。Pocket OS 可以沿用同一个通告
 1. 在工作台的「ST 服务设置」填写并保存服务地址。进入目标项目，在项目名称和发片日期下方打开「绑定 ST 通告并同步」。
 2. 核对起止日期并读取通告。「智能匹配」根据现有绑定、项目号和名称推荐候选，卡片上会标出匹配依据。核对每个拍摄日后勾选通告。同一天可选多条。
 3. 也可切换到「手动选择」，按日期浏览范围内的全部通告。切换模式或查询另一个日期范围时，已选通告会保留，新增推荐由你勾选。
-4. 点击「查看同步差异」，核对拍摄日期、通告绑定和按日人员，再确认同步。拍摄日期以所选的已确认或已完成通告为准。同日通告只算一个拍摄日，隔天安排保留间隔。日期相同则沿用原拍摄节点，按日导入的人员与手填名单一起显示。
+4. 项目有多个拍摄节点时，为每条通告核对对应节点，再点「查看同步差异」。预览按节点显示拍摄日的变化。单个节点的同日通告只占一个拍摄日，隔天安排保留间隔。日期相同就沿用原排期，人员保留各自通告组和手填名单。
 
-后续从同一项目打开「核对并同步 ST 通告」，已有通告会按原 ID 找回，包括改到新日期的通告。解除 ST 同步绑定会保留已记录的排期和人员。ST 主动发起同步所需的字段和验收用例见[给 ST 项目的对接提示词](docs/PLAN_B_ST_SYNC_PROMPT.md)。
+后续从同一项目打开「核对并同步 ST 通告」，已有通告会按原 ID 找回，包括改到新日期的通告。缺省的岗位和出镜字段沿用上次核对结果。确认同步已取消的通告时，预览会列出将撤下的日期和人员，保留手工安排。解除关联会保留已记录的排期和人员。ST 主动发起同步所需的字段和验收用例见[给 ST 项目的对接提示词](docs/PLAN_B_ST_SYNC_PROMPT.md)。
 
 **导入指定日期的人员**
 
-在项目详情打开「项目实施人员 → 从通告导入人员」，选择日期，读取并核对当天通告后点击「确认导入当天人员」。只需记录通告来源时，可以从「关联通告」进入并选择「仅保存关联」。人员会在确认导入后写入当前项目的「按日人员名单」。已确认或已完成通告的「老刀出镜」在对应日期显示红点，可在工作台日历、内部连续时间轴和单项目日历 PNG 中查看。
+在项目编辑页顶部打开「绑定 ST 通告并同步」或「核对并同步 ST 通告」，展开「更多通告操作」，选择「仅导入当天人员」。读取当天通告，核对后点击「确认导入当天人员」。名单写入该项目的「按日人员名单」。已确认或已完成通告的「老刀出镜」在工作台和只读看板的日历、全景时间轴以及单项目日历 PNG 中显示红点。
 
-进入项目编辑页的「项目日历」，点击「导出单项目日历」。可调整日期范围、选择周历或月历、在新页预览或下载 PNG。图片包含当前项目的发片日期、发布平台、横竖屏、角色名单、制作节点及实际日期占用。
+点击项目编辑页右上角的「导出单项目日历」。可调整日期范围，选择周历或月历，在新页预览或下载。一个项目生成一张 PNG，包含发片日期、发布平台、横竖屏、制作节点、实际日期占用，以及按天和通告分组的人员名单。
 
 ## 标准制作流程
 
@@ -257,6 +258,10 @@ docker compose up -d pocket-os
 
 需要私密看板时，设置不同的 `POCKET_OS_VIEW_PASSWORD`，或设置 `POCKET_OS_PUBLIC_VIEW=false` 让看板使用管理密码。已配置的查看密码优先。升级前依赖原版默认私密看板的部署，请照此保留访问权限。只配置查看密码或使用相同的管理与查看密码会使服务拒绝启动。公网访问使用 HTTPS。
 
+反向代理会改写 `Host` 时，设置 `POCKET_OS_PUBLIC_ORIGIN` 为用户访问的完整来源，例如 `https://pocket.example.com:8443`。工作台会用这个来源校验浏览器写请求，AI 指南也会据此生成公开数据地址。代理也可保留浏览器请求的原始 `Host`。
+
+外部工具可在工作台「设置 → 开放 API」生成只读密钥，然后在 `X-API-Key` 请求头中携带该密钥访问 `GET /api/public/topics`、`GET /api/public/topics/:id` 或 `GET /api/public/calendar`。这三个接口只返回可见项目的公开排期数据。日历默认从上海时间的当天开始。
+
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
@@ -266,13 +271,14 @@ docker compose up -d pocket-os
 | `POCKET_OS_PASSWORD` | 空 | 管理密码。设置后启用工作台与编辑接口 |
 | `POCKET_OS_VIEW_PASSWORD` | 空 | 独立查看密码；要求同时设置不同的管理密码 |
 | `POCKET_OS_PUBLIC_VIEW` | `true` | 查看密码留空时允许匿名查看；设为 `false` 使用管理密码保护看板 |
+| `POCKET_OS_PUBLIC_ORIGIN` | 空 | 浏览器访问来源，含协议、主机和端口。用于反向代理改写 `Host` 的部署 |
 | `POCKET_OS_API_RATE_LIMIT` | `240` | 常规 API 每个连接来源每分钟的请求数上限。反向代理后可能共享配额；飞书 Agent 接口仍使用独立限流 |
 
 ## 浏览排期与导出看板图片
 
 工作台页眉的「只读排期」提供周／月日历和全景时间轴入口。打开只读项目详情也可跳到该项目的日历或全景，清除项目范围即可恢复全局浏览。
 
-1. 在只读看板打开「导出工具」，或在工作台打开「工作台工具 → 排期导出」。全局导出使用当前筛选。项目编辑页的「导出本项目排期表 PNG」和「导出本项目日历 PNG」仅包含当前项目，只读看板的单项目视图也沿用此范围。
+1. 在只读看板打开「导出工具」，或在工作台打开「工作台工具 → 排期导出」。全局导出使用当前筛选。项目编辑页右上角的「导出单项目日历」和抽屉里的「导出本项目排期表 PNG」使用当前项目，只读看板的单项目视图也沿用此范围。
 2. 选排期明细表、连续时间轴、周历或月历，再确认日期范围。排期表默认覆盖完整排期，包含早期已完成节点，未排期和不适用的节点会单独列出。周／月日历视图的快捷导出直接带入正在浏览的日期。
 3. 选择「在新页预览」或「下载 PNG」。桌面与手机使用同一版式。连续时间轴可横向查看到所选范围的最后一天。单项目周历、月历导出为一张 PNG，多项目日历可按页预览和下载。
 
@@ -311,8 +317,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.52`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.50 → 1.9.51 → 1.9.52`
+- 当前版本：`1.9.53`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.51 → 1.9.52 → 1.9.53`
 
 ## 检查与发布
 

@@ -349,7 +349,7 @@
       </div>
       <div class="form-actions form-panel-section border-t border-beige-200">
         <button onclick="closeSettings()" class="px-4 py-2 text-sm text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100 transition-colors">取消</button>
-        <button onclick="saveSettings()" class="px-5 py-2 text-sm bg-brand text-white rounded-lg hover:bg-brand-dark transition-colors font-medium">保存设置</button>
+        <button id="save-step-settings" onclick="saveSettings()" class="px-5 py-2 text-sm bg-brand text-white rounded-lg hover:bg-brand-dark transition-colors font-medium">保存设置</button>
       </div>
     </div>
   </div>
@@ -428,7 +428,7 @@
           <input type="date" id="log-date" onchange="loadLogs()" class="form-control">
         </label>
         <label class="form-field text-sm">操作类型
-          <select id="log-filter" onchange="renderLogList()" class="form-control">
+          <select id="log-filter" onchange="loadLogs(1)" class="form-control">
           <option value="">全部操作</option>
           <option value="topic">选题</option>
           <option value="step">工序</option>
@@ -956,12 +956,17 @@
   let _savingTopics = new Set();
   let _topicConflicts = new Map();
   const _topicBases = new Map();
+  const _topicValidationErrors = new Map();
   const _deletingTopics = new Set();
   let _topicCommits = 0;
 
   const topicVersion = topic => topic?._version || 0;
 
-  function markDirty(topicId) { _dirtyTopics.add(topicId); updateSaveStatus(); }
+  function markDirty(topicId) {
+    _topicValidationErrors.delete(topicId);
+    _dirtyTopics.add(topicId);
+    updateSaveStatus();
+  }
   const settingValue = (snapshot, key) => snapshot[key] ?? null;
   const settingValueMatches = (a, b) => PocketSyncMerge.same(a ?? null, b ?? null);
   const ownSettingVersion = state => Number.isSafeInteger(state.settingsVersion) && state.settingsVersion >= 0 ? state.settingsVersion : 0;
@@ -981,11 +986,13 @@
   }
   function applyPendingSettings() {
     appState.settings = structuredClone(_settingsBaseline);
-    for (const [key, change] of _settingsChanges) appState.settings[key] = structuredClone(change.value);
+    for (const [key, change] of _settingsChanges) {
+      if (!change.rejected) appState.settings[key] = structuredClone(change.value);
+    }
     _settingsDirty = _settingsChanges.size > 0;
   }
   function settingConflicted(key, change) {
-    return change.epoch !== appState.settingsEpoch || !settingValueMatches(settingValue(_settingsBaseline, key), change.before);
+    return !!change.rejected || change.epoch !== appState.settingsEpoch || !settingValueMatches(settingValue(_settingsBaseline, key), change.before);
   }
   function hasWritableSettings() {
     return [..._settingsChanges].some(([key, change]) => !settingConflicted(key, change));
@@ -1041,6 +1048,21 @@
           changes: Object.fromEntries([...sent].map(([key, { before, value }]) => [key, { before, value }]))
         })
       });
+      if ([400, 413, 422].includes(response.status)) {
+        const error = await response.json().catch(() => ({}));
+        const message = error.error || '设置格式无效或超过保存限制';
+        let rejected = false;
+        for (const [key, change] of sent) {
+          if (_settingsChanges.get(key) !== change || (Array.isArray(error.invalidFields) && !error.invalidFields.includes(key))) continue;
+          change.rejected = message;
+          rejected = true;
+        }
+        if (rejected) {
+          applyPendingSettings();
+          showToast(message, 'warn');
+        }
+        return;
+      }
       if (!response.ok && response.status !== 409) return;
       const data = await response.json();
       if (!acceptSettingsSnapshot(data, response.ok ? sent : new Map())) return;
@@ -1057,9 +1079,9 @@
       settings: structuredClone([..._settingsChanges])
     };
     dialog.innerHTML = `<form onsubmit="event.preventDefault();applySettingsConflict()">
-      <h2>核对设置冲突</h2>${rows.map(([key, change]) => `<fieldset class="sync-comparison">
-        <legend>${editableSettingLabels[key]}</legend><div class="sync-options">
-          <label class="sync-choice"><input type="radio" name="settings-${key}" data-setting="${key}" value="local" required><span><strong>本机草稿</strong><span class="sync-value">${renderValue(change.value)}</span></span></label>
+      <h2>核对设置</h2>${rows.map(([key, change]) => `<fieldset class="sync-comparison">
+        <legend>${editableSettingLabels[key]}</legend>${change.rejected ? `<p>${escapeHtml(change.rejected)}。请修改本机草稿，或采用服务器设置。</p>` : ''}<div class="sync-options">
+          <label class="sync-choice"><input type="radio" name="settings-${key}" data-setting="${key}" value="local" ${change.rejected ? 'disabled' : 'required'}><span><strong>本机草稿</strong><span class="sync-value">${renderValue(change.value)}</span></span></label>
           <label class="sync-choice"><input type="radio" name="settings-${key}" data-setting="${key}" value="server" required><span><strong>服务器设置</strong><span class="sync-value">${renderValue(settingValue(_settingsBaseline, key))}</span></span></label>
         </div></fieldset>`).join('')}
       <div class="review-actions"><button type="button" class="editor-button" onclick="this.closest('dialog').close()">稍后处理</button>
@@ -1126,12 +1148,14 @@
   function updateSaveStatus() {
     const pending = _dirtyTopics.size || _settingsDirty;
     const settingsConflict = [..._settingsChanges].some(([key, change]) => settingConflicted(key, change));
+    const validationError = _topicValidationErrors.get(selectedTopicId) || _topicValidationErrors.values().next().value;
     const status = _browserDraftUnavailable && (pending || _savingTopics.size || _topicConflicts.size)
       ? '本机草稿无法保留，请等候服务器保存'
       : _topicConflicts.size || settingsConflict ? '有同步冲突待处理'
+      : validationError ? '有项目需要修正后保存'
       : _savingTopics.size || savingPromise ? '保存中…' : pending ? '等待保存，可点击重试' : '已保存';
     const visibleStatus = _sseReadFailures ? status + ' · 同步暂缓' : status;
-    document.querySelectorAll('[data-save-status]').forEach(el => { el.textContent = visibleStatus; });
+    document.querySelectorAll('[data-save-status]').forEach(el => { el.textContent = visibleStatus; el.title = validationError || ''; });
     const settingsButton = document.getElementById('review-settings-conflict');
     if (settingsButton) settingsButton.hidden = !settingsConflict;
   }
@@ -1176,7 +1200,7 @@
     try { await savingPromise; }
     finally {
       savingPromise = null; persistLocalDraft(); updateSaveStatus();
-      if (hasWritableSettings() || _dirtyTopics.size) {
+      if (hasWritableSettings() || [..._dirtyTopics].some(id => !_topicValidationErrors.has(id))) {
         clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 1500);
       }
     }
@@ -1186,7 +1210,7 @@
     if (hasWritableSettings()) await savePendingSettings();
     const dirtyIds = [..._dirtyTopics];
     for (const id of dirtyIds) {
-      if (_deletingTopics.has(id)) continue;
+      if (_deletingTopics.has(id) || _topicValidationErrors.has(id)) continue;
       const topic = appState.topics.find(t => t.id === id);
       _dirtyTopics.delete(id);
       if (!topic || _topicConflicts.has(id)) continue;
@@ -1232,6 +1256,13 @@
             }
             refreshWorkflowStatus(topic);
           }
+        } else if ([400, 413, 422].includes(res.status)) {
+          const data = await res.json().catch(() => ({}));
+          const message = data.error || '项目数据格式无效，请修改后保存';
+          // A newer local edit should still get its own save attempt.
+          if (!_dirtyTopics.has(id)) _topicValidationErrors.set(id, message);
+          _dirtyTopics.add(id);
+          showToast(message, 'warn');
         } else { _dirtyTopics.add(id); }
       } catch { _dirtyTopics.add(id); }
       finally { _savingTopics.delete(id); }
@@ -1247,6 +1278,7 @@
     if (server) _topicBases.set(topicId, PocketSyncMerge.baseSnapshot(server));
     else _topicBases.delete(topicId);
     _topicConflicts.delete(topicId);
+    _topicValidationErrors.delete(topicId);
     _dirtyTopics.delete(topicId);
     if (topic && !PocketSyncMerge.sameTopicContent(topic, server)) {
       markDirty(topicId);
@@ -1814,10 +1846,10 @@
         const left = b.startIdx * CELL_W + 2;
         const width = (b.endIdx - b.startIdx + 1) * CELL_W - 4;
         const top = b.lane * LANE_H + 2;
-        const canResize = b.step.key !== 'publish' && !(b.step.key === 'shoot' && getStepRanges(b.step).length > 1);
+        const canResize = b.step.key !== 'publish' && getStepRanges(b.step).length === 1;
         const resizeArgs = `'${topic.id}','${b.step.key}'`;
         const resizeWindow = `'${dates[0]}','${dates.at(-1)}'`;
-        html += `<div class="gantt-merged rounded px-1.5 flex items-center text-xs font-medium truncate ${b.conflict?'conflict-pulse':''}" style="left:${left}px;width:${width}px;top:${top}px;height:${LANE_H - 4}px;background:${b.step.color}${b.settled?'88':''};${b.settled?'text-decoration:line-through':''};${b.conflict?'border:2px dashed #E8A87C':''};${b.upcoming?'border:2px solid #F2D98B':''};cursor:grab" draggable="true" ondragstart="ganttDragStart(event,'${topic.id}','${b.step.key}',${b.rangeIndex},'${dates[b.startIdx]}')" ondragend="ganttDragEnd(event)" onclick="onGanttBlockClick(event,'${topic.id}','${b.step.key}')" title="${escapeHtml(b.step.name)} (${b.range.start} ~ ${b.range.end})${b.conflict?' - 延期':''}${b.upcoming?' - 即将到期':''} · ${escapeHtml(b.statusLabel)}">
+        html += `<div class="gantt-merged rounded px-1.5 flex items-center text-xs font-medium truncate ${b.conflict?'conflict-pulse':''}" style="left:${left}px;width:${width}px;top:${top}px;height:${LANE_H - 4}px;background:${b.step.color}${b.settled?'88':''};${b.settled?'text-decoration:line-through':''};${b.conflict?'border:2px dashed #E8A87C':''};${b.upcoming?'border:2px solid #F2D98B':''};cursor:grab" draggable="true" ondragstart="ganttDragStart(event,'${topic.id}','${b.step.key}',${b.rangeIndex},'${dates[b.startIdx]}')" ondragend="ganttDragEnd(event)" onclick="onGanttBlockClick(event,'${topic.id}','${b.step.key}',${b.rangeIndex})" title="${escapeHtml(b.step.name)} (${b.range.start} ~ ${b.range.end})${b.conflict?' - 延期':''}${b.upcoming?' - 即将到期':''} · ${escapeHtml(b.statusLabel)}">
           ${canResize ? `<div class="resize-handle left" onmousedown="ganttResizeStart(event,${resizeArgs},'left',${resizeWindow})"></div>` : ''}
           <span class="flex-1 truncate pointer-events-none">${escapeHtml(b.step.name)}${b.original?' · 原计划':''}</span>
           ${canResize ? `<div class="resize-handle right" onmousedown="ganttResizeStart(event,${resizeArgs},'right',${resizeWindow})"></div>` : ''}
@@ -1914,16 +1946,18 @@
   function closeStepPopup() { document.getElementById('step-popup').classList.add('hidden'); document.removeEventListener('click', closeStepPopupOnOutside); }
   function closeStepPopupOnOutside(e) { if (!document.getElementById('step-popup').contains(e.target)) closeStepPopup(); }
 
-  // ── 甘特图色块点击 → 删除确认 ──
-  function onGanttBlockClick(e, topicId, stepKey) {
+  // ── 甘特图色块点击 → 编辑对应制作节点 ──
+  function onGanttBlockClick(e, topicId, stepKey, rangeIndex = 0) {
     e.stopPropagation();
     if (dragData || wasDragging || resizeData) return;
     closeStepPopup();
     selectTopic(topicId);
-    const topic = appState.topics.find(t => t.id === topicId);
-    const idx = topic?.productionSteps.findIndex(s => s.key === stepKey);
-    const row = document.getElementById('step-row-' + idx);
-    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.querySelector('input[type="date"]')?.focus({ preventScroll: true }); }
+    const row = document.getElementById('step-row-' + stepKey);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const input = row.querySelector(`input[type="date"][data-range="${rangeIndex}"]:enabled`) ||
+      row.querySelector('.node-name:enabled');
+    input?.focus({ preventScroll: true });
   }
 
   function confirmDeleteStep(topicId, stepKey) { deleteStep(topicId, stepKey); closeStepPopup();
@@ -2685,7 +2719,7 @@
   let settingsDraft = [];
   let settingsDraftBase = null;
   function openSettings() {
-    settingsDraft = structuredClone(getStepDefs());
+    settingsDraft = structuredClone(_settingsChanges.get('stepDefs')?.value ?? getStepDefs());
     settingsDraftBase = { before: settingValue(appState.settings, 'stepDefs'), epoch: appState.settingsEpoch };
     renderSettingsList();
     document.getElementById('settings-modal').classList.remove('hidden');
@@ -2702,7 +2736,7 @@
     el.innerHTML = settingsDraft.map((s, i) => `<div class="settings-row items-center gap-2 p-2 rounded-lg border border-beige-200 bg-beige-50" draggable="true" data-idx="${i}" ondragstart="settingsDragStart(event,${i})">
       <span class="cursor-grab text-coffee-light hover:text-coffee select-none px-0.5" title="拖拽排序">⠿</span>
       <input class="form-swatch" type="color" aria-label="工序 ${i + 1} 颜色" value="${s.color}" onchange="settingsDraft[${i}].color=this.value">
-      <input aria-label="工序 ${i + 1} 名称" value="${escapeHtml(s.name)}" onchange="settingsDraft[${i}].name=this.value" class="form-control">
+      <input aria-label="工序 ${i + 1} 名称" data-step-name value="${escapeHtml(s.name)}" maxlength="200" oninput="settingsDraft[${i}].name=this.value" class="form-control">
       <button class="form-close grid place-items-center text-coffee-light hover:text-red-500" aria-label="删除工序 ${i + 1}" onclick="settingsRemoveStep(${i})"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
     </div>`).join('');
     // 绑定拖拽事件
@@ -2748,13 +2782,33 @@
     } catch { showToast('生成失败', 'error'); }
     finally { button.disabled = false; }
   }
-  function saveSettings() {
-    appState.settings.stepDefs = settingsDraft;
+  async function saveSettings() {
+    const invalidName = settingsDraft.findIndex(step => !step.name?.trim() || step.name.length > 200);
+    if (invalidName >= 0) {
+      document.querySelectorAll('#settings-steps-list [data-step-name]')[invalidName]?.focus();
+      showToast('请输入工序名称，最多 200 个字符', 'warn');
+      return;
+    }
+    if (settingsDraft.length > 200) { showToast('最多可保存 200 个工序', 'warn'); return; }
+    const button = document.getElementById('save-step-settings');
+    if (button.disabled) return;
+    button.disabled = true;
+    appState.settings.stepDefs = settingsDraft.map(step => ({ ...step, name: step.name.trim() }));
     markSettingsDirty('stepDefs', _settingsChanges.has('stepDefs') ? null : settingsDraftBase);
     saveData();
-    closeSettings();
-    logAction('settings.save', null, { steps: settingsDraft.map(s => s.name) });
-    renderAll();
+    try {
+      if (savingPromise) await savingPromise;
+      if (_settingsChanges.has('stepDefs')) await flushSave();
+      const pending = _settingsChanges.get('stepDefs');
+      if (pending) {
+        if (!pending.rejected) showToast(settingConflicted('stepDefs', pending)
+          ? '请关闭此弹窗并核对设置冲突' : '设置暂时未保存，请重试', 'warn');
+        return;
+      }
+      closeSettings();
+      logAction('settings.save', null, { steps: appState.settings.stepDefs?.map(step => step.name) || [] });
+      renderAll();
+    } finally { button.disabled = false; }
   }
 
 
@@ -3621,11 +3675,11 @@
 
   function tmlNamedStepKeys(name, defs) {
     const lower = name.toLowerCase();
+    const matching = defs.filter(step => String(step.name || '').toLowerCase() === lower);
+    if (matching.length) return [...new Set(matching.map(step => step.key))];
     const withoutSegment = lower.replace(/\s+\d+$/, '');
-    return [...new Set(defs.filter(step => {
-      const label = String(step.name || '').toLowerCase();
-      return label === lower || (step.key === 'shoot' && label === withoutSegment);
-    }).map(step => step.key))];
+    return [...new Set(defs.filter(step => (step.key === 'shoot' || step.segments?.length) &&
+      String(step.name || '').toLowerCase() === withoutSegment).map(step => step.key))];
   }
   function tmlStepKeys(name, marker, projectSteps, defs) {
     if (marker && projectSteps.some(step => step.key === marker)) return [marker];
@@ -3735,13 +3789,17 @@
         continue;
       }
       const [key] = keys;
+      const numberedSegment = marker?.[1] === key && /\s+[1-9]\d*$/.test(name);
+      const existingSegments = projectSteps.find(step => step.key === key)?.segments?.length;
+      const multiRange = key && key !== 'publish' && (key === 'shoot' || numberedSegment || existingSegments || steps[key]?.segments);
       if (!key) appendNote(range.start, name);
       else if (key === 'publish' && range.start !== range.end) warnings.push('第' + (index + 1) + '行发布节点只能选择一天');
-      else if (key === 'shoot') {
-        const segments = steps.shoot?.segments || [];
+      else if (multiRange && !conflictingSteps.has(key)) {
+        const previous = steps[key];
+        const segments = previous?.segments || (previous ? [{ start: previous.startDate, end: previous.endDate }] : []);
         if (!segments.some(item => item.start === range.start && item.end === range.end)) segments.push(range);
         segments.sort((a, b) => a.start.localeCompare(b.start));
-        steps.shoot = { startDate: segments[0].start, endDate: segments.at(-1).end, segments, name };
+        steps[key] = { startDate: segments[0].start, endDate: segments.at(-1).end, segments, name };
       } else if (!conflictingSteps.has(key)) {
         const previous = steps[key];
         if (previous && (previous.startDate !== range.start || previous.endDate !== range.end)) {
@@ -3862,6 +3920,7 @@
   // ── 操作日志查看器 (R04) ──
   let logCache = [];
   let logPage = 1;
+  let logRead = 0;
   let logTotalPages = 1;
   const ACTION_LABELS = {
     'step.exception':'节点异常处理','topic.progression':'推进方式 / 时区','topic.duplicate':'复制项目','topic.status':'项目状态',
@@ -3884,28 +3943,37 @@
   function closeLogViewer() { document.getElementById('log-modal').classList.add('hidden'); }
   async function loadLogs(page = 1) {
     const date = document.getElementById('log-date').value;
-    logPage = page;
+    const action = document.getElementById('log-filter').value;
+    const query = new URLSearchParams({ date, page, action });
+    const read = ++logRead;
+    const pagination = document.getElementById('log-pagination');
     try {
-      const res = await fetch(`/api/logs?date=${date}&page=${logPage}`);
+      const res = await fetch('/api/logs?' + query);
+      if (!res.ok) throw new Error('日志暂时无法读取');
       const data = await res.json();
+      if (read !== logRead) return;
+      logPage = data.page;
       logCache = data.logs || [];
       logTotalPages = data.totalPages || 1;
       renderLogList();
-      document.getElementById('log-pagination').innerHTML = `<span>共 ${data.total} 条 · ${data.date}</span><span class="flex items-center gap-2">
+      pagination.innerHTML = `<span>共 ${data.total} 条 · ${data.date}</span><span class="flex items-center gap-2">
         <button onclick="loadLogs(${Math.max(1, logPage - 1)})" ${logPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 border border-beige-300 rounded disabled:opacity-30">上一页</button>
         <span>${logPage}/${logTotalPages}</span>
         <button onclick="loadLogs(${Math.min(logTotalPages, logPage + 1)})" ${logPage >= logTotalPages ? 'disabled' : ''} class="px-2 py-0.5 border border-beige-300 rounded disabled:opacity-30">下一页</button>
       </span>`;
-    } catch { logCache = []; renderLogList(); }
+    } catch {
+      if (read !== logRead) return;
+      logCache = [];
+      pagination.textContent = '';
+      document.getElementById('log-list').textContent = '日志暂时无法读取';
+    }
   }
   function renderLogList() {
     const el = document.getElementById('log-list');
-    const filter = document.getElementById('log-filter').value;
-    let logs = logCache;
-    if (filter) logs = logs.filter(l => (l.action || '').startsWith(filter));
+    const logs = logCache;
     if (!logs.length) { el.innerHTML = '<p class="text-xs text-coffee-light text-center py-8">暂无日志</p>'; return; }
     el.innerHTML = logs.map(l => {
-      const time = l.timestamp ? new Date(l.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      const time = l.timestamp ? new Date(l.timestamp).toLocaleTimeString('zh-CN', { timeZone: PocketWorkflow.zone(), hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
       const label = ACTION_LABELS[l.action] || l.action;
       const topic = l.topicId ? appState.topics.find(t => t.id === l.topicId) : null;
       const topicName = topic ? topic.title : (l.topicId || '');

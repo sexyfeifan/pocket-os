@@ -177,10 +177,11 @@ test('手填复用、同名区分、跨岗位履历、过期拒绝和公开数�
   assert.doesNotMatch(JSON.stringify(publicReply.body), /同名导演|不公开的旧导演/);
   const adminData = await request('/api/data');
   assert.equal(Object.hasOwn(adminData.body.settings, 'staff'), false);
-  const oldDetail = await request('/api/public/topics/alpha', 'GET', null, admin, { 'x-api-key': legacyKey });
+  const oldDetail = await request('/api/public/topics/alpha', 'GET', null, null, { 'x-api-key': legacyKey });
   assert.equal(oldDetail.status, 200);
-  assert.doesNotMatch(JSON.stringify(oldDetail.body), /不公开的/);
-  assert.equal(oldDetail.body.canboxImport.location, '示例场地');
+  assert.doesNotMatch(JSON.stringify(oldDetail.body), /不公开的|示例场地/);
+  assert.equal(Object.hasOwn(oldDetail.body, 'canboxImport'), false);
+  assert.equal(oldDetail.body.id, 'alpha');
 });
 
 test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工来源独立保留', async () => {
@@ -202,7 +203,7 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
     return result.body;
   };
   const apply = (review, action = 'import', mapping, project = 'alpha') => noticeRequest(project, 'apply', {
-    ...version(staff), token: review.token, action, ...(mapping ? { mapping } : {})
+    ...version(staff), token: review.token, action, password: query.password, ...(mapping ? { mapping } : {})
   });
 
   let review = await preview();
@@ -247,7 +248,7 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
   roleSettingsAvailable = false;
   const partial = await preview('alpha', nextDay, 'notice2');
   assert.deepEqual(partial.notice.roles, { director: ['当天导演'] });
-  assert.deepEqual(partial.notice.unavailableRoles, ['editing', 'color']);
+  assert.deepEqual(partial.notice.unavailableRoles, ['production', 'photographer', 'audio', 'rd', 'operational', 'business', 'editing', 'color']);
   assert.deepEqual(partial.diff.removed, []);
   result = await apply(partial);
   roleSettingsAvailable = true;
@@ -274,12 +275,13 @@ test('单日通告导入保存出镜来源，标记改期、明确否和取消�
   const later = '2026-12-20';
   const topicId = 'beta';
   const noticeId = 'appearance_notice';
+  const password = 'test-planb-password';
   const topic = (await request('/api/data')).body.topics.find(row => row.id === topicId);
   sourceRows[earlier] = [{ id: noticeId, name: '出镜通告', status: '已确认', laodao: true }];
   const reviewApply = async (date, action = 'import') => {
-    const review = await noticeRequest(topicId, 'preview', { date, noticeId, password: 'test-planb-password' });
+    const review = await noticeRequest(topicId, 'preview', { date, noticeId, password });
     assert.equal(review.status, 200, JSON.stringify(review.body));
-    const save = await noticeRequest(topicId, 'apply', { ...version(staff), token: review.body.token, action });
+    const save = await noticeRequest(topicId, 'apply', { ...version(staff), token: review.body.token, action, password });
     assert.equal(save.status, 200, JSON.stringify(save.body));
     staff = save.body;
     return review.body;
@@ -309,6 +311,34 @@ test('单日通告导入保存出镜来源，标记改期、明确否和取消�
   assert.deepEqual(dates(), []);
   assert.equal(staff.projects[topicId].days[later].imports[0].laodao, undefined);
   assert.deepEqual((await request('/api/data')).body.topics.find(row => row.id === topicId).productionSteps, topic.productionSteps);
+});
+
+test('按日导入会重新读取上游通告并拒绝保存预览之后的旧名单', async () => {
+  const date = '2026-12-21';
+  const noticeId = 'preview_freshness';
+  const password = 'test-planb-password';
+  const upstream = { id: noticeId, name: '重新核对通告', status: '已确认', director: '预览前导演' };
+  sourceRows[date] = [upstream];
+  const preview = () => noticeRequest('beta', 'preview', { date, noticeId, password });
+  const apply = token => noticeRequest('beta', 'apply', { ...version(staff), token, action: 'import', password });
+  const old = await preview();
+  assert.equal(old.status, 200);
+  assert.deepEqual(old.body.notice.roles.director, ['预览前导演']);
+  upstream.director = '最新导演';
+  const stale = await apply(old.body.token);
+  assert.equal(stale.status, 409);
+  assert.match(stale.body.error, /通告已更新/);
+  assert.deepEqual((await request('/api/staff')).body, staff);
+
+  const refreshed = await preview();
+  assert.equal(refreshed.status, 200);
+  const saved = await apply(refreshed.body.token);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  staff = saved.body;
+  const importRecord = staff.projects.beta.days[date].imports[0];
+  assert.deepEqual(importRecord.sourceNames.director, ['最新导演']);
+  const persisted = await fs.readFile(path.join(temporary, 'app_state.json'), 'utf8');
+  assert(!persisted.includes(password));
 });
 
 test('备份恢复带走人员档案和旧字段，旧快照保留现有人名及幸存项目的分工', async () => {

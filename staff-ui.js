@@ -584,10 +584,18 @@ globalThis.PocketStaffUI = (() => {
       if (!input.value) throw new Error('请为所有同名人员选择记录。');
       (mapping[input.dataset.role] ||= Object.create(null))[input.dataset.name] = input.value === 'new' ? null : input.value;
     }
-    const { projectId, date, preview } = modal;
+    const { projectId, date, preview, password } = modal;
     dialogStatus('正在保存当天人员…');
-    accept(await request(pathFor(projectId) + '/apply', 'POST',
-      { ...writeContext(modal), token: preview.token, action: 'import', mapping }));
+    try {
+      accept(await request(pathFor(projectId) + '/apply', 'POST',
+        { ...writeContext(modal), token: preview.token, action: 'import', mapping, password }));
+    } catch (error) {
+      if (error.status === 409) {
+        modal.preview = null;
+        paintModal();
+      }
+      throw error;
+    }
     const saved = projectStaff(projectId, date, date).days.length;
     const status = preview.appearanceChange ? '通告出镜标记已更新。' : saved ? '人员名单已保存。' : '通告人员已更新，当天暂无人员。';
     closeAndRefresh(projectId, { date, message: `${date} ${status}` });

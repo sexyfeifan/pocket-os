@@ -14,7 +14,7 @@ var PocketImports = (() => {
     'step:outline':'大纲节点', 'step:script':'脚本节点', 'step:shoot':'拍摄节点',
     'step:acopy':'ACO 节点', 'step:bcopy':'BCO 节点', 'step:publish':'发布节点'
   };
-  let dialog, state = {}, generation = 0, busy = false;
+  let dialog, state = {}, generation = 0, busy = false, rotatingToken = false;
   const $ = id => document.getElementById(id);
   function valueText(value) {
     if (value === null || value === undefined || value === '') return '未填写';
@@ -57,6 +57,7 @@ var PocketImports = (() => {
     dialog.setAttribute('aria-labelledby', 'import-dialog-title');
     document.body.appendChild(dialog);
     dialog.addEventListener('close', () => { generation++; state = {}; dialog.innerHTML = ''; });
+    dialog.addEventListener('cancel', e => { if (rotatingToken) e.preventDefault(); });
     dialog.addEventListener('submit', e => { e.preventDefault(); dispatch('search'); });
     dialog.addEventListener('change', e => {
       if (e.target.id === 'import-mode') {
@@ -139,6 +140,9 @@ var PocketImports = (() => {
   async function settings() {
     state.config = await request('/config');
     if (!state.config.enabled) return disabled();
+    paintSettings();
+  }
+  function paintSettings(newToken = '') {
     const token = state.config.token;
     shell('Agent 接入设置', '<p class="workflow-help">飞书只需读取权限。Pocket OS 使用独立 Bearer Token，只允许提交待确认导入，不允许读取项目全库、修改排期、删除项目或操作备份。</p>' +
       '<div class="form-grid import-settings-fields">' +
@@ -146,7 +150,10 @@ var PocketImports = (() => {
       '<label class="form-field">提交接口<input class="form-control" readonly value="' + esc(location.origin + '/api/agent/v1/imports') + '"></label></div>' +
       '<p>凭证：' + (token.active ? '已启用 · 尾号 ' + esc(token.suffix) : '尚未生成') + '</p>' +
       '<div class="import-toolbar">' + button('token', token.active ? '撤销旧凭证并生成新凭证' : '生成 Agent 凭证') +
-      (token.active ? button('revoke-confirm', '撤销凭证') : '') + '</div><div id="import-token-result"></div>' +
+      (token.active ? button('revoke-confirm', '撤销凭证') : '') + '</div>' +
+      (newToken ? '<p class="import-warning" role="status">凭证只显示这一次，关闭后无法找回。旧凭证已失效。</p>' +
+        '<label class="form-field">Agent Token<input id="import-new-token" class="form-control" type="password" readonly autocomplete="off" value="' +
+        esc(newToken) + '"></label>' + button('copy-token', '复制凭证') : '') +
       '<details class="import-instructions"><summary>给 Agent 的固定指令</summary><textarea id="import-agent-prompt" class="form-control" aria-label="给 Agent 的固定指令" readonly rows="9">' + esc(agentPrompt()) +
       '</textarea>' + button('copy-prompt', '复制指令') + '</details><p class="workflow-help"><a href="' + base + '/schema" target="_blank" rel="noopener">查看 / 保存 OpenAPI 接口文档 ↗</a> · 凭证不要放在提示词、URL 或公开文档中。</p>',
     button('list', '返回候选项目'));
@@ -310,7 +317,7 @@ var PocketImports = (() => {
     button('close', '取消') + button('apply-action', '确认' + (action === 'unlink' ? '解除绑定' : '撤回导入'), '', true));
   }
   async function dispatch(action, id) {
-    if (action === 'close') return dialog.close();
+    if (action === 'close' && !rotatingToken) return dialog.close();
     if (busy) return;
     busy = true;
     const current = generation;
@@ -329,9 +336,12 @@ var PocketImports = (() => {
       if (action === 'topic') { dialog.close(); selectTopic(id); return; }
       if (action === 'copy-prompt') { await navigator.clipboard.writeText($('import-agent-prompt').value); showToast('指令已复制', 'success'); return; }
       if (action === 'token') {
-        const result = await request('/token', 'POST', {});
-        await settings();
-        $('import-token-result').innerHTML = '<p class="import-warning">凭证只显示这一次，关闭后无法找回。旧凭证已失效。</p><label class="form-field">Agent Token<input id="import-new-token" class="form-control" type="password" readonly autocomplete="off" value="' + esc(result.token) + '"></label>' + button('copy-token', '复制凭证');
+        rotatingToken = true;
+        try {
+          const { token } = await request('/token', 'POST', {});
+          state.config.token = { active: true, suffix: token.slice(-6) };
+          paintSettings(token);
+        } finally { rotatingToken = false; }
         return;
       }
       if (action === 'copy-token') { await navigator.clipboard.writeText($('import-new-token').value); showToast('凭证已复制，请存入 Agent 密钥配置', 'success'); return; }

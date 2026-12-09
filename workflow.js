@@ -180,11 +180,15 @@
       cooperationPlatforms: Array.isArray(t.cooperationPlatforms)?t.cooperationPlatforms.filter(v=>typeof v==='string').slice(0,20):[],
       completed: !!t.completed, lifecycle: lifecycle(t), projectStatus: t.projectStatus, progressionMode:mode(t), timeZone:zone(t),
       scheduleConfirmed: !!t.scheduleConfirmed, pendingReason: String(t.pendingReason || ''), updatedAt: t.updatedAt,
-      productionSteps: steps.map(s => ({ key: s.key, name: String(s.name || s.key),
-        skipped:!!s.skipped, ...(exceptionKinds.includes(s.exception?.kind)?{exception:{kind:s.exception.kind,reason:String(s.exception.reason||'')}}:{}),
-        color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#B37D56', done: !!s.done, cleared: !S.ranges(s).length,
-        startDate: S.ranges(s)[0]?.start || '', endDate: S.ranges(s).at(-1)?.end || '',
-        ...(s.key === 'shoot' ? { segments: S.ranges(s) } : {}) })),
+      productionSteps: steps.map(s => {
+        const ranges = S.ranges(s);
+        return { key: s.key, name: String(s.name || s.key),
+          skipped:!!s.skipped, ...(exceptionKinds.includes(s.exception?.kind)?{exception:{kind:s.exception.kind,reason:String(s.exception.reason||'')}}:{}),
+          color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#B37D56', done: !!s.done, cleared: !ranges.length,
+          startDate: ranges[0]?.start || '', endDate: ranges.at(-1)?.end || '',
+          ...(s.key === 'shoot' || (s.key !== 'publish' && Array.isArray(s.segments) && s.segments.length) ? { segments: ranges.map(({ start, end, label }) =>
+            ({ start, end, ...(typeof label === 'string' ? { label } : {}) })) } : {}) };
+      }),
       notes: Object.fromEntries(Object.entries(t.notes || {}).filter(([d]) => S.validDate(d)).map(([d,n]) => [d,String(n)])),
       preparationTasks: [] };
   }

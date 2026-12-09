@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const Schedule = require('../schedule');
+const Workflow = require('../workflow');
 const Staff = require('../staff-model');
 const { buildPlan, listBindings } = require('../st-sync-model');
 
@@ -79,6 +81,17 @@ test('识别历史通告并保护项目延期或其他来源的绑定', () => {
   assert.throws(() => buildPlan(topic, assigned, 'https://other.example.test', [notice('a', first)]), { status: 409 });
 });
 
+test('清除已取消的旧绑定时保留无法确认来源的原拍摄日期', () => {
+  const topic = makeTopic();
+  topic.canboxImport = { sourceUrl: source, sourceRefs: ['notice:old'], dates: [first] };
+  const cleared = buildPlan(topic, assigned, source, [], { cancelledIds: new Set(['old']) });
+  assert.equal(cleared.topic.canboxImport, undefined);
+  assert.equal(cleared.datesChanged, false);
+  assert.strictEqual(cleared.topic.productionSteps, topic.productionSteps);
+  topic.canboxImport.sourceRefs.push('legacy:' + JSON.stringify([second, '历史通告']));
+  assert.throws(() => buildPlan(topic, assigned, source, [], { cancelledIds: new Set(['old']) }), /确认所有原通告已取消/);
+});
+
 test('老刀出镜采用已确认通告的严格布尔字段并保留未知状态', () => {
   const normalize = (laodao, status = '已确认') => Staff.normalizeNotice({ id: 'notice', status, laodao }, source, first);
   assert.equal(normalize(true).laodao, true);
@@ -105,7 +118,7 @@ test('按通告 ID 更新出镜日期，聚合多条来源并撤下明确取消�
   assert.deepEqual(firstPlan.appearanceChanges.map(({ noticeId, before, after }) => [noticeId, before, after]),
     [['a', '', first], ['b', '', first]]);
   const unverified = buildPlan(firstPlan.topic, firstPlan.staff, source, [notice('a', first), appear('b', first), notice('c', second)]);
-  assert.deepEqual(unverified.appearanceChanges, [{ noticeId: 'a', label: '通告 a', before: first, after: '', unverified: true }]);
+  assert.deepEqual(unverified.appearanceChanges, [{ noticeId: 'a', label: '通告 a', before: first, after: first, unverified: true }]);
   assert.deepEqual(Staff.appearanceDates(unverified.topic, unverified.staff.projects.topic), [first]);
   const moved = buildPlan(firstPlan.topic, firstPlan.staff, source,
     [appear('a', later), { ...notice('b', first), laodao: false }, notice('c', second)]);
@@ -115,4 +128,43 @@ test('按通告 ID 更新出镜日期，聚合多条来源并撤下明确取消�
   const removed = buildPlan(moved.topic, moved.staff, source, [notice('c', second)]);
   assert.deepEqual(Staff.appearanceDates(removed.topic, removed.staff.projects.topic), []);
   assert.deepEqual(removed.appearanceChanges.map(({ noticeId, before, after }) => [noticeId, before, after]), [['a', later, '']]);
+});
+
+test('ST 省略岗位或出镜字段时保留已确认数据，明确空名单或否时撤下', () => {
+  const normalize = (fields, date = first) => Staff.normalizeNotice({ id: 'a', status: '已确认', ...fields }, source, date);
+  const known = buildPlan(makeTopic(), assigned, source, [normalize({ photographer: ['摄影甲'], laodao: true })]);
+  const unknown = buildPlan(known.topic, known.staff, source, [normalize({ photographer: null })]);
+  assert.deepEqual(unknown.personnel[0].retainedRoles, ['photographer']);
+  assert.deepEqual(unknown.personnel[0].diff.removed, []);
+  assert.deepEqual(unknown.staff, known.staff);
+  assert.equal(unknown.bindingChanged, false);
+  assert.equal(unknown.appearanceChanged, false);
+  assert.deepEqual(Staff.appearanceDates(unknown.topic, unknown.staff.projects.topic), [first]);
+  const moved = buildPlan(unknown.topic, unknown.staff, source, [normalize({}, later)]);
+  assert.deepEqual(Staff.appearanceDates(moved.topic, moved.staff.projects.topic), [later]);
+  assert.deepEqual(moved.staff.projects.topic.days[later].imports[0].sourceNames.photographer, ['摄影甲']);
+  const rejected = buildPlan(moved.topic, moved.staff, source, [normalize({ photographer: [], laodao: false }, later)]);
+  assert.deepEqual(rejected.personnel[0].diff.removed, [{ role: 'photographer', name: '摄影甲' }]);
+  assert.deepEqual(Staff.appearanceDates(rejected.topic, rejected.staff.projects.topic), []);
+  assert.deepEqual(rejected.staff.projects.topic.days[later].imports[0].assignments, {});
+});
+
+test('分别选定内外景节点，仅更新对应归属，隔天排期在公开视图保留', () => {
+  const indoor = { key: 'indoor', name: '内景拍摄', startDate: second, endDate: second, orderRole: 'custom' };
+  const topic = { ...makeTopic(), productionSteps: [script, { ...shoot, name: '外景拍摄' }, indoor] };
+  const notices = [notice('outside', first), notice('inside1', second), notice('inside2', later)];
+  assert.throws(() => buildPlan(topic, assigned, source, notices), /选择对应的拍摄节点/);
+  assert.throws(() => buildPlan(topic, assigned, source, notices,
+    { stepTargets: { inside1: 'script', inside2: 'indoor', outside: 'shoot' } }), /选择对应的拍摄节点/);
+  const bound = buildPlan(topic, assigned, source, notices,
+    { stepTargets: { inside1: 'indoor', inside2: 'indoor', outside: 'shoot' } });
+  const indoorRanges = [{ start: second, end: second }, { start: later, end: later }];
+  assert.deepEqual(bound.shootChanges.map(change => change.key), ['shoot', 'indoor']);
+  assert.deepEqual(Schedule.ranges(bound.topic.productionSteps[2]), indoorRanges);
+  assert.deepEqual(Schedule.ranges(Workflow.publicTopic(bound.topic).productionSteps[2]), indoorRanges);
+  assert.deepEqual(bound.topic.canboxImport.syncNotices.map(notice => notice.stepKey), ['shoot', 'indoor', 'indoor']);
+  const updated = buildPlan(bound.topic, bound.staff, source, [notice('outside', first), notice('inside1', first), notice('inside2', later)]);
+  assert.strictEqual(updated.topic.productionSteps[1], bound.topic.productionSteps[1]);
+  assert.deepEqual(Schedule.ranges(updated.topic.productionSteps[2]), [{ start: first, end: first }, { start: later, end: later }]);
+  assert.equal(updated.shootChanges.filter(change => change.datesChanged)[0].key, 'indoor');
 });

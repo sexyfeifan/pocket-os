@@ -15,6 +15,10 @@
   const weekdaysHeight = 32;
   const eventGap = 4;
   const pageHeightLimit = 2420;
+  const canvasSideLimit = 8192;
+  const canvasPixelLimit = 14_000_000;
+  const minProjectScale = 0.65;
+  const projectCapacityError = '当前内容超出清晰的单张 PNG 容量，请缩短导出日期范围。';
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const appearanceColor = '#BB3535';
   const todayColor = '#C89169';
@@ -183,8 +187,8 @@
     return rows;
   }
 
-  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout, pageLimit) {
-    const { dayWidth, gridWidth, lineHeight } = layout;
+  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout) {
+    const { dayWidth, gridWidth, lineHeight, pageLimit, maxContentHeight } = layout;
     const firstDay = Timeline.number(start), lastDay = Timeline.number(end);
     const byId = new Map(topics.map(topic => [topic.id, topic]));
     const scheduled = [];
@@ -205,12 +209,14 @@
     }
     scheduled.sort((a, b) => a.from - b.from);
     let active = [], position = 0;
+    let contentHeight = -sectionGap;
     const sections = [];
     for (let day = firstDay; day <= lastDay;) {
       const period = periodBounds(Timeline.date(day), mode);
       const first = Math.max(firstDay, Timeline.number(period.start));
       const last = Math.min(lastDay, Timeline.number(period.end));
       const rows = [];
+      contentHeight += sectionGap + sectionTitleHeight + weekdaysHeight;
       for (let week = monday(first); week <= last; week += daysPerWeek) {
         const cells = weekdays.map((_, column) => {
           const date = week + column;
@@ -222,7 +228,10 @@
           }
           return { date: Timeline.date(date), items: active.flatMap(event => event.items) };
         });
-        rows.push(...splitWeek(cells, layout, pageLimit - sectionTitleHeight - weekdaysHeight));
+        const weekRows = splitWeek(cells, layout, pageLimit - sectionTitleHeight - weekdaysHeight);
+        contentHeight += weekRows.reduce((height, row) => height + row.height, 0);
+        if (contentHeight > maxContentHeight) throw new Error(projectCapacityError);
+        rows.push(...weekRows);
       }
       const title = mode === 'week'
         ? period.start + ' 至 ' + period.end
@@ -360,14 +369,21 @@
 
   async function render(input) {
     const { start, end, topics = [], events = [], mode = 'month' } = input;
-    if (!Schedule.validDate(start) || !Schedule.validDate(end) || start > end) throw new Error('请选择有效的日历日期范围。');
+    if (!Schedule.validDate(start) || !Schedule.validDate(end) || start > end ||
+        Timeline.number(start) < minimumDay) throw new Error('请选择有效的日历日期范围。');
     if (!topics.length) throw new Error('当前筛选没有项目可以导出。');
     if (mode !== 'week' && mode !== 'month') throw new Error('请选择周历或月历。');
     const singleProject = topics.length === 1;
-    const pageLimit = singleProject ? Infinity : pageHeightLimit;
     const summary = singleProject ? input.summary : undefined;
     const layout = { ...(summary ? projectLayout : boardLayout) };
     layout.gridWidth = layout.dayWidth * daysPerWeek;
+    const width = layout.gridWidth + margin * 2;
+    const heightAtMinScale = Math.min(canvasSideLimit / minProjectScale, canvasPixelLimit / (width * minProjectScale ** 2));
+    layout.pageLimit = singleProject ? Infinity : pageHeightLimit;
+    layout.maxContentHeight = singleProject ? heightAtMinScale - layout.titleSpace - margin : Infinity;
+    const days = Timeline.number(end) - Timeline.number(start) + 1;
+    if (Math.ceil(days / daysPerWeek) * layout.minWeekHeight > layout.maxContentHeight)
+      throw new Error(projectCapacityError);
     const canvasHelpers = ScheduleImage.canvas;
     const sizes = { title: 32, project: 22, label: 16, body: 16, small: 15, day: 15 };
     const helpers = summary ? { ...canvasHelpers, fonts: Object.fromEntries(Object.entries(canvasHelpers.fonts)
@@ -376,7 +392,7 @@
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('浏览器无法生成 PNG 图片。');
     try {
-      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout, pageLimit);
+      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout);
       let sections = calendar;
       if (summary) {
         const { gridWidth } = layout;
@@ -386,14 +402,13 @@
         sections = [projectIdentity(ctx, topics[0], helpers, gridWidth), ...calendar, ...milestones,
           ...staffSections(ctx, summary.personnel, start, end, helpers, gridWidth)];
       }
-      const pages = paginate(sections, pageLimit);
+      const pages = paginate(sections, layout.pageLimit);
       const appearanceDates = summary ? new Set(summary.appearanceDates) : undefined;
       const blobs = [];
       for (const [index, page] of pages.entries()) {
-        const width = layout.gridWidth + margin * 2;
         const height = layout.titleSpace + page.height + margin;
-        const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(14_000_000 / (width * height)));
-        if (singleProject && scale < 0.65) throw new Error('当前内容超出清晰的单张 PNG 容量，请缩短导出日期范围。');
+        const scale = Math.min(2, canvasSideLimit / Math.max(width, height), Math.sqrt(canvasPixelLimit / (width * height)));
+        if (singleProject && scale < minProjectScale) throw new Error(projectCapacityError);
         canvas.width = Math.floor(width * scale);
         canvas.height = Math.floor(height * scale);
         ctx.scale(canvas.width / width, canvas.height / height);

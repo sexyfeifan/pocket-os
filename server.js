@@ -6,6 +6,7 @@ const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('node:util');
+const Schedule = require('./schedule');
 const Workflow = require('./workflow');
 const NodeOrder = require('./node-order');
 const ImportModel = require('./import-model');
@@ -37,6 +38,25 @@ if (VIEW_PASSWORD && (!ACCESS_PASSWORD || VIEW_PASSWORD === ACCESS_PASSWORD)) {
   throw new Error('查看密码要求同时设置不同的管理密码 POCKET_OS_PASSWORD');
 }
 const PUBLIC_VIEW_ENABLED = !VIEW_PASSWORD && (process.env.POCKET_OS_PUBLIC_VIEW || 'true') === 'true';
+function originUrl(value) {
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href !== url.origin + '/') {
+    throw new Error('请使用仅含协议、主机和端口的 HTTP 或 HTTPS 地址');
+  }
+  return url;
+}
+const publicOrigin = process.env.POCKET_OS_PUBLIC_ORIGIN?.trim()
+  ? originUrl(process.env.POCKET_OS_PUBLIC_ORIGIN.trim()).origin : '';
+function allowsWriteOrigin(req) {
+  if (req.get('sec-fetch-site') === 'cross-site') return false;
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try {
+    const url = originUrl(origin);
+    if (publicOrigin) return url.origin === publicOrigin;
+    return url.host === originUrl(url.protocol + '//' + req.get('host')).host;
+  } catch { return false; }
+}
 const platformIcons = ['weibo', 'douyin', 'bilibili', 'wechat', 'xiaohongshu', 'orientation'];
 const viewPaths = new Set([
   '/', '/view', '/canbox', '/view.webmanifest', '/api/view/data', '/api/view/staff', '/api/view/events', '/api/view/calendar.ics',
@@ -71,11 +91,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
-  if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
-    const origin = req.headers.origin;
-    if (req.headers['sec-fetch-site'] === 'cross-site' || (origin && (() => { try { return new URL(origin).host !== req.headers.host; } catch { return true; } })()))
-      return res.status(403).json({ error: '不接受跨站修改请求' });
-  }
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && !allowsWriteOrigin(req))
+    return res.status(403).json({ error: '不接受跨站修改请求' });
   next();
 });
 app.use('/api', (req, res, next) => {
@@ -114,7 +131,10 @@ app.use('/api/agent/v1', express.json({ limit: '64kb' }), (req, res, next) => im
 // Public requests can only read the board. The workbench stays locked until configured.
 app.use((req, res, next) => {
   if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Agent 凭证不能访问管理接口' });
-  const isViewPath = ['GET','HEAD'].includes(req.method) && viewPaths.has(req.path);
+  const isRead = ['GET','HEAD'].includes(req.method);
+  const isPublicApi = /^\/api\/public\/(?:topics(?:\/[^/]+)?|calendar)\/?$/i.test(req.path);
+  if (isRead && isPublicApi && (req.get('x-api-key') !== undefined || req.query.key !== undefined)) return next();
+  const isViewPath = isRead && viewPaths.has(req.path);
   if (PUBLIC_VIEW_ENABLED && isViewPath) { req.accessRole = 'viewer'; return next(); }
   if (!ACCESS_PASSWORD) {
     const error = '编辑入口尚未启用，请在部署环境中设置 POCKET_OS_PASSWORD。';
@@ -160,9 +180,9 @@ const aiGuideTemplate = fsSync.readFileSync(path.join(__dirname, 'ai-guide.html'
 app.get('/ai', (req, res) => {
   // Leave the link relative. The text also works in readers that never execute JS.
   const host = req.get('host') || '';
-  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(host)) return res.sendStatus(400);
+  if (!publicOrigin && !/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(host)) return res.sendStatus(400);
   const secure = req.secure || req.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
-  const dataUrl = (secure ? 'https://' : 'http://') + host + '/api/view/data';
+  const dataUrl = (publicOrigin || (secure ? 'https://' : 'http://') + host) + '/api/view/data';
   res.set('Cache-Control', 'no-store').type('html').send(aiGuideTemplate.replace('{{DATA_URL}}', dataUrl));
 });
 for (const file of ['ai-guide.css','ai-guide.js'])
@@ -380,6 +400,8 @@ function prepareTopic(existing, topic, { updateProjectDeferred = false, ...order
     saved.scheduleHistory = saved.scheduleHistory.slice(-30);
   }
   if (existing?.scheduleConfirmed && Workflow.confirmedDatesChanged(before, after)) saved.scheduleConfirmed = false;
+  // Validate the final record without filling in defaults on existing nodes.
+  topicsForRestore({ topics: [saved] });
   return saved;
 }
 
@@ -563,7 +585,7 @@ app.delete('/api/topic/:id', async (req, res) => {
 function validStepDefinition(step) {
   return !!step && typeof step === 'object' && !Array.isArray(step) &&
     typeof step.key === 'string' && /^[a-z0-9_-]{1,150}$/i.test(step.key) &&
-    typeof step.name === 'string' && step.name.length > 0 && step.name.length <= 200 &&
+    typeof step.name === 'string' && step.name.trim().length > 0 && step.name.length <= 200 &&
     (step.color == null || (typeof step.color === 'string' && /^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(step.color))) &&
     (step.duration == null || Number.isFinite(step.duration));
 }
@@ -612,9 +634,10 @@ app.post('/api/settings', async (req, res) => {
       return res.status(400).json({ error: '设置请求缺少改动或版本，请刷新页面后重试' });
     }
     const entries = Object.entries(changes);
-    if (entries.some(([key, entry]) => !Object.hasOwn(settingFields, key) || !entry ||
-      !Object.hasOwn(entry, 'before') || !settingFields[key](entry.value))) {
-      return res.status(400).json({ error: '设置字段或格式无效' });
+    const invalidFields = entries.filter(([key, entry]) => !Object.hasOwn(settingFields, key) || !entry ||
+      !Object.hasOwn(entry, 'before') || !settingFields[key](entry.value)).map(([key]) => key);
+    if (invalidFields.length) {
+      return res.status(400).json({ error: '设置字段或格式无效', invalidFields });
     }
     const result = await withMutationLock(async () => {
       const state = await readAppState();
@@ -735,17 +758,19 @@ app.get('/api/backups/pre-restore', async (req, res) => {
 if (!fsSync.existsSync(LOG_DIR)) fsSync.mkdirSync(LOG_DIR, { recursive: true });
 
 function getLogFilePath(date) {
-  // 校验日期格式，防止路径遍历
-  const safe = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
-  return path.join(LOG_DIR, `activity_log_${safe}.json`);
+  return path.join(LOG_DIR, `activity_log_${date}.json`);
 }
 
 app.post('/api/log', async (req, res) => {
   try {
     const entry = req.body && typeof req.body === 'object' ? { ...req.body } : {};
-    entry.timestamp = entry.timestamp || new Date().toISOString();
+    const timestamp = entry.timestamp === undefined ? Date.now() : Date.parse(entry.timestamp);
+    if (!Number.isFinite(timestamp) || !Schedule.validDate(new Date(timestamp).toISOString().slice(0, 10))) {
+      return res.status(400).json({ error: '日志时间无效' });
+    }
+    entry.timestamp = new Date(timestamp).toISOString();
     entry.ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
-    const ua = entry.userAgent || '';
+    const ua = typeof entry.userAgent === 'string' ? entry.userAgent : '';
     const browser = ua.match(/(Chrome|Firefox|Safari|Edge|Opera)\/?[\d.]+/i)?.[0] || ua.match(/(Mozilla\/[\d.]+)/)?.[0] || '未知';
     const os = ua.match(/(Mac OS X|Windows|Linux|Android|iOS)[^;)]*/i)?.[0] || ua.match(/\(([^)]+)\)/)?.[1] || '未知';
     const mobile = /Mobile|Android|iPhone|iPad/i.test(ua);
@@ -773,14 +798,27 @@ app.post('/api/log', async (req, res) => {
 
 app.get('/api/logs', async (req, res) => {
   try {
-    const rawDate = req.query.date || new Date().toISOString().slice(0, 10);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
+    const date = Schedule.validDate(req.query.date) ? req.query.date : Workflow.day();
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const pageSize = 50;
-    let logs = [];
-    try { logs = JSON.parse(await fs.readFile(getLogFilePath(date), 'utf-8')); } catch {}
-    const newestFirst = logs.slice().reverse();
-    res.json({ logs: newestFirst.slice((page - 1) * pageSize, page * pageSize), total: logs.length, page, totalPages: Math.ceil(logs.length / pageSize) || 1, date });
+    const action = typeof req.query.action === 'string' ? req.query.action : '';
+    // The on-disk files are UTC buckets. A Shanghai calendar day spans two buckets.
+    const buckets = await Promise.all([date, Schedule.addDays(date, -1)].filter(Schedule.validDate).map(async utcDate => {
+      try {
+        const data = JSON.parse(await fs.readFile(getLogFilePath(utcDate), 'utf-8'));
+        return Array.isArray(data) ? data : [];
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return [];
+      }
+    }));
+    const newestFirst = buckets.flat().filter(entry => {
+      const timestamp = Date.parse(entry?.timestamp);
+      return Number.isFinite(timestamp) && Workflow.day(undefined, timestamp) === date &&
+        (!action || (typeof entry.action === 'string' && entry.action.startsWith(action)));
+    }).reverse().sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    res.json({ logs: newestFirst.slice((page - 1) * pageSize, page * pageSize),
+      total: newestFirst.length, page, totalPages: Math.ceil(newestFirst.length / pageSize) || 1, date });
   } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
 
@@ -868,7 +906,7 @@ async function migrateLegacyPublicApiKey() {
 }
 async function checkApiKey(req, res, next) {
   try {
-    const key = req.headers['x-api-key'] || req.query.key || '';
+    const key = req.get('x-api-key') ?? req.query.key ?? '';
     const digest = await readPublicKeyDigest();
     if (!digest) return res.status(403).json({ error: 'API Key 未设置，请在 Pocket OS 设置中生成' });
     if (typeof key !== 'string' || !crypto.timingSafeEqual(Buffer.from(publicKeyDigest(key), 'hex'), Buffer.from(digest, 'hex'))) {
@@ -901,12 +939,11 @@ app.get('/api/public/topics', checkApiKey, async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const start = (page - 1) * limit;
     const sorted = topics.sort((a, b) => (a.publishDate || 'z').localeCompare(b.publishDate || 'z'));
-    const items = sorted.slice(start, start + limit).map(t => ({
-      id: t.id, title: t.title, category: t.category, platforms: t.platforms,
-      publishDate: t.publishDate, completed: t.completed || false,
-      progress: Workflow.stats(t).percent,
-      createdAt: t.createdAt, updatedAt: t.updatedAt
-    }));
+    const items = sorted.slice(start, start + limit).map(topic => {
+      const { id, title, category, platforms, publishDate, completed, updatedAt } = Workflow.publicTopic(topic);
+      return { id, title, category, platforms, publishDate, completed, updatedAt,
+        progress: Workflow.stats(topic).percent, createdAt: topic.createdAt };
+    });
     res.json({ page, limit, total: topics.length, topics: items });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -918,16 +955,11 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
   if (!isValidTopicId(req.params.id)) return res.status(400).json({ error: 'invalid topic id' });
   try {
     const topicFile = path.join(TOPICS_DIR, `${req.params.id}.json`);
-    if (!fsSync.existsSync(topicFile)) return res.status(404).json({ error: '选题不存在' });
-    const topic = JSON.parse(await fs.readFile(topicFile, 'utf-8'));
+    const topic = await withMutationLock(async () => JSON.parse(await fs.readFile(topicFile, 'utf-8')));
     if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
-    if (topic.canboxImport && typeof topic.canboxImport === 'object') {
-      for (const { key } of Staff.storedRoles) delete topic.canboxImport[key];
-      delete topic.canboxImport.syncNotices;
-    }
-    delete topic.staff;
-    res.json(topic);
+    res.json(Workflow.publicTopic(topic));
   } catch (err) {
+    if (err.code === 'ENOENT') return res.status(404).json({ error: '选题不存在' });
     res.status(500).json({ error: err.message });
   }
 });
@@ -935,10 +967,11 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
 // GET /api/public/calendar — 指定时间范围排期
 app.get('/api/public/calendar', checkApiKey, async (req, res) => {
   try {
-    const from = req.query.from || new Date().toISOString().slice(0, 10);
-    const to = req.query.to || addDays(from, 30);
+    const from = req.query.from || Workflow.day();
+    if (!Schedule.validDate(from)) return res.status(400).json({ error: '无效日期范围' });
+    const to = req.query.to || Schedule.addDays(from, 30);
+    if (!Schedule.validDate(to) || from > to) return res.status(400).json({ error: '无效日期范围' });
     const topics = await withMutationLock(readVisibleTopics);
-    if (!require('./schedule').validDate(from) || !require('./schedule').validDate(to) || from > to) return res.status(400).json({error:'无效日期范围'});
     const events = Workflow.events(topics, from, to).map(e => ({
       topicId:e.topicId,topicTitle:e.title,stepKey:e.key,stepName:e.note?'备注':e.name,
       startDate:e.start,endDate:e.end,done:e.done||false,color:e.color||'#FFF3CD',
@@ -949,12 +982,6 @@ app.get('/api/public/calendar', checkApiKey, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
-function addDays(dateStr, n) {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + n);
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-}
 
 // ── 全局错误处理 ──
 process.on('unhandledRejection', (reason, promise) => {

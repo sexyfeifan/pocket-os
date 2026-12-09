@@ -197,7 +197,7 @@ function noticeRoleValue(row, key) {
   if (current || (!planBStandardRoles.has(key) && current !== undefined)) return current;
   const custom = own(row.customFields, key);
   if (custom !== undefined) return custom;
-  return own(row.legacyFields, key);
+  return own(row.legacyFields, key) ?? current;
 }
 
 function normalizeNotice(row, source, date, extraRoles) {
@@ -210,8 +210,12 @@ function normalizeNotice(row, source, date, extraRoles) {
   if (!cancelled) for (const { key } of roles) {
     const alternateKey = extraRoles?.keys.get(key);
     const direct = noticeRoleValue(row, key);
-    if (direct === undefined && extraRoles?.unavailable.has(key)) unavailableRoles.push(key);
-    const names = noticePeople(direct === undefined && alternateKey ? noticeRoleValue(row, alternateKey) : direct);
+    const value = direct === undefined && alternateKey ? noticeRoleValue(row, alternateKey) : direct;
+    if (typeof value !== 'string' && !(Array.isArray(value) && value.every(name => typeof name === 'string'))) {
+      unavailableRoles.push(key);
+      continue;
+    }
+    const names = noticePeople(value);
     if (names.length) people[key] = names;
   }
   const notice = {
@@ -230,14 +234,16 @@ function previousImport(project, notice) {
 
 function appearanceChange(previous, next) {
   const before = previous?.laodao === true ? previous.date : '';
+  if (before && confirmedNotice(next) && next.laodao === undefined) {
+    return { before, after: next.date, unverified: true };
+  }
   const after = next?.laodao === true ? next.date : '';
-  return before !== after ? { before, after,
-    ...(before && !after && confirmedNotice(next) && next.laodao === undefined ? { unverified: true } : {}) } : undefined;
+  return before !== after ? { before, after } : undefined;
 }
 
 function activeImportAppearance(project, notice) {
   return project?.bindings.find(item => item.source === notice.source && item.noticeId === notice.id &&
-    item.laodao === true && previousImport(project, { ...notice, date: item.date })?.laodao === true);
+    typeof item.laodao === 'boolean' && previousImport(project, { ...notice, date: item.date })?.laodao === item.laodao);
 }
 
 function candidateIds(people, previous, role, name) {
@@ -250,9 +256,12 @@ function candidateIds(people, previous, role, name) {
 
 function buildPreview(staff, project, notice) {
   const previous = previousImport(project, notice);
-  const added = [], removed = [], requiresMapping = [];
+  const added = [], removed = [], requiresMapping = [], retainedRoles = [];
   for (const { key } of roles) {
-    if (notice.unavailableRoles?.includes(key)) continue;
+    if (notice.unavailableRoles?.includes(key)) {
+      if (previous?.assignments[key]?.length) retainedRoles.push(key);
+      continue;
+    }
     const before = own(previous?.sourceNames, key) || (previous?.assignments[key] || [])
       .map(id => staff.people.find(person => person.id === id)?.name).filter(Boolean);
     const after = notice.roles[key] || [];
@@ -265,14 +274,17 @@ function buildPreview(staff, project, notice) {
   }
   const active = activeImportAppearance(project, notice);
   const before = active?.date === notice.date || confirmedNotice(notice) ? active : undefined;
-  return { diff: { added, removed }, requiresMapping, appearanceChange: appearanceChange(before,
+  return { diff: { added, removed }, requiresMapping, retainedRoles, appearanceChange: appearanceChange(before,
     confirmedNotice(notice) ? notice : undefined) };
 }
 
 function applyNotice(staff, id, notice, action, mapping, freshId) {
   const project = own(staff.projects, id) || emptyProject();
   const { laodao, ...details } = notice;
-  const record = binding({ ...details, noticeId: notice.id, ...(confirmedNotice(notice) ? { laodao } : {}) });
+  const previous = previousImport(project, notice);
+  const lastAppearance = activeImportAppearance(project, notice);
+  const record = binding({ ...details, noticeId: notice.id, ...(confirmedNotice(notice)
+    ? { laodao: laodao ?? lastAppearance?.laodao ?? previous?.laodao } : {}) });
   const key = noticeKey(record);
   if (action === 'bind' && ['missing', 'cancelled'].includes(notice.status)) fail('已取消或移除的通告不能重新绑定');
   if (action === 'import' && confirmedNotice(notice)) {
@@ -285,7 +297,6 @@ function applyNotice(staff, id, notice, action, mapping, freshId) {
   if (bindingIndex < 0) project.bindings.push(record);
   else project.bindings[bindingIndex] = record;
   if (action === 'import') {
-    const previous = previousImport(project, notice);
     const roster = {}, sourceNames = {};
     const preservedRoles = [...legacyRoles.map(role => role.key), ...(notice.unavailableRoles || [])];
     for (const key of preservedRoles) {
@@ -293,6 +304,7 @@ function applyNotice(staff, id, notice, action, mapping, freshId) {
       if (previous?.sourceNames[key]) sourceNames[key] = previous.sourceNames[key];
     }
     for (const { key: role } of roles) {
+      if (notice.unavailableRoles?.includes(role)) continue;
       const names = notice.roles[role] || [];
       if (!names.length) continue;
       roster[role] = names.map(name => {

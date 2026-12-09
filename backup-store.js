@@ -68,7 +68,11 @@ function steps(value, label, historical = false) {
     if (step.key === 'publish' && step.startDate && step.endDate && step.startDate !== step.endDate) {
       invalid(name, '发布节点只能选择一天');
     }
-    if (step.segments != null) normalized.segments = dates(step.segments, name);
+    if (step.segments != null) {
+      normalized.segments = dates(step.segments, name);
+      if (step.key === 'publish' && (normalized.segments.length > 1 ||
+          normalized.segments.some(segment => segment.start !== segment.end))) invalid(name, '发布节点只能选择一天');
+    }
     if (step.exception != null) record(step.exception, name + '异常状态');
     return normalized;
   });
@@ -93,10 +97,12 @@ function topicsForRestore(payload) {
   if (!Array.isArray(payload.topics)) invalid('备份', '缺少选题数组');
   const seenIds = new Set(), seenSources = new Set();
   return payload.topics.map((item, index) => {
-    const label = '第 ' + (index + 1) + ' 个选题';
+    let label = '第 ' + (index + 1) + ' 个选题';
     record(item, label);
     if (!validId(item.id) || item.id.length > 220 || seenIds.has(item.id.toLowerCase())) invalid(label, '选题 ID 无效或重复');
     seenIds.add(item.id.toLowerCase());
+    label = typeof item.title === 'string' && item.title.trim()
+      ? `项目「${item.title.trim().slice(0, 100)}」（${item.id}）` : `选题 ${item.id}`;
     if (item.title != null && typeof item.title !== 'string') invalid(label, '项目名称应为文字');
     const topic = { ...item, title: item.title?.trim() || '未命名选题' };
     if (item.projectDeferred !== undefined) {
