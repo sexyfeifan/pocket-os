@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const W = PocketWorkflow, S = PocketSchedule, T = PocketTimeline, $ = id => document.getElementById(id);
+  const timelineLaneTop = 12;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
@@ -156,7 +157,7 @@
       const index = dates.indexOf(day);
       if (index < 0) return '';
       const label = `${day} · 老刀出镜`;
-      return `<span class="timeline-appearance-marker timeline-appearance-dot" style="left:${(index + 1) * cell - 14}px" data-appearance-date="${day}" data-appearance-project="${esc(row.id)}" role="img" title="${label}" aria-label="${label}"></span>`;
+      return `<span class="timeline-appearance-marker timeline-appearance-dot" style="left:${(index + 0.5) * cell}px" data-appearance-date="${day}" data-appearance-project="${esc(row.id)}" role="img" title="${label}" aria-label="${label}"></span>`;
     }).join('');
   }
   function drawTimeline(root) {
@@ -166,6 +167,7 @@
     const start=T.windowStart(state.date,count), dates=Array.from({length:count},(_,i)=>T.add(start,i));
     Object.assign(state,{start,cell,titleW});
     root.style.setProperty('--timeline-title-width',titleW+'px');
+    root.style.setProperty('--timeline-lane-top',timelineLaneTop+'px');
     const rows=data.single ? data.items[0].productionSteps.filter(s=>S.ranges(s).length).map(s=>({title:s.name,subtitle:W.stateLabels[W.stepState(data.items[0],s)],subtitleHtml:'',events:data.events.filter(e=>!e.note&&e.key===s.key)})) : data.items.map(t=>{
       const st = W.stats(t);
       const platformIconsHtml = W.platformIcons(t.platforms, 14);
@@ -195,7 +197,7 @@
     root.querySelectorAll('.tracks').forEach(track=>{
       const blocks=[...track.querySelectorAll('.time-item')], heights=[];
       blocks.forEach(b=>{const i=Number(b.dataset.lane);heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);});
-      const offsets=[];let height=12;heights.forEach((h,i)=>{offsets[i]=height;height+=h;});
+      const offsets=[];let height=timelineLaneTop;heights.forEach((h,i)=>{offsets[i]=height;height+=h;});
       blocks.forEach(b=>b.style.top=offsets[Number(b.dataset.lane)]+'px');
       track.style.minHeight=Math.max(80,height)+'px';
     });
