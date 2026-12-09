@@ -1,6 +1,6 @@
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.49
+    image: sexyfeifan/pocket-os:1.9.50
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}

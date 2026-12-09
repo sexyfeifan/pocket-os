@@ -117,6 +117,7 @@ footer{padding-bottom:60px}
 .timeline-appearance-dot{display:inline-block;flex-shrink:0;width:9px;height:9px;border-radius:50%;background:#bd3436;box-shadow:0 0 0 1px #fff}
 /* Center the marker on the first 18px text line of the timeline. */
 .timeline-appearance-marker{position:absolute;top:calc(var(--timeline-lane-top) + 9px);transform:translate(-50%,-50%);z-index:2}
+.time-title{display:block;width:fit-content;max-width:100%}
 .day-number.has-appearance,.week-agenda h3 .has-appearance{display:flex;align-items:center;gap:8px}
 .day-number.has-appearance{justify-content:space-between;width:100%}
 @media(forced-colors:active){.timeline-appearance-dot{background:CanvasText}}

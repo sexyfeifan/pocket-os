@@ -160,6 +160,30 @@
       return `<span class="timeline-appearance-marker timeline-appearance-dot" style="left:${(index + 0.5) * cell}px" data-appearance-date="${day}" data-appearance-project="${esc(row.id)}" role="img" title="${label}" aria-label="${label}"></span>`;
     }).join('');
   }
+  function fitTimelineTitle(block, markerCenters) {
+    const title = block.querySelector('.time-title');
+    const start = block.offsetLeft;
+    const end = start + title.parentElement.offsetWidth;
+    const clearance = 8;
+    const nearby = markerCenters.filter(center => center + clearance > start && center - clearance < end);
+    const width = title.offsetWidth;
+    if (!nearby.some(center => center - clearance < start + width)) return;
+
+    // Leave room around dots on the title line. The shooting bar stays anchored to its dates.
+    const gaps = [];
+    let left = start;
+    for (const center of nearby) {
+      if (center - clearance > left) gaps.push({ left, width: center - clearance - left });
+      left = center + clearance;
+    }
+    if (left < end) gaps.push({ left, width: end - left });
+    const gap = gaps.find(candidate => candidate.width >= width)
+      || gaps.reduce((largest, candidate) => !largest || candidate.width > largest.width ? candidate : largest, null);
+    if (gap) {
+      title.style.marginLeft = (gap.left - start) + 'px';
+      title.style.maxWidth = gap.width + 'px';
+    }
+  }
   function drawTimeline(root) {
     const key=root.dataset.timelineKey, state=timelineState(root), data=timelineData.get(key);
     const mobileTitleWidth = data.single ? 120 : 144;
@@ -191,12 +215,17 @@
         : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
-      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
+      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px"><span class="time-title">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}</span>${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
     }).join('')}</div>`;
     // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
       const blocks=[...track.querySelectorAll('.time-item')], heights=[];
-      blocks.forEach(b=>{const i=Number(b.dataset.lane);heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);});
+      const markerCenters = [...track.querySelectorAll('.timeline-appearance-marker')].map(marker => parseFloat(marker.style.left)).sort((a,b)=>a-b);
+      blocks.forEach(b=>{
+        const i=Number(b.dataset.lane);
+        if (i === 0 && markerCenters.length) fitTimelineTitle(b, markerCenters);
+        heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);
+      });
       const offsets=[];let height=timelineLaneTop;heights.forEach((h,i)=>{offsets[i]=height;height+=h;});
       blocks.forEach(b=>b.style.top=offsets[Number(b.dataset.lane)]+'px');
       track.style.minHeight=Math.max(80,height)+'px';
