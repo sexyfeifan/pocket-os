@@ -2,6 +2,7 @@
 
 const Schedule = require('./schedule');
 const Canbox = require('./canbox-model');
+const { confirmedNotice, appearanceDates } = Schedule;
 
 const roles = [
   { key: 'director', label: '导演' }, { key: 'production', label: '制片' },
@@ -38,6 +39,7 @@ const sourceString = value => {
 };
 const short = (value, max = 200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const noticeKey = ({ source, noticeId, date }) => JSON.stringify([source, noticeId, date]);
+const appearanceFlag = value => typeof value?.laodao === 'boolean' ? { laodao: value.laodao } : {};
 
 function roleList(values = []) {
   if (!Array.isArray(values) || values.some(value => !roleKeys.has(value))) fail('工作人员岗位无效');
@@ -58,7 +60,8 @@ function assignments(value, ids) {
 
 function binding(item, date = item?.date) {
   if (!isRecord(item) || !validId(item.noticeId) || !Schedule.validDate(date)) fail('通告绑定格式无效');
-  return { source: sourceString(item.source), noticeId: item.noticeId, date, label: short(item.label), projectCode: short(item.projectCode, 100) };
+  return { source: sourceString(item.source), noticeId: item.noticeId, date, label: short(item.label),
+    projectCode: short(item.projectCode, 100), ...appearanceFlag(item) };
 }
 
 function normalize(value) {
@@ -206,16 +209,30 @@ function normalizeNotice(row, source, date, extraRoles) {
     const names = noticePeople(direct === undefined && alternateKey ? noticeRoleValue(row, alternateKey) : direct);
     if (names.length) people[key] = names;
   }
-  return {
+  const notice = {
     id: noticeId, source, date, label: short(row.name ?? row.title) || '未命名通告',
     projectCode: short(row.advertiserNo ?? row.projectCode, 100), startTime: short(row.startTime, 30),
     status: cancelled ? 'cancelled' : rawStatus, roles: people,
     ...(unavailableRoles.length ? { unavailableRoles } : {})
   };
+  if (confirmedNotice(notice)) Object.assign(notice, appearanceFlag(row));
+  return notice;
 }
 
 function previousImport(project, notice) {
   return own(project.days, notice.date)?.imports.find(item => item.source === notice.source && item.noticeId === notice.id);
+}
+
+function appearanceChange(previous, next) {
+  const before = previous?.laodao === true ? previous.date : '';
+  const after = next?.laodao === true ? next.date : '';
+  return before !== after ? { before, after,
+    ...(before && !after && confirmedNotice(next) && next.laodao === undefined ? { unverified: true } : {}) } : undefined;
+}
+
+function activeImportAppearance(project, notice) {
+  return project?.bindings.find(item => item.source === notice.source && item.noticeId === notice.id &&
+    item.laodao === true && previousImport(project, { ...notice, date: item.date })?.laodao === true);
 }
 
 function candidateIds(people, previous, role, name) {
@@ -241,14 +258,24 @@ function buildPreview(staff, project, notice) {
     }
     for (const name of before) if (!after.some(current => nameKey(current) === nameKey(name))) removed.push({ role: key, name });
   }
-  return { diff: { added, removed }, requiresMapping };
+  const active = activeImportAppearance(project, notice);
+  const before = active?.date === notice.date || confirmedNotice(notice) ? active : undefined;
+  return { diff: { added, removed }, requiresMapping, appearanceChange: appearanceChange(before,
+    confirmedNotice(notice) ? notice : undefined) };
 }
 
 function applyNotice(staff, id, notice, action, mapping, freshId) {
   const project = own(staff.projects, id) || emptyProject();
-  const record = binding({ ...notice, noticeId: notice.id });
+  const { laodao, ...details } = notice;
+  const record = binding({ ...details, noticeId: notice.id, ...(confirmedNotice(notice) ? { laodao } : {}) });
   const key = noticeKey(record);
   if (action === 'bind' && ['missing', 'cancelled'].includes(notice.status)) fail('已取消或移除的通告不能重新绑定');
+  if (action === 'import' && confirmedNotice(notice)) {
+    // Keep the old date's roster as history, but move the effective flag to the newly confirmed notice date.
+    for (const item of project.bindings) {
+      if (item.source === record.source && item.noticeId === record.noticeId && item.date !== record.date) delete item.laodao;
+    }
+  }
   const bindingIndex = project.bindings.findIndex(item => noticeKey(item) === key);
   if (bindingIndex < 0) project.bindings.push(record);
   else project.bindings[bindingIndex] = record;
@@ -310,5 +337,6 @@ function boardRoster(staff, visibleIds) {
 
 module.exports = {
   roles, legacyRoles, storedRoles, own, fail, emptyProject, sourceString, noticeKey, normalize,
-  normalizeNotice, buildPreview, applyNotice, setAssignments, upsertPerson, boardRoster
+  normalizeNotice, confirmedNotice, appearanceFlag, appearanceChange, appearanceDates, activeImportAppearance,
+  buildPreview, applyNotice, setAssignments, upsertPerson, boardRoster
 };

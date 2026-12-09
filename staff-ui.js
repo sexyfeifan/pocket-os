@@ -16,6 +16,7 @@ globalThis.PocketStaffUI = (() => {
   const pathFor = id => '/api/staff/projects/' + encodeURIComponent(id);
   const currentDay = () => PocketWorkflow.day();
   const assignmentsFor = (data, id) => data?.projects?.[id] || { team: {}, days: {}, bindings: [] };
+  const appearanceDates = (topic, data = snapshot) => PocketSchedule.appearanceDates(topic, assignmentsFor(data, topic?.id));
   const roles = () => snapshot?.roles || [];
   const displayRoles = (data = snapshot) => [...(data?.roles || []), ...(data?.legacyRoles || [])
     .map(role => ({ ...role, label: `${role.label}（历史）`, legacy: true }))];
@@ -116,12 +117,13 @@ globalThis.PocketStaffUI = (() => {
     const { team, days } = projectStaff(id);
     const project = assignmentsFor(snapshot, id);
     const bindings = project.bindings || [];
+    const appearanceDays = new Set(appearanceDates(lookupProject(id), snapshot));
     const teamHtml = team.length ? `<section class="staff-rosters" aria-labelledby="staff-team-heading">
       <h4 id="staff-team-heading">项目班底</h4>${staffRows(team)}</section>` : '';
     const daysHtml = days.length ? `<section class="staff-rosters" aria-labelledby="staff-dates-heading">
       <h4 id="staff-dates-heading">按日人员名单 <small>${days.length} 天</small></h4>
       <div class="staff-day-grid">${days.map(day => `<article class="staff-day" tabindex="-1" data-staff-day="${esc(day.date)}">
-        <header class="staff-day-header"><h5><time datetime="${esc(day.date)}">${esc(dateWeek(day.date))}</time></h5>
+        <header class="staff-day-header"><h5><time datetime="${esc(day.date)}">${esc(dateWeek(day.date))}</time>${appearanceDays.has(day.date) ? ' · 老刀出镜' : ''}</h5>
         <button type="button" class="editor-button" data-staff="edit-day" data-project="${esc(id)}" data-date="${esc(day.date)}">编辑当天</button></header>
         ${staffRows(day.roles)}
       </article>`).join('')}</div>
@@ -132,7 +134,7 @@ globalThis.PocketStaffUI = (() => {
         const imported = bindingImport(project, item);
         const hasPeople = imported && Object.values(imported.assignments).some(names => names.length);
         const state = hasPeople ? '已导入' : imported ? '已核对 · 无可导入人员' : '仅关联 · 等待导入名单';
-        return `<div class="staff-binding"><span><strong>${esc(dateWeek(item.date))} · ${esc(item.label)}</strong><small>${state}</small></span>
+        return `<div class="staff-binding"><span><strong>${esc(dateWeek(item.date))} · ${esc(item.label)}</strong><small>${state}${item.laodao === true && imported?.laodao === true ? ' · 老刀出镜' : ''}</small></span>
           <div class="staff-actions">${importButton(id, { label: imported ? '核对并更新人员' : '导入这份通告的人员',
             date: item.date, notice: item.noticeId, source: item.source })}
           <button type="button" class="editor-button" data-staff="unbind" data-project="${esc(id)}"
@@ -346,7 +348,8 @@ globalThis.PocketStaffUI = (() => {
   function noticeState(notice) {
     return [notice.startTime, notice.projectCode, notice.status === 'missing' ? '来源已移除或改期' :
       notice.status === 'cancelled' ? '已取消' : notice.status,
-    notice.match === 'bound' ? '已绑定' : notice.match === 'project-code' ? '项目号匹配' : ''].filter(Boolean);
+    notice.match === 'bound' ? '已绑定' : notice.match === 'project-code' ? '项目号匹配' : '',
+    notice.laodao === true ? '老刀出镜' : ''].filter(Boolean);
   }
 
   function previewHtml(preview) {
@@ -357,8 +360,13 @@ globalThis.PocketStaffUI = (() => {
     const roleRows = roles().flatMap(({ key, label }) => ids(preview.notice?.roles?.[key]).length ?
       [{ label, people: preview.notice.roles[key] }] : []);
     const unavailable = ids(preview.notice?.unavailableRoles).map(roleName);
+    const { before, after, unverified } = preview.appearanceChange || {};
+    const appearance = before && after ? `老刀出镜改期 ${before} → ${after}`
+      : after ? `新增老刀出镜 ${after}` : before ? (unverified ? `来源未提供老刀出镜标记，${before} 待核对` : `撤下老刀出镜 ${before}`)
+        : preview.notice?.laodao === true ? '老刀出镜' : '';
     return `<section class="staff-preview" aria-label="导入差异">
       <h3>通告人员 · ${esc(dateWeek(preview.date))}</h3>${roleRows.length ? staffRows(roleRows) : '<p class="workflow-help">通告当前没有可导入的工作人员。</p>'}
+      ${appearance ? `<p class="workflow-help">${esc(appearance)}</p>` : ''}
       ${unavailable.length ? `<p class="workflow-help">暂时无法读取${esc(unavailable.join('、'))}岗位，已保存的对应人员会保留。</p>` : ''}
       <div class="staff-diff">${list(added, '新增')}${list(removed, '从该通告移除')}
         ${!added.length && !removed.length ? '<p class="workflow-help">本次人员名单没有变动。</p>' : ''}</div>
@@ -377,7 +385,8 @@ globalThis.PocketStaffUI = (() => {
     const notices = modal.notices;
     const isBinding = modal.operation === 'bind';
     const preview = modal.preview;
-    const hasImport = preview && (Object.values(preview.notice.roles || {}).some(names => names.length) || preview.diff.removed.length);
+    const hasPeople = preview && (Object.values(preview.notice.roles || {}).some(names => names.length) || preview.diff.removed.length);
+    const hasImport = hasPeople || typeof preview?.notice.laodao === 'boolean' || preview?.appearanceChange;
     const canBind = preview && !['missing', 'cancelled'].includes(preview.notice.status);
     return dialogFrame(isBinding ? '关联人员通告' : '从通告导入人员', `
       <p class="workflow-help">${isBinding ? '按日期选择通告。确认导入会同时关联通告并保存这一天的名单。' : '选择拍摄当天的通告，核对岗位和姓名后保存到项目人员名单。'}</p>
@@ -397,7 +406,7 @@ globalThis.PocketStaffUI = (() => {
     `, `<div class="form-actions">
       <button type="button" class="editor-button" data-staff="preview-notice"${modal.noticeId ? '' : ' disabled'}>核对通告</button>
       ${isBinding ? `<button type="button" class="editor-button" data-staff="apply-notice" data-staff-operation="bind"${canBind ? '' : ' disabled'}>仅保存关联</button>` : ''}
-      <button type="button" class="editor-button primary-action" data-staff="apply-notice" data-staff-operation="import"${hasImport ? '' : ' disabled'}>确认导入当天人员</button>
+      <button type="button" class="editor-button primary-action" data-staff="apply-notice" data-staff-operation="import"${hasImport ? '' : ' disabled'}>${hasPeople || !hasImport ? '确认导入当天人员' : '确认导入当天通告'}</button>
     </div>`);
   }
 
@@ -546,7 +555,8 @@ globalThis.PocketStaffUI = (() => {
       return;
     }
     const saved = projectStaff(projectId, date, date).days.length;
-    closeAndRefresh(projectId, { date, message: `${date} ${saved ? '人员名单已保存。' : '通告人员已更新，当天暂无人员。'}` });
+    const status = preview.appearanceChange ? '通告出镜标记已更新。' : saved ? '人员名单已保存。' : '通告人员已更新，当天暂无人员。';
+    closeAndRefresh(projectId, { date, message: `${date} ${status}` });
   }
 
   async function unbind(button) {
@@ -661,5 +671,5 @@ globalThis.PocketStaffUI = (() => {
     else modal = null;
   }, true);
 
-  return { init, load, getSnapshot: () => snapshot, openDirectory, projectHtml, renderProject, projectStaff, importButton };
+  return { init, load, getSnapshot: () => snapshot, openDirectory, projectHtml, renderProject, projectStaff, appearanceDates, importButton };
 })();

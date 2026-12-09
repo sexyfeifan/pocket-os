@@ -4,16 +4,19 @@ const { render, periodBounds } = require('../schedule-calendar');
 
 async function record(input) {
   let labels = [];
+  let shapes = [];
   const pages = [];
   const canvas = {
     getContext: () => ({
       measureText: value => ({ width: Array.from(value).reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 11 : 6), 0) }),
       fillText: (value, x, y) => labels.push({ value, x, y }),
-      fillRect() {}, scale() {}, beginPath() {}, roundRect() {}, fill() {}
+      fillRect() {}, scale() {}, beginPath() {}, fill() {},
+      roundRect(x, y, width, height, radius) { shapes.push({ x, y, width, height, radius, color: this.fillStyle }); }
     }),
     toBlob(callback, type) {
-      pages.push({ width: this.width, height: this.height, labels });
+      pages.push({ width: this.width, height: this.height, labels, shapes });
       labels = [];
+      shapes = [];
       callback(new Blob(['png'], { type }));
     }
   };
@@ -81,5 +84,56 @@ test('a crowded day paginates all entries, with no per-day item cap or duplicate
   assert(labels.includes('01/05 · 续'));
   assert(labels.includes('第 ' + pages.length + ' / ' + pages.length + ' 张'));
   for (const event of events) assert.equal(labels.filter(value => value === topic.title + ' · ' + event.name).length, 1, event.name);
+  assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
+});
+
+test('enhanced project calendars include the brief and mark only actual appearance dates', async () => {
+  const pages = await record({
+    start: '2027-01-04', end: '2027-01-10', mode: 'week', today: '2027-01-04',
+    topics: [{ ...topic, publishDate: '2027-01-10', platforms: ['抖音', '小红书'], formats: ['竖屏'] }],
+    events: [
+      { topicId: 'one', name: '外景拍摄', start: '2027-01-04', end: '2027-01-05' },
+      { topicId: 'outside', name: '其他项目节点', start: '2027-01-06', end: '2027-01-06' }
+    ],
+    summary: {
+      appearanceDates: ['2027-01-05', '2027-01-06', '2027-01-07', '2027-01-07', '2027-01-11'],
+      personnel: {
+        team: [{ role: 'director', label: '导演', people: ['张导'] }, { role: 'audio', label: '声音', people: [] }],
+        days: [{ date: '2027-01-05', roles: [{ role: 'camera', label: '摄影', people: ['丁师傅', '小李'] }] }]
+      },
+      keyNodes: [
+        { name: '外景拍摄', dates: '2027-01-04 ~ 2027-01-05', status: '进行中' },
+        { name: '待审片', dates: '未安排', status: '未设置日期' }
+      ]
+    }
+  });
+  assert.equal(pages.length, 1);
+  const [page] = pages;
+  const labels = labelsOf(pages);
+  for (const expected of ['Pocket OS · 项目周历', '制作项目', '发布平台  抖音、小红书', '横竖屏  竖屏', '发片日期', '2027.01.10',
+    '项目班底', '导演  张导', '按日期安排的人员', '摄影  丁师傅、小李', '关键节点', '外景拍摄', '2027-01-04 ~ 2027-01-05 · 进行中',
+    '待审片', '未安排 · 未设置日期', '老刀出镜']) assert(labels.includes(expected), expected);
+  assert(!labels.includes('其他项目节点'));
+  assert(!labels.includes('声音'));
+  assert.equal(labels.filter(label => label === '外景拍摄').length, 3);
+  const legend = page.shapes.find(shape => shape.radius === 4);
+  const dots = page.shapes.filter(shape => shape !== legend && shape.radius === 4 && shape.color === legend.color);
+  assert.equal(dots.length, 3);
+  for (const [index, date] of ['01/05', '01/06', '01/07'].entries()) {
+    const label = page.labels.find(label => label.value === date);
+    assert.equal(dots[index].x - label.x, 168);
+    assert.equal(dots[index].y - label.y, 2);
+  }
+});
+
+test('enhanced calendars paginate long staff briefs without dropping later dates', async () => {
+  const days = Array.from({ length: 31 }, (_, index) => ({ date: `2027-01-${String(index + 1).padStart(2, '0')}`,
+    roles: Array.from({ length: 6 }, (_, role) => ({ role: `岗位 ${role}`, people: [`工作人员 ${index}-${role}`] })) }));
+  const pages = await record({ start: '2027-01-01', end: '2027-01-31', topics: [topic],
+    summary: { personnel: { days }, appearanceDates: [] } });
+  assert(pages.length > 1);
+  const labels = labelsOf(pages);
+  for (const day of days) assert.equal(labels.filter(label => label === day.date).length, 1, day.date);
+  for (const date of ['01/01', '01/15', '01/31']) assert(labels.includes(date));
   assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
 });

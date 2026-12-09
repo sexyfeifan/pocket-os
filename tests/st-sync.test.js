@@ -147,6 +147,11 @@ test('按日多选合并同日并保留隔天，预览同名对应，绑定已�
   assert.equal(firstNotice.location, '一号摄影棚');
   assert.equal(firstNotice.endTime, '11:00');
   assert.equal(firstNotice.match, 'project-code');
+  assert.deepEqual(firstNotice.matchReasons, ['项目号一致', '与已排拍摄日期重合']);
+  assert.deepEqual(listing.recommendations, [
+    { label: '拍摄主组', projectCode: 'B-101', noticeIds: ['notice_main'], reviewRequired: false }
+  ]);
+  assert.equal((await savedTopic())._version, 7);
   assert.equal(listing.notices.find(notice => notice.id === 'notice_pending').selectable, false);
   assert.equal(listing.notices.find(notice => notice.id === 'notice_next').selectable, true);
   assert.equal((await sync('preview', { noticeIds: ['notice_pending'] })).status, 409);
@@ -186,7 +191,10 @@ test('按日多选合并同日并保留隔天，预览同名对应，绑定已�
   rows[movedDay] = [idMove];
   const narrow = ok(await sync('notices', { from: secondDay, to: secondDay }));
   assert.deepEqual([...narrow.selectedIds].sort(), [...selected].sort());
-  assert.equal(narrow.notices.find(notice => notice.id === idMove.id).date, movedDay);
+  const movedNotice = narrow.notices.find(notice => notice.id === idMove.id);
+  assert.equal(movedNotice.date, movedDay);
+  assert.ok(movedNotice.matchWarnings.includes(`通告已从 ${firstDay} 改期至 ${movedDay}`));
+  assert.ok(narrow.recommendations.some(item => item.noticeIds.includes(idMove.id)));
   const projectB = '/api/staff/projects/beta/';
   const legacyPreview = ok(await request(projectB + 'preview', 'POST', { date: movedDay, noticeId: idMove.id, password: sourcePassword }));
   assert.equal((await request(projectB + 'apply', 'POST', { ...version(applied.staff), token: legacyPreview.token, action: 'bind' })).status, 409);

@@ -235,6 +235,17 @@ app.get('/api/view/data', async (req, res) => {
     res.json(data);
   } catch { res.status(500).json({ error: '看板数据读取失败' }); }
 });
+app.get('/api/admin/timeline-data', async (req, res) => {
+  try {
+    const topics = await withMutationLock(async () => {
+      const [state, visible] = await Promise.all([readAppState(), readVisibleTopics()]);
+      const staff = Staff.normalize(state.settings?.staff);
+      return visible.map(topic => ({ ...Workflow.publicTopic(topic),
+        appearanceDates: Staff.appearanceDates(topic, Staff.own(staff.projects, topic.id)) }));
+    });
+    res.json({ version: BUILD_VERSION, serverTime: new Date().toISOString(), topics });
+  } catch { res.status(500).json({ error: '内部时间轴数据读取失败' }); }
+});
 app.get('/api/view/staff', async (req, res) => {
   try {
     const projects = await withMutationLock(async () => {

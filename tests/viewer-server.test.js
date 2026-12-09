@@ -52,10 +52,18 @@ test('只读入口要求身份，管理凭证与查看凭证隔离',async()=>{
   for(const [p,m] of [['/api/topic/test','POST'],['/api/topic/test','DELETE'],['/api/settings','POST'],['/api/settings/apikey','POST'],['/api/log','POST'],['/api/data','POST']])assert.equal((await request(p,'viewer',m,{})).status,403,p);
 });
 test('只读数据使用白名单并保留拍摄间隔，连续读取不会改动文件',async()=>{
-  const topic={id:'secure',title:'只读回归',_version:0,productionSteps:[{key:'shoot',name:'拍摄',startDate:'2026-09-01',endDate:'2026-09-06',segments:[{start:'2026-09-01',end:'2026-09-02'},{start:'2026-09-06',end:'2026-09-06'}]},{key:'custom',name:'审片',cleared:true}],canboxImport:{password:'SECRET'},tmlNote:'SECRET',internalSecret:'SECRET'};
+  const topic={id:'secure',title:'只读回归',_version:0,productionSteps:[{key:'shoot',name:'拍摄',startDate:'2026-09-01',endDate:'2026-09-06',segments:[{start:'2026-09-01',end:'2026-09-02'},{start:'2026-09-06',end:'2026-09-06'}]},{key:'custom',name:'审片',cleared:true}],canboxImport:{password:'SECRET', sourceUrl:'https://st.example.test', syncNotices:[{id:'notice',date:'2026-09-06',status:'已确认',laodao:true}]},tmlNote:'SECRET',internalSecret:'SECRET'};
   assert.equal((await request('/api/topic/secure','editor','POST',topic)).status,200);
   const file=path.join(dir,'topics','secure.json'),before=await fs.readFile(file,'utf8');
-  for(let i=0;i<3;i++){const res=await request('/api/view/data'),text=await res.text();assert(!text.includes('SECRET'));const data=JSON.parse(text);assert.equal(data.topics[0].productionSteps[0].segments.length,2);assert.equal(data.topics[0].productionSteps.length,2);assert.equal(data.settings,undefined);}
+  for(let i=0;i<3;i++){const res=await request('/api/view/data'),text=await res.text();assert(!text.includes('SECRET'));const data=JSON.parse(text);assert.equal(data.topics[0].productionSteps[0].segments.length,2);assert.equal(data.topics[0].productionSteps.length,2);assert.equal(data.topics[0].appearanceDates,undefined);assert.equal(data.settings,undefined);}
+  assert.equal((await fetch(base+'/api/admin/timeline-data')).status,401);
+  assert.equal((await request('/api/admin/timeline-data')).status,403);
+  const internal=await request('/api/admin/timeline-data','editor');
+  assert.equal(internal.status,200);
+  assert.equal(internal.headers.get('cache-control'),'no-store');
+  const projected=(await internal.json()).topics.find(item=>item.id==='secure');
+  assert.deepEqual(projected.appearanceDates,['2026-09-06']);
+  assert.equal(projected.canboxImport,undefined);
   assert.equal(await fs.readFile(file,'utf8'),before);
 });
 test('历史由服务器记录，刷新保留，普通修改不删除历史，旧版本无法覆盖',async()=>{

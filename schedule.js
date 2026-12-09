@@ -96,5 +96,23 @@
     const publish = (topic.productionSteps || []).find(s => s.key === 'publish');
     topic.publishDate = ranges(publish)[0]?.start || '';
   }
-  return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish };
+  function confirmedNotice(notice) {
+    const status = typeof notice?.status === 'string' ? notice.status.trim().toLowerCase() : '';
+    return ['已确认', '已完成', 'confirmed', 'completed'].includes(status);
+  }
+  function appearanceDates(topic, project) {
+    const binding = topic?.canboxImport;
+    const synced = Array.isArray(binding?.syncNotices) ? binding.syncNotices : [];
+    const managed = new Set(synced.map(notice => notice?.id));
+    const dates = new Set(synced.filter(notice => notice?.laodao === true && confirmedNotice(notice) &&
+      validDate(notice.date)).map(notice => notice.date));
+    for (const item of project?.bindings || []) {
+      if ((item.source === binding?.sourceUrl && managed.has(item.noticeId)) || item.laodao !== true || !validDate(item.date)) continue;
+      const imported = project.days?.[item.date]?.imports?.some(record => record.source === item.source &&
+        record.noticeId === item.noticeId && record.laodao === true);
+      if (imported) dates.add(item.date);
+    }
+    return [...dates].sort();
+  }
+  return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish, confirmedNotice, appearanceDates };
 });

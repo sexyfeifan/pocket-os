@@ -98,7 +98,9 @@
     if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(initialDay,innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
     const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
-    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div><p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p><div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
+    const instructions = `<p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p>`;
+    const hints = internal && !single ? `<div class="timeline-hints">${instructions}<p class="timeline-appearance-legend"><span class="timeline-appearance-dot" aria-hidden="true"></span>老刀出镜</p></div>` : instructions;
+    return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div>${hints}<div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
   function panorama(items) {
     return timelinePanel(panoramaOrder(items),'panorama');
@@ -131,6 +133,15 @@
     if (root.dataset.timelineKey==='panorama') $('date-label').textContent=state.date+' ~ '+end;
     else root.closest('.timeline-panel').querySelector('[data-timeline-range]').textContent='当前可见：'+state.date+' ~ '+end;
   }
+  function timelineAppearanceMarkers(row, dates, cell) {
+    if (!row.appearanceDates?.length) return '';
+    return row.appearanceDates.map(day => {
+      const index = dates.indexOf(day);
+      if (index < 0) return '';
+      const label = `${day} · 老刀出镜`;
+      return `<span class="timeline-appearance-marker timeline-appearance-dot" style="left:${(index + 1) * cell - 14}px" data-appearance-date="${day}" data-appearance-project="${esc(row.id)}" role="img" title="${label}" aria-label="${label}"></span>`;
+    }).join('');
+  }
   function drawTimeline(root) {
     const key=root.dataset.timelineKey, state=timelineState(root), data=timelineData.get(key);
     const mobileTitleWidth = data.single ? 120 : 144;
@@ -144,7 +155,7 @@
       const doneText = `${W.mode(t)==='calendar'?'已结束':'已完成'} ${st.settled}/${st.total}`;
       const iconsHtml = platformIconsHtml ? `<span class="timeline-icons">${platformIconsHtml}</span>` : '';
       const progressHtml = `<span class="timeline-progress" title="${esc(W.progressText(t))}">${doneText}</span>`;
-      return {id:t.id,title:t.title,publishDate:publishDay(t),staff:staffSummary(t.id),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id)};
+      return {id:t.id,title:t.title,publishDate:publishDay(t),staff:staffSummary(t.id),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id),appearanceDates:internal && key === 'panorama' ? t.appearanceDates : []};
     });
     if(data.single && data.events.some(e=>e.note))rows.push({title:'日期备注',subtitle:'仅查看',subtitleHtml:'',events:data.events.filter(e=>e.note)});
     if (!rows.length) rows.push({title:'制作节点',subtitle:'暂无日期',subtitleHtml:'',events:[]});
@@ -161,7 +172,7 @@
         : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
-      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}</div></div>`;
+      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
     }).join('')}</div>`;
     // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
@@ -330,7 +341,7 @@
     if(loading){queued=true;return;}loading=true;
     let retryAfter = 0;
     try {
-      const res=await fetch('/api/view/data',{cache:'no-store'});
+      const res=await fetch(internal ? '/api/admin/timeline-data' : '/api/view/data',{cache:'no-store'});
       if (!res.ok) {
         retryAfter = Number(res.headers.get('Retry-After')) * 1000;
         throw new Error('read failed');

@@ -51,7 +51,21 @@ function subtractRanges(ranges, keep) {
 
 function noticeSummary(notice) {
   const { id, date, label, projectCode, startTime, endTime, location, status } = notice;
-  return { id, date, label, projectCode, startTime: startTime || '', endTime: endTime || '', location: location || '', status };
+  return { id, date, label, projectCode, startTime: startTime || '', endTime: endTime || '', location: location || '', status,
+    ...(Staff.confirmedNotice(notice) ? Staff.appearanceFlag(notice) : {}) };
+}
+
+function projectAppearanceChanges(existing, next, removed, project, source) {
+  const previous = new Map(existing.map(notice => [notice.id, notice]));
+  const updated = next.flatMap(notice => {
+    const before = previous.get(notice.id) || Staff.activeImportAppearance(project, { ...notice, source });
+    const change = Staff.appearanceChange(before, notice);
+    return change ? [{ noticeId: notice.id, label: notice.label, ...change }] : [];
+  });
+  return [...updated, ...removed.flatMap(notice => {
+    const change = Staff.appearanceChange(notice);
+    return change ? [{ noticeId: notice.id, label: notice.label, ...change }] : [];
+  })];
 }
 
 function removedNames(item, staff) {
@@ -134,7 +148,8 @@ function buildPlan(topic, staff, source, notices, options = {}) {
   }
   const selected = [...notices].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const selectedIds = new Set(selected.map(n => n.id));
-  const removedNotices = listBindings(topic, source).filter(n => !selectedIds.has(n.id));
+  const bindings = listBindings(topic, source);
+  const removedNotices = bindings.filter(n => !selectedIds.has(n.id));
   const dates = [...new Set(selected.map(n => n.date))];
   const after = mergeDates(dates.map(day => ({ start: day, end: day })));
   const shoot = topic.productionSteps?.find(node => node.key === 'shoot');
@@ -149,21 +164,27 @@ function buildPlan(topic, staff, source, notices, options = {}) {
     else NodeOrder.insertStep(next.productionSteps, step, NodeOrder.referenceOrder(topic, 'shoot'));
   }
   const syncNotices = selected.map(noticeSummary);
+  const historicAppearance = (!oldSource || oldSource === source) && topic.canboxImport?.laodao === true &&
+    syncNotices.some(notice => notice.laodao === undefined);
   next.canboxImport = {
     source: 'canbox', sourceUrl: source, sourceRefs: syncNotices.map(n => 'notice:' + n.id),
     dates, shootSegments: after, shootStart: dates[0], shootEnd: dates.at(-1),
     location: [...new Set(syncNotices.map(n => n.location).filter(Boolean))].join(' / '),
     advertiserNo: [...new Set(syncNotices.map(n => n.projectCode))].length === 1 ? syncNotices[0].projectCode : '',
+    ...(historicAppearance ? { laodao: true } : {}),
     syncNotices
   };
   const staffPlan = planStaff(topic, staff, source, selected, removedNotices, options);
+  const appearanceChanges = projectAppearanceChanges(bindings, syncNotices, removedNotices,
+    Staff.own(staff.projects, topic.id), source);
   return { topic: next, ...staffPlan, before, after, datesChanged,
+    appearanceChanged: appearanceChanges.length > 0 || historicAppearance !== (topic.canboxImport?.laodao === true),
     staffChanged: !isDeepStrictEqual(staff, staffPlan.staff),
     bindingChanged: !isDeepStrictEqual(topic.canboxImport, next.canboxImport),
     createShoot: !shoot, shootName: shoot?.name || '拍摄',
     shootStatus: shoot ? Workflow.stateLabels[Workflow.stepState(topic, shoot)] : '',
     addedDays: dates.filter(day => !before.some(range => day >= range.start && day <= range.end)),
-    removedRanges: subtractRanges(mergeDates(before), after), removedNotices };
+    removedRanges: subtractRanges(mergeDates(before), after), removedNotices, appearanceChanges };
 }
 
 module.exports = { buildPlan, listBindings };

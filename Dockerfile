@@ -14,7 +14,7 @@ COPY backup-store.js calendar-export.js calendar-download.js ./
 COPY ai-guide.html ai-guide.css ai-guide.js ./
 COPY forms.css publish-badge.css viewer-export.js schedule-image.js schedule-panorama.js tool-drawer.js ./
 COPY schedule-calendar.js staff-model.js staff-server.js staff-display.js staff-ui.js staff-ui.css ./
-COPY st-sync-model.js st-sync-ui.js st-sync-ui.css ./
+COPY st-sync-model.js st-notice-recommendations.js st-sync-ui.js st-sync-ui.css ./
 COPY schedule-preview.html schedule-preview.css schedule-preview.js ./
 COPY import-model.js imports-server.js import-openapi.json imports.js imports.css ./
 COPY icon-192.png icon-512.png apple-touch-icon.png favicon.ico ./

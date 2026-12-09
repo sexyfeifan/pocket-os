@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const Staff = require('../staff-model');
 
 const day = '2026-12-12';
 const nextDay = '2026-12-13';
@@ -264,6 +265,48 @@ test('Plan B 按日绑定、同名确认、重复去重、改期差异及手工�
   assert.equal(staff.projects.alpha.days[nextDay].imports.length, 1);
   assert.ok(seenDates.includes(nextDay));
   assert.deepEqual((await request('/api/data')).body.topics.find(topic => topic.id === 'alpha'), originalTopic);
+});
+
+test('单日通告导入保存出镜来源，标记改期、明确否和取消时不误记人员或排期', async () => {
+  const earlier = '2026-12-17';
+  const later = '2026-12-20';
+  const topicId = 'beta';
+  const noticeId = 'appearance_notice';
+  const topic = (await request('/api/data')).body.topics.find(row => row.id === topicId);
+  sourceRows[earlier] = [{ id: noticeId, name: '出镜通告', status: '已确认', laodao: true }];
+  const reviewApply = async (date, action = 'import') => {
+    const review = await noticeRequest(topicId, 'preview', { date, noticeId, password: 'test-planb-password' });
+    assert.equal(review.status, 200, JSON.stringify(review.body));
+    const save = await noticeRequest(topicId, 'apply', { ...version(staff), token: review.body.token, action });
+    assert.equal(save.status, 200, JSON.stringify(save.body));
+    staff = save.body;
+    return review.body;
+  };
+  const dates = () => Staff.appearanceDates(topic, staff.projects[topicId]);
+  await reviewApply(earlier, 'bind');
+  assert.deepEqual(dates(), []);
+  assert.deepEqual((await reviewApply(earlier)).appearanceChange, { before: '', after: earlier });
+  assert.deepEqual(dates(), [earlier]);
+  assert.deepEqual(staff.projects[topicId].days[earlier].imports[0].assignments, {});
+
+  sourceRows[later] = sourceRows[earlier];
+  delete sourceRows[earlier];
+  assert.deepEqual((await reviewApply(later)).appearanceChange, { before: earlier, after: later });
+  assert.deepEqual(dates(), [later]);
+  assert.equal(staff.projects[topicId].days[earlier].imports[0].laodao, true);
+
+  sourceRows[later][0].laodao = false;
+  assert.deepEqual((await reviewApply(later)).appearanceChange, { before: later, after: '' });
+  assert.equal(staff.projects[topicId].days[later].imports[0].laodao, false);
+  assert.deepEqual(dates(), []);
+  sourceRows[later][0].laodao = true;
+  await reviewApply(later);
+  assert.deepEqual(dates(), [later]);
+  sourceRows[later][0].status = '取消';
+  assert.deepEqual((await reviewApply(later)).appearanceChange, { before: later, after: '' });
+  assert.deepEqual(dates(), []);
+  assert.equal(staff.projects[topicId].days[later].imports[0].laodao, undefined);
+  assert.deepEqual((await request('/api/data')).body.topics.find(row => row.id === topicId).productionSteps, topic.productionSteps);
 });
 
 test('备份恢复带走人员档案和旧字段，旧快照保留现有人名及幸存项目的分工', async () => {

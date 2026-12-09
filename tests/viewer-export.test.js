@@ -9,7 +9,7 @@ const Timeline = require('../timeline');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'viewer-export.js'), 'utf8');
 
-function exportDialog(topics, crew) {
+function exportDialog(topics, crew, { appearances, singleProject = false } = {}) {
   const handlers = {};
   const fields = Object.fromEntries(['from', 'to', 'layout', 'includeStaff'].map(name => [name, { value: '', addEventListener() {} }]));
   const staffOption = { hidden: true };
@@ -40,15 +40,16 @@ function exportDialog(topics, crew) {
       name, { render: async data => { props.push({ ...data, layout: ['table', 'panorama', 'calendar'][index] }); return new Blob(['PNG']); } }
     ])),
     URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-    setTimeout() {}, topics, crew
+    setTimeout() {}, topics, crew, appearances, singleProject
   };
-  vm.runInNewContext(source + '\nPocketScheduleImageExport.bind({projects: () => topics, projectScoped: () => false, projectById: id => topics.find(topic => topic.id === id), staff: crew});', context);
+  vm.runInNewContext(source + '\nPocketScheduleImageExport.bind({projects: () => topics, projectScoped: () => singleProject, projectById: id => topics.find(topic => topic.id === id), staff: crew, appearanceDates: appearances});', context);
   return {
     fields, props, staffOption,
-    open(layout, project, from, to) {
+    open(layout, project, from, to, summary = false) {
       dialog.open = false;
       handlers.click({ target: { closest: () => ({ dataset: {
-        scheduleImageLayout: layout, scheduleImageProject: project, scheduleImageFrom: from, scheduleImageTo: to
+        scheduleImageLayout: layout, scheduleImageProject: project, scheduleImageFrom: from, scheduleImageTo: to,
+        ...(summary ? { scheduleImageSummary: '' } : {})
       } }) } });
     },
     submit() { return handlers.submit({ submitter: action, preventDefault() {} }); }
@@ -149,4 +150,63 @@ test('发片日、仅有日期备注及无日期项目都有有效的默认范�
   assert.equal(empty.fields.to.value, '2026-12-07');
   await empty.submit();
   assert.equal(empty.props[0].events[0].undated, true);
+});
+
+test('单项目编辑页的日历从完整排期、出镜日和人员日期取范围，并保留每个节点', async () => {
+  const topic = { id: 'a', title: '甲', publishDate: '2027-01-02', productionSteps: [
+    { key: 'shoot', name: '拍摄', segments: [{ start: '2026-12-09', end: '2026-12-10' }, { start: '2026-12-15', end: '2026-12-15' }] },
+    { key: 'review-2', name: '客户复核', skipped: true, startDate: '2026-12-27' },
+    { key: 'script', name: '脚本', cleared: true }
+  ] };
+  const team = [{ role: 'director', label: '导演', people: ['甲导演'] }];
+  const days = ['2026-12-06', '2026-12-09'].map(date => ({ date, roles: [{ role: 'audio', people: ['甲声音'] }] }));
+  let loaded = false;
+  const calls = [];
+  const staff = async (items, from, to) => {
+    calls.push([items.map(item => item.id).join(','), from, to]);
+    await Promise.resolve();
+    loaded = true;
+    return { a: { team, days }, b: { team: [{ role: 'director', people: ['其他项目'] }] } };
+  };
+  const appearances = project => {
+    assert.equal(project.id, 'a');
+    assert(loaded, 'appearance metadata must read the refreshed staff snapshot');
+    return ['2026-12-09', '2027-01-03', '非法日期'];
+  };
+  const exportUI = exportDialog([topic, { id: 'b', title: '乙' }], staff, { appearances });
+  exportUI.open('calendar-month', 'a', undefined, undefined, true);
+  await exportUI.submit();
+  const [calendar] = exportUI.props;
+  assert.equal(calendar.start, '2026-12-06');
+  assert.equal(calendar.end, '2027-01-03');
+  assert.equal(calendar.topics.length, 1);
+  assert.equal(calendar.summary.personnel.team, team);
+  assert.deepEqual(Array.from(calendar.summary.personnel.days, day => day.date), ['2026-12-06', '2026-12-09']);
+  assert.deepEqual(Array.from(calendar.summary.appearanceDates), ['2026-12-09', '2027-01-03']);
+  assert.deepEqual(Array.from(calendar.summary.keyNodes, node => node.name), ['拍摄', '客户复核', '脚本']);
+  assert.equal(calendar.summary.keyNodes[0].dates, '2026-12-09 ~ 2026-12-10，2026-12-15');
+  assert.equal(calendar.summary.keyNodes[1].dates, '原计划 2026-12-27');
+  assert.equal(calendar.summary.keyNodes[1].status, '不适用');
+  assert.equal(calendar.summary.keyNodes[2].dates, '未安排');
+  assert(!calendar.events.some(event => event.undated));
+  assert.deepEqual(calls, [['a', '', '']]);
+
+  const drawer = exportDialog([topic], staff, { appearances, singleProject: true });
+  drawer.open('calendar-month', undefined, undefined, undefined, true);
+  drawer.fields.from.value = '2026-12-09';
+  drawer.fields.to.value = '2026-12-10';
+  await drawer.submit();
+  const [narrow] = drawer.props;
+  assert.equal(narrow.start, '2026-12-09');
+  assert.equal(narrow.end, '2026-12-10');
+  assert.equal(narrow.summary.keyNodes.length, 3);
+  assert.deepEqual(Array.from(narrow.summary.appearanceDates), ['2026-12-09']);
+  assert.deepEqual(Array.from(narrow.summary.personnel.days, day => day.date), ['2026-12-09']);
+  assert.deepEqual(calls, [['a', '', ''], ['a', '', '']]);
+
+  const generic = exportDialog([topic], staff, { appearances });
+  generic.open('calendar-month', undefined, undefined, undefined, true);
+  await generic.submit();
+  assert.equal(generic.props[0].summary, undefined);
+  assert.equal(calls.length, 2);
 });

@@ -40,13 +40,14 @@ const PocketScheduleImageExport = (() => {
     };
   }
 
-  function fullDates(projects) {
+  function fullDates(projects, extraDates = []) {
     const dated = W.events(projects, '0001-01-01', '9999-12-31', true);
     const scheduled = dated.filter(event => !event.note);
     for (const { publishDate } of projects) {
       if (S.validDate(publishDate)) scheduled.push({ start: publishDate, end: publishDate });
     }
-    const bounds = T.bounds(scheduled.length ? scheduled : dated);
+    const extra = extraDates.filter(S.validDate).map(date => ({ start: date, end: date }));
+    const bounds = T.bounds([...(scheduled.length ? scheduled : dated), ...extra]);
     if (bounds) return [bounds.first, bounds.last];
     const today = W.day();
     return [today, today];
@@ -67,7 +68,22 @@ const PocketScheduleImageExport = (() => {
     return events;
   }
 
-  function bind({ projects, projectScoped, projectById, staff }) {
+  function projectSummary(topic, summary, from, to) {
+    const keyNodes = (topic.productionSteps || []).map(step => {
+      const status = W.stepState(topic, step);
+      const ranges = S.ranges({ ...step, skipped: false });
+      const dates = ranges.length && (step.skipped || W.exceptionKinds.includes(status))
+        ? '原计划 ' + W.rangeText(ranges) : W.rangeText(ranges);
+      return { name: step.name || step.key || '制作节点', status: W.stateLabels[status], dates };
+    });
+    function inRange(date) { return date >= from && date <= to; }
+    return {
+      keyNodes, appearanceDates: summary.appearanceDates.filter(inRange),
+      personnel: { team: summary.team, days: summary.days.filter(day => inRange(day.date)) }
+    };
+  }
+
+  function bind({ projects, projectScoped, projectById, staff, appearanceDates }) {
     const dialog = document.getElementById('export-image-dialog');
     const scope = document.getElementById('export-image-scope');
     const status = document.getElementById('export-image-status');
@@ -82,6 +98,7 @@ const PocketScheduleImageExport = (() => {
     let defaults;
     let presetDates;
     let selectedProject;
+    let summaryLoad;
     let opening = 0;
     let exporting = false;
     let downloadUrls = [];
@@ -131,7 +148,11 @@ const PocketScheduleImageExport = (() => {
       clearDownloads();
       selectedProject = trigger.dataset.scheduleImageProject;
       const items = currentProjects();
-      opening++;
+      const request = ++opening;
+      const summary = scoped() && items.length === 1 && typeof appearanceDates === 'function' &&
+        Object.hasOwn(trigger.dataset, 'scheduleImageSummary');
+      if (summary && projectById) selectedProject = items[0].id;
+      summaryLoad = null;
       defaults = fullDates(items);
       const from = trigger.dataset.scheduleImageFrom, to = trigger.dataset.scheduleImageTo;
       presetDates = S.validDate(from) && S.validDate(to) && from <= to ? [from, to] : null;
@@ -143,6 +164,29 @@ const PocketScheduleImageExport = (() => {
       showScope(items);
       status.textContent = items.length ? '' : '当前没有可导出的项目。请检查搜索或筛选条件。';
       dialog.showModal();
+      if (!summary) return;
+
+      const [topic] = items;
+      status.textContent = '正在读取项目人员…';
+      summaryLoad = Promise.resolve().then(async () => {
+        const roster = (await staff?.(items, '', ''))?.[topic.id];
+        const appearances = (appearanceDates(topic) || []).filter(S.validDate);
+        const days = (roster?.days || []).filter(day => S.validDate(day.date));
+        const extraDates = [...appearances, ...days.map(day => day.date)];
+        const result = { team: roster?.team || [], days, appearanceDates: appearances, extraDates };
+        if (dialog.open && request === opening) {
+          if (!presetDates && start.value === defaults[0] && end.value === defaults[1]) {
+            defaults = fullDates(currentProjects(), extraDates);
+            [start.value, end.value] = defaults;
+          }
+          if (!exporting) status.textContent = '';
+        }
+        return { result };
+      }).catch(error => {
+        const message = error.message || '读取项目人员失败，请重新打开导出窗口。';
+        if (dialog.open && request === opening && !exporting) status.textContent = message;
+        return { error: message };
+      });
     });
     dialog.querySelector('[data-image-close]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', clearDownloads);
@@ -157,13 +201,9 @@ const PocketScheduleImageExport = (() => {
         status.textContent = '当前没有可导出的项目。请检查搜索或筛选条件。';
         return;
       }
-      const bounds = fullDates(items);
-      if (!presetDates && start.value === defaults[0] && end.value === defaults[1]) {
-        defaults = bounds;
-        [start.value, end.value] = defaults;
-      }
-      const from = start.value;
-      const to = end.value;
+      const useDefaults = !presetDates && start.value === defaults[0] && end.value === defaults[1];
+      let from = start.value;
+      let to = end.value;
       if (!S.validDate(from) || !S.validDate(to) || to < from) {
         status.textContent = '请选择有效日期，结束日期不能早于开始日期。';
         return;
@@ -171,6 +211,7 @@ const PocketScheduleImageExport = (() => {
       const format = layout.value;
       const panorama = format === 'panorama';
       const calendar = format === 'calendar-week' || format === 'calendar-month';
+      const summarySource = calendar ? summaryLoad : null;
       const includeStaff = panorama && staff && staffCheckbox?.checked;
       const renderer = panorama ? window.PocketSchedulePanorama : calendar ? window.PocketScheduleCalendar : window.PocketScheduleImage;
       if (!renderer) {
@@ -183,7 +224,6 @@ const PocketScheduleImageExport = (() => {
       const exportScope = scopeText(items);
       const name = scoped() ? items[0].title.replace(/[\\/:*?"<>|]/g, '-') : '全部筛选项目';
       const label = { panorama: includeStaff ? '连续时间轴_含工作人员' : '连续时间轴', 'calendar-week': '周历', 'calendar-month': '月历' }[format];
-      const basename = ['Pocket OS', label, name, from, to].filter(Boolean).join('_');
       let sendPreview;
       exporting = true;
       clearDownloads();
@@ -192,9 +232,22 @@ const PocketScheduleImageExport = (() => {
       try {
         // Open within the form gesture so mobile browsers allow the preview tab.
         if (wantsPreview) sendPreview = openPreview();
-        const events = exportEvents(items, from, to, from <= bounds[0] && to >= bounds[1]);
+        const { result: metadata, error } = await summarySource || {};
+        if (error) throw new Error(error);
+        const bounds = fullDates(items, metadata?.extraDates);
+        if (useDefaults) {
+          [from, to] = bounds;
+          if (dialog.open && request === opening) {
+            defaults = bounds;
+            [start.value, end.value] = defaults;
+          }
+        }
+        const events = exportEvents(items, from, to, !metadata && from <= bounds[0] && to >= bounds[1]);
+        const summary = metadata ? projectSummary(items[0], metadata, from, to) : undefined;
+        const basename = ['Pocket OS', label, name, from, to].filter(Boolean).join('_');
         const personnel = includeStaff ? await staff(items, from, to) : undefined;
-        const result = await renderer.render({ start: from, end: to, topics: items, events, personnel, today: W.day(), mode: format === 'calendar-week' ? 'week' : 'month' });
+        const result = await renderer.render({ start: from, end: to, topics: items, events, personnel, summary,
+          today: summary ? W.day(items[0]) : W.day(), mode: format === 'calendar-week' ? 'week' : 'month' });
         const images = Array.isArray(result) ? result : [result];
         if (!images.length) throw new Error('所选日期内无法生成图片。');
         const files = images.map((blob, index) => ({ blob, filename: basename + (images.length > 1 ? '_' + String(index + 1).padStart(2, '0') : '') + '.png' }));

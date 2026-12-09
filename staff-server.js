@@ -8,6 +8,7 @@ const { isDeepStrictEqual } = require('node:util');
 const Schedule = require('./schedule');
 const Staff = require('./staff-model');
 const StSync = require('./st-sync-model');
+const { recommendNotices } = require('./st-notice-recommendations');
 
 const PREVIEW_EXPIRY = 10 * 60 * 1000;
 const MAX_PREVIEWS = 256;
@@ -118,10 +119,6 @@ async function canboxSelection(config, password, { from, to, ids }) {
 
 function noticeText(value, length = 300) {
   return typeof value === 'string' ? value.trim().slice(0, length) : '';
-}
-
-function confirmedNotice(notice) {
-  return ['已确认', '已完成', 'confirmed', 'completed'].includes(notice?.status.toLowerCase());
 }
 
 function readNoticeIds(value) {
@@ -276,7 +273,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
   async function selectedNotices(config, password, ids) {
     const { source, notices } = await canboxSelection(config, password, { ids });
     const selected = [...ids].map(id => notices.get(id));
-    if (selected.some(notice => !confirmedNotice(notice))) {
+    if (selected.some(notice => !Staff.confirmedNotice(notice))) {
       Staff.fail('所选通告有取消、待确认或已不存在的记录，请重新读取并核对所选通告', 409);
     }
     return { source, notices: selected };
@@ -344,7 +341,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
       const project = await projectFor(staff, req.params.id, topics);
       checkNoticeClaims({ ...project, topics, staff }, entry.notice.source, [entry.notice]);
       const syncBinding = managedBinding(project.topic, entry.notice.source, entry.notice.id);
-      if (syncBinding && (syncBinding.date !== entry.notice.date || !confirmedNotice(entry.notice))) {
+      if (syncBinding && (syncBinding.date !== entry.notice.date || !Staff.confirmedNotice(entry.notice))) {
         Staff.fail('已同步的通告有改期或状态变化，请在“同步 Plan B 通告”中核对', 409);
       }
       Staff.applyNotice(staff, req.params.id, entry.notice, action, mapping, personId);
@@ -372,7 +369,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     }
     const context = await lock(() => projectContext(req.params.id));
     const config = context.state.settings?.canbox;
-    if (!config?.url) return res.json({ connected: false, source: '', notices: [], selectedIds: [] });
+    if (!config?.url) return res.json({ connected: false, source: '', notices: [], selectedIds: [], recommendations: [] });
     assertRequestedSource(config, req.body?.source);
     const source = Staff.sourceString(config.url);
     const bindings = StSync.listBindings(context.topic, source);
@@ -381,7 +378,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     const claimed = noticeClaims(context, source);
     const available = [...notices.values()].map(notice => ({
       ...notice, match: ids.has(notice.id) ? 'bound' : noticeMatch(context.project, context.topic, notice),
-      selectable: confirmedNotice(notice) && !claimed.has(notice.id),
+      selectable: Staff.confirmedNotice(notice) && !claimed.has(notice.id),
       ...(claimed.has(notice.id) ? { unavailableReason: '已关联其他项目' } : {})
     }));
     for (const binding of bindings) {
@@ -393,7 +390,14 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     }
     available.sort((a, b) => a.date.localeCompare(b.date) ||
       a.startTime.localeCompare(b.startTime) || a.label.localeCompare(b.label, 'zh-CN'));
-    res.json({ connected: true, source, notices: available, selectedIds: [...ids] });
+    const known = new Map(context.project.bindings.filter(binding => binding.source === source)
+      .map(binding => [binding.noticeId, { ...binding, id: binding.noticeId }]));
+    for (const binding of bindings) {
+      const previous = known.get(binding.id);
+      known.set(binding.id, { ...binding, date: binding.date || previous?.date });
+    }
+    const result = recommendNotices({ topic: context.topic, source, notices: available, bindings: [...known.values()] });
+    res.json({ connected: true, source, ...result, selectedIds: [...ids] });
   }));
 
   router.post('/projects/:id/st-sync/preview', safe(async (req, res) => {
@@ -425,13 +429,13 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
       const context = await projectContext(req.params.id);
       assertSyncFresh(entry, context);
       checkNoticeClaims(context, source, notices);
-      const { topic, staff, datesChanged, staffChanged, bindingChanged } =
+      const { topic, staff, datesChanged, staffChanged, bindingChanged, appearanceChanged } =
         StSync.buildPlan(context.topic, context.staff, source, notices, { mappings, freshId: personId });
       const saved = await commitSync({ current: context.topic, topic, state: context.state, staff,
         datesChanged, staffChanged, bindingChanged });
       syncPreviews.delete(token);
       return { topic: saved.topic, staff: snapshot(saved.state || context.state, saved.staff),
-        datesChanged, staffChanged, bindingChanged };
+        datesChanged, staffChanged, bindingChanged, appearanceChanged };
     });
     res.json(result);
   }));

@@ -23,6 +23,8 @@
   const pageHeightLimit = 2420;
   const maxWeekHeight = pageHeightLimit - sectionTitleHeight - weekdaysHeight;
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  const appearanceColor = '#BB3535';
+  const todayColor = '#C89169';
 
   function monday(day) {
     return day - ((day + 3) % daysPerWeek + daysPerWeek) % daysPerWeek;
@@ -41,17 +43,58 @@
     return { start, end: date.toISOString().slice(0, 10) };
   }
 
-  function cardParts(ctx, title, detail, width, color, helpers) {
+  function cardParts(ctx, title, detail, width, color, helpers, titleFont = helpers.fonts.label) {
     const { wrap, fonts } = helpers;
-    const lines = wrap(ctx, title, width - 18, fonts.label);
+    const lines = wrap(ctx, title, width - 18, titleFont);
     const detailLines = detail ? wrap(ctx, detail, width - 18, fonts.small) : [];
+    const titleLineHeight = titleFont === fonts.title ? 31 : lineHeight;
     const parts = [];
-    for (let index = 0; index < lines.length; index += 30) {
-      const titles = lines.slice(index, index + 30);
-      const details = index + 30 >= lines.length ? detailLines : [];
-      parts.push({ titles, details, color, height: (titles.length + details.length) * lineHeight + 12 });
-    }
+    let titleIndex = 0, detailIndex = 0;
+    do {
+      const titles = lines.slice(titleIndex, titleIndex + 30);
+      titleIndex += titles.length;
+      const details = titleIndex >= lines.length ? detailLines.slice(detailIndex, detailIndex + 30) : [];
+      detailIndex += details.length;
+      const height = titles.length * titleLineHeight + details.length * lineHeight + 12;
+      parts.push({ titles, details, color, height, titleFont, titleLineHeight });
+    } while (titleIndex < lines.length || detailIndex < detailLines.length);
     return parts;
+  }
+
+  function summarySections(ctx, topic, summary, helpers) {
+    const { colors, fonts } = helpers;
+    const badgeWidth = helpers.projectWidth;
+    const section = (title, items) => ({ title, rows: items.map(item => ({ item, height: item.height + eventGap })) });
+    const name = topic.title || '未命名项目';
+    const metadata = [
+      ['发布平台', topic.platforms?.join('、') || '未设置'],
+      ['横竖屏', topic.formats?.join('、') || '未设置']
+    ].map(([label, value]) => `${label}  ${value}`).join('\n');
+    const identity = cardParts(ctx, name, metadata, gridWidth - 14 - badgeWidth, colors.project, helpers, fonts.title);
+    const publishDate = Schedule.formatPublishDate(topic.publishDate);
+    identity[0].publishDate = publishDate;
+    identity[0].height = Math.max(identity[0].height, (publishDate ? helpers.publishBadgeHeight : helpers.pendingBadgeHeight) + 12);
+    const sections = [section('项目信息', identity)];
+    const formatRole = ({ role, label, people }) => `${label || role}  ${people.join('、')}`;
+    const compactCard = (title, detail) => cardParts(ctx, title, detail, gridWidth - 14, colors.alternate, helpers);
+    const team = (summary.personnel?.team || []).filter(row => row.people?.length);
+    if (team.length) sections.push(section('项目班底', compactCard('岗位与人员', team.map(formatRole).join('\n'))));
+    const days = (summary.personnel?.days || []).flatMap(({ date, roles }) => {
+      const details = roles.filter(row => row.people?.length).map(formatRole);
+      return details.length ? compactCard(date, details.join('\n')) : [];
+    });
+    if (days.length) sections.push(section('按日期安排的人员', days));
+    const nodes = (summary.keyNodes || []).flatMap(node => compactCard(node.name, [node.dates, node.status].filter(Boolean).join(' · ')));
+    if (nodes.length) sections.push(section('关键节点', nodes));
+    return sections;
+  }
+
+  function drawLegend(ctx, helpers) {
+    const { fill, rounded, text, fonts, colors } = helpers;
+    rounded(ctx, appearanceColor, margin, 77, 8, 8, 4);
+    text(ctx, '老刀出镜', margin + 14, 74, fonts.small, colors.muted);
+    fill(ctx, todayColor, margin + 82, 80, 11, 2);
+    text(ctx, '今天', margin + 99, 74, fonts.small, colors.muted);
   }
 
   function eventColor(value, note, colors) {
@@ -83,7 +126,7 @@
     return rows;
   }
 
-  function calendarSections(ctx, start, end, mode, topics, events, helpers) {
+  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary) {
     const firstDay = Timeline.number(start), lastDay = Timeline.number(end);
     const byId = new Map(topics.map(topic => [topic.id, topic]));
     const scheduled = [];
@@ -91,7 +134,7 @@
     for (const event of events) {
       const topic = byId.get(event.topicId);
       if (!topic) continue;
-      const name = topic.title + ' · ' + (event.note ? '备注 · ' : '') + (event.name || '制作节点');
+      const name = (summary ? '' : topic.title + ' · ') + (event.note ? '备注 · ' : '') + (event.name || '制作节点');
       const { colors } = helpers;
       if (event.undated) {
         undated.push(...cardParts(ctx, name, helpers.eventDetails(event), gridWidth - 14, colors.alternate, helpers));
@@ -168,19 +211,22 @@
   function drawCard(ctx, card, left, top, width, helpers) {
     const { rounded, drawLines, fonts, colors } = helpers;
     rounded(ctx, card.color, left, top, width, card.height, 5);
-    drawLines(ctx, card.titles, left + 8, top + 6, fonts.label, colors.ink, lineHeight);
-    drawLines(ctx, card.details, left + 8, top + 6 + card.titles.length * lineHeight, fonts.small, colors.muted, lineHeight);
+    drawLines(ctx, card.titles, left + 8, top + 6, card.titleFont, colors.ink, card.titleLineHeight);
+    drawLines(ctx, card.details, left + 8, top + 6 + card.titles.length * card.titleLineHeight, fonts.small, colors.muted, lineHeight);
+    if (card.publishDate !== undefined) helpers.drawPublishBadge(ctx, card.publishDate, left + width - helpers.projectWidth, top + 6);
   }
 
   function drawPage(ctx, page, input, index, count, helpers) {
-    const { fill, text, fonts, colors } = helpers;
-    const { topics, start, end, mode, today } = input;
-    const title = input.title || (mode === 'week' ? 'Pocket OS · 周历' : 'Pocket OS · 月历');
+    const { fill, rounded, text, fonts, colors } = helpers;
+    const { topics, start, end, mode, today, appearanceDates } = input;
+    const title = input.title || `Pocket OS · ${appearanceDates ? '项目' : ''}${mode === 'week' ? '周历' : '月历'}`;
     text(ctx, title, margin, 16, fonts.title, colors.ink);
     const context = topics.length === 1 ? topics[0].title : topics.length + ' 个项目';
     const scope = start + (start === end ? '' : ' 至 ' + end) + ' · ' + context;
-    text(ctx, scope, margin, 53, fonts.body, colors.muted);
+    const scopeLines = appearanceDates ? helpers.wrap(ctx, scope, gridWidth - (count > 1 ? 158 : 18), fonts.body) : [scope];
+    text(ctx, scopeLines[0] + (scopeLines.length > 1 ? '…' : ''), margin, 53, fonts.body, colors.muted);
     if (count > 1) text(ctx, '第 ' + (index + 1) + ' / ' + count + ' 张', margin + gridWidth, 54, fonts.body, colors.muted, 'right');
+    if (appearanceDates) drawLegend(ctx, helpers);
 
     for (const block of page.blocks) {
       let top = block.top + titleSpace;
@@ -199,7 +245,8 @@
           fill(ctx, colors.line, x, top, 1, row.height);
           fill(ctx, colors.line, x, top + row.height - 1, dayWidth, 1);
           if (!cell.date) return;
-          if (cell.date === today) fill(ctx, '#C89169', x + 1, top, dayWidth - 1, 2);
+          if (cell.date === today) fill(ctx, todayColor, x + 1, top, dayWidth - 1, 2);
+          if (appearanceDates?.has(cell.date)) rounded(ctx, appearanceColor, x + dayWidth - 19, top + 8, 8, 8, 4);
           const dateText = cell.date.slice(5).replace('-', '/') + (row.continued ? ' · 续' : '');
           text(ctx, dateText, x + 9, top + 6, fonts.day, colors.ink);
           let cardTop = top + dayHeaderHeight;
@@ -223,7 +270,11 @@
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('浏览器无法生成 PNG 图片。');
     try {
-      const pages = paginate(calendarSections(ctx, start, end, mode, topics, events, helpers));
+      const summary = topics.length === 1 ? input.summary : undefined;
+      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary);
+      const sections = summary ? [...summarySections(ctx, topics[0], summary, helpers), ...calendar] : calendar;
+      const pages = paginate(sections);
+      const appearanceDates = summary ? new Set(summary.appearanceDates) : undefined;
       const blobs = [];
       for (const [index, page] of pages.entries()) {
         const width = gridWidth + margin * 2;
@@ -234,7 +285,7 @@
         ctx.scale(canvas.width / width, canvas.height / height);
         ctx.textBaseline = 'top';
         helpers.fill(ctx, helpers.colors.background, 0, 0, width, height);
-        drawPage(ctx, page, { ...input, mode }, index, pages.length, helpers);
+        drawPage(ctx, page, { ...input, mode, appearanceDates }, index, pages.length, helpers);
         const blob = await new Promise((resolve, reject) => {
           canvas.toBlob(value => value?.size ? resolve(value) : reject(new Error('日历 PNG 生成失败，请重试。')), 'image/png');
         });

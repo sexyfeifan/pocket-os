@@ -15,13 +15,13 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.46**。本版把 ST 通告同步入口移到项目编辑页顶部，手机打开项目即可找到。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.47**。本版加入 ST 智能匹配、按日出镜标记与单项目日历 PNG。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.46 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.46) |
-| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.46`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
-| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.46` 标签 | 通过团队的 Forgejo 仓库访问。 |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.47 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.47) |
+| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.47`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
+| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.47` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
 ## 功能特性
 
@@ -38,23 +38,23 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.46 .
+docker build -t pocket-os:1.9.47 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.46
+  pocket-os:1.9.47
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.46`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.47`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.46
+    image: sexyfeifan/pocket-os:1.9.47
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -87,13 +87,13 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.46
+  sexyfeifan/pocket-os:1.9.47
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.46 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.47 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -111,7 +111,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.46
+  sexyfeifan/pocket-os:1.9.47
 ```
 
 ### 威联通 QTS
@@ -121,7 +121,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.46
+  sexyfeifan/pocket-os:1.9.47
 ```
 
 ## Plan B 通告集成
@@ -139,14 +139,17 @@ Plan B 管理拍摄通告和人员排期。Pocket OS 可以沿用同一个通告
 **同步到已有项目**
 
 1. 在工作台的「ST 服务设置」填写并保存服务地址。进入目标项目，在项目名称和发片日期下方打开「绑定 ST 通告并同步」。
-2. 选定起止日期并读取通告。按日期卡片勾选已确认或已完成的通告，同一天可选多条，查询另一个日期范围时保留已选项。
-3. 点击「查看同步差异」，核对拍摄日期、通告绑定和按日人员，再确认同步。拍摄日期以所选通告为准。同日通告只算一个拍摄日，隔天安排保留间隔。日期相同则沿用原拍摄节点，按日导入的人员与手填名单一起显示。
+2. 核对起止日期并读取通告。「智能匹配」根据现有绑定、项目号和名称推荐候选，卡片上会标出匹配依据。核对每个拍摄日后勾选通告。同一天可选多条。
+3. 也可切换到「手动选择」，按日期浏览范围内的全部通告。切换模式或查询另一个日期范围时，已选通告会保留，新增推荐由你勾选。
+4. 点击「查看同步差异」，核对拍摄日期、通告绑定和按日人员，再确认同步。拍摄日期以所选的已确认或已完成通告为准。同日通告只算一个拍摄日，隔天安排保留间隔。日期相同则沿用原拍摄节点，按日导入的人员与手填名单一起显示。
 
 后续从同一项目打开「核对并同步 ST 通告」，已有通告会按原 ID 找回，包括改到新日期的通告。解除 ST 同步绑定会保留已记录的排期和人员。ST 主动发起同步所需的字段和验收用例见[给 ST 项目的对接提示词](docs/PLAN_B_ST_SYNC_PROMPT.md)。
 
 **导入指定日期的人员**
 
-在项目详情打开「项目实施人员 → 从通告导入人员」，选择日期，读取并核对当天通告后点击「确认导入当天人员」。只需记录通告来源时，可以从「关联通告」进入并选择「仅保存关联」。人员会在确认导入后写入当前项目的「按日人员名单」。
+在项目详情打开「项目实施人员 → 从通告导入人员」，选择日期，读取并核对当天通告后点击「确认导入当天人员」。只需记录通告来源时，可以从「关联通告」进入并选择「仅保存关联」。人员会在确认导入后写入当前项目的「按日人员名单」。已确认或已完成通告的「老刀出镜」在对应日期显示红点，可在工作台日历、内部连续时间轴和单项目日历 PNG 中查看。
+
+进入项目编辑页的「项目日历」，点击「导出单项目日历」。可调整日期范围、选择周历或月历、在新页预览或下载 PNG。图片包含当前项目的发片日期、发布平台、横竖屏、角色名单、制作节点及实际日期占用。
 
 ## 标准制作流程
 
@@ -308,8 +311,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.46`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.44 → 1.9.45 → 1.9.46`
+- 当前版本：`1.9.47`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.45 → 1.9.46 → 1.9.47`
 
 ## 检查与发布
 

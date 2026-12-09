@@ -78,3 +78,41 @@ test('识别历史通告并保护项目延期或其他来源的绑定', () => {
     assigned, source, [notice('a', first)]), { status: 409 });
   assert.throws(() => buildPlan(topic, assigned, 'https://other.example.test', [notice('a', first)]), { status: 409 });
 });
+
+test('老刀出镜采用已确认通告的严格布尔字段并保留未知状态', () => {
+  const normalize = (laodao, status = '已确认') => Staff.normalizeNotice({ id: 'notice', status, laodao }, source, first);
+  assert.equal(normalize(true).laodao, true);
+  assert.equal(normalize(false, '已完成').laodao, false);
+  for (const [flag, status] of [['true', '已确认'], [true, '待确认'], [true, '取消'], [undefined, '已确认']]) {
+    assert.equal(Object.hasOwn(normalize(flag, status), 'laodao'), false);
+  }
+  const topic = { ...makeTopic(), canboxImport: { sourceUrl: source, sourceRefs: ['notice:a'], laodao: true, dates: [first] } };
+  assert.deepEqual(Staff.appearanceDates(topic, assigned.projects.topic), []);
+  const unknown = buildPlan(topic, assigned, source, [notice('a', first)]);
+  assert.equal(unknown.topic.canboxImport.laodao, true);
+  assert.deepEqual(unknown.appearanceChanges, []);
+  assert.deepEqual(Staff.appearanceDates(unknown.topic, unknown.staff.projects.topic), []);
+  const explicitlyFalse = buildPlan(unknown.topic, unknown.staff, source, [{ ...notice('a', first), laodao: false }]);
+  assert.equal(explicitlyFalse.topic.canboxImport.laodao, undefined);
+  assert.equal(explicitlyFalse.topic.canboxImport.syncNotices[0].laodao, false);
+  assert.equal(explicitlyFalse.appearanceChanged, true);
+});
+
+test('按通告 ID 更新出镜日期，聚合多条来源并撤下明确取消的标记', () => {
+  const appear = (id, date) => ({ ...notice(id, date), laodao: true });
+  const firstPlan = buildPlan(makeTopic(), assigned, source, [appear('a', first), appear('b', first), notice('c', second)]);
+  assert.deepEqual(Staff.appearanceDates(firstPlan.topic, firstPlan.staff.projects.topic), [first]);
+  assert.deepEqual(firstPlan.appearanceChanges.map(({ noticeId, before, after }) => [noticeId, before, after]),
+    [['a', '', first], ['b', '', first]]);
+  const unverified = buildPlan(firstPlan.topic, firstPlan.staff, source, [notice('a', first), appear('b', first), notice('c', second)]);
+  assert.deepEqual(unverified.appearanceChanges, [{ noticeId: 'a', label: '通告 a', before: first, after: '', unverified: true }]);
+  assert.deepEqual(Staff.appearanceDates(unverified.topic, unverified.staff.projects.topic), [first]);
+  const moved = buildPlan(firstPlan.topic, firstPlan.staff, source,
+    [appear('a', later), { ...notice('b', first), laodao: false }, notice('c', second)]);
+  assert.deepEqual(Staff.appearanceDates(moved.topic, moved.staff.projects.topic), [later]);
+  assert.deepEqual(moved.appearanceChanges.map(({ noticeId, before, after }) => [noticeId, before, after]),
+    [['b', first, ''], ['a', first, later]]);
+  const removed = buildPlan(moved.topic, moved.staff, source, [notice('c', second)]);
+  assert.deepEqual(Staff.appearanceDates(removed.topic, removed.staff.projects.topic), []);
+  assert.deepEqual(removed.appearanceChanges.map(({ noticeId, before, after }) => [noticeId, before, after]), [['a', later, '']]);
+});

@@ -57,6 +57,30 @@ globalThis.PocketStSync = (() => {
     return target;
   }
 
+  function defaultRange(project) {
+    const shoot = project.productionSteps?.find(step => step.key === 'shoot');
+    const ranges = PocketSchedule.ranges(shoot);
+    if (!ranges.length) {
+      const hasPublishDate = PocketSchedule.validDate(project.publishDate);
+      const anchor = hasPublishDate ? project.publishDate : PocketWorkflow.day(project);
+      return {
+        from: PocketSchedule.addDays(anchor, hasPublishDate ? -30 : -7),
+        to: PocketSchedule.addDays(anchor, hasPublishDate ? 7 : 30)
+      };
+    }
+    const first = ranges[0].start;
+    const last = ranges.reduce((end, range) => range.end > end ? range.end : end, first);
+    const limit = PocketSchedule.addDays(first, 365);
+    if (last > limit) return { from: first, to: limit, rangeTruncated: true };
+
+    const startWithMargin = PocketSchedule.addDays(first, -7);
+    const earliestAllowed = PocketSchedule.addDays(last, -365);
+    const from = startWithMargin < earliestAllowed ? earliestAllowed : startWithMargin;
+    const endWithMargin = PocketSchedule.addDays(last, 30);
+    const latestAllowed = PocketSchedule.addDays(from, 365);
+    return { from, to: endWithMargin < latestAllowed ? endWithMargin : latestAllowed };
+  }
+
   function open(mode, button) {
     if (!options || dialog().open) return;
     trigger = button;
@@ -73,14 +97,9 @@ globalThis.PocketStSync = (() => {
         dialog().showModal();
         return;
       }
-      const shoot = project.productionSteps.find(step => step.key === 'shoot');
-      const today = PocketWorkflow.day(project);
-      const first = shoot && PocketSchedule.ranges(shoot)[0]?.start;
-      const anchor = first || today;
       current = {
-        project, mode, connection, password: connection.password || '',
-        from: PocketSchedule.addDays(anchor, -7), to: PocketSchedule.addDays(anchor, 30),
-        notices: new Map(), selected: new Map(), loaded: false, filter: ''
+        project, mode, connection, password: connection.password || '', ...defaultRange(project),
+        notices: new Map(), recommendations: [], selected: new Map(), loaded: false, filter: '', selectionMode: 'smart'
       };
     }
     render();
@@ -120,51 +139,92 @@ globalThis.PocketStSync = (() => {
     return labels.length ? `<span class="st-sync-people">${escape(labels.join(' · '))}</span>` : '';
   }
 
-  function dateCards() {
+  function filteredNotices() {
     const query = current.filter.toLocaleLowerCase();
-    const visible = [...current.notices.values()].filter(notice => {
+    return [...current.notices.values()].filter(notice => {
       const fields = [notice.label, notice.projectCode, notice.location, notice.date];
       return fields.some(value => String(value || '').toLocaleLowerCase().includes(query));
     });
+  }
+
+  function noticeCard(notice, smart) {
+    const isSelected = current.selected.has(notice.id);
+    const meta = [[notice.startTime, notice.endTime].filter(Boolean).join('–'), notice.location,
+      notice.projectCode].filter(Boolean).join(' · ');
+    const reasons = smart ? notice.matchReasons : [];
+    const warnings = notice.matchWarnings;
+    const match = notice.match === 'bound' && !reasons?.includes('本项目已绑定') ? '已关联'
+      : notice.match === 'project-code' && !reasons?.includes('项目号一致') ? '项目号匹配' : '';
+    return `<label class="st-sync-notice">
+      <input type="checkbox" data-st-sync-notice="${escape(notice.id)}" ${isSelected ? 'checked' : ''}
+        ${!notice.selectable && !isSelected ? 'disabled' : ''}>
+      <span class="st-sync-notice-content">
+        <span class="st-sync-notice-heading"><strong>${escape(notice.label)}</strong>
+          <span class="st-sync-badge${notice.selectable ? ' st-sync-badge--ready' : ''}">${escape(notice.unavailableReason || statusLabel(notice))}</span>
+          ${match ? `<span class="st-sync-badge">${match}</span>` : ''}
+          ${notice.laodao === true && PocketSchedule.confirmedNotice(notice) ? '<span class="st-sync-badge">老刀出镜</span>' : ''}
+        </span>
+        ${meta ? `<span class="st-sync-notice-meta">${escape(meta)}</span>` : ''}
+        ${roleSummary(notice)}
+        ${reasons?.length ? `<span class="st-sync-match-reasons">${escape(reasons.join(' · '))}</span>` : ''}
+        ${warnings?.length ? `<span class="st-sync-match-warnings">${escape(warnings.join(' · '))}</span>` : ''}
+        ${!notice.selectable && isSelected ? '<span class="st-sync-notice-meta" data-st-sync-unavailable>需要核对来源，或取消勾选后才能预览同步。</span>' : ''}
+      </span>
+    </label>`;
+  }
+
+  function dateCards(notices, smart) {
     const days = new Map();
-    for (const notice of visible) {
+    for (const notice of notices) {
       if (!days.has(notice.date)) days.set(notice.date, []);
       days.get(notice.date).push(notice);
     }
-    if (!days.size) return `<p class="st-sync-empty">${current.filter ? '没有匹配搜索条件的通告。' : '所选日期内没有通告。可以调整起止日期后再读取。'}</p>`;
-    return [...days].sort(([first], [second]) => first.localeCompare(second)).map(([date, notices]) => {
-      const cards = notices.map(notice => {
-        const isSelected = current.selected.has(notice.id);
-        const meta = [[notice.startTime, notice.endTime].filter(Boolean).join('–'), notice.location,
-          notice.projectCode].filter(Boolean).join(' · ');
-        const match = notice.match === 'bound' ? '已关联' : notice.match === 'project-code' ? '项目号匹配' : '';
-        return `<label class="st-sync-notice">
-          <input type="checkbox" data-st-sync-notice="${escape(notice.id)}" ${isSelected ? 'checked' : ''}
-            ${!notice.selectable && !isSelected ? 'disabled' : ''}>
-          <span class="st-sync-notice-content">
-            <span class="st-sync-notice-heading"><strong>${escape(notice.label)}</strong>
-              <span class="st-sync-badge${notice.selectable ? ' st-sync-badge--ready' : ''}">${escape(notice.unavailableReason || statusLabel(notice))}</span>
-              ${match ? `<span class="st-sync-badge">${match}</span>` : ''}
-            </span>
-            ${meta ? `<span class="st-sync-notice-meta">${escape(meta)}</span>` : ''}
-            ${roleSummary(notice)}
-            ${!notice.selectable && isSelected ? '<span class="st-sync-notice-meta">需要核对来源，或取消勾选后才能预览同步。</span>' : ''}
-          </span>
-        </label>`;
-      });
+    const dayHeading = smart ? 'h4' : 'h3';
+    const pickAllLabel = current.filter ? '全选当天筛选到的通告' : '全选当天可用通告';
+    return [...days].sort(([first], [second]) => first.localeCompare(second)).map(([date, dayNotices]) => {
+      const canPick = dayNotices.some(notice => notice.selectable);
       return `<section class="st-sync-day" aria-label="${escape(dayLabel(date))}">
-        <header><h3>${escape(dayLabel(date))}</h3>
-          <label class="st-sync-day-select"><input type="checkbox" data-st-sync-day="${escape(date)}"
-            ${notices.some(notice => notice.selectable) ? '' : 'disabled'}>${query ? '全选当天匹配的通告' : '全选当天可用通告'}</label>
+        <header><${dayHeading}>${escape(dayLabel(date))}</${dayHeading}>
+          ${smart ? '' : `<label class="st-sync-day-select"><input type="checkbox" data-st-sync-day="${escape(date)}"
+            ${canPick ? '' : 'disabled'}>${pickAllLabel}</label>`}
         </header>
-        <div class="st-sync-day-notices">${cards.join('')}</div>
+        <div class="st-sync-day-notices">${dayNotices.map(notice => noticeCard(notice, smart)).join('')}</div>
+      </section>`;
+    }).join('');
+  }
+
+  function dateNoticeCount(notices) {
+    const dates = new Set(notices.map(notice => notice.date).filter(PocketSchedule.validDate));
+    return `${notices.length} 条通告 · ${dates.size} 个拍摄日`;
+  }
+
+  function recommendationCards(visible) {
+    const byId = new Map(visible.map(notice => [notice.id, notice]));
+    return current.recommendations.map(group => {
+      const notices = group.noticeIds.map(id => byId.get(id)).filter(Boolean);
+      if (!notices.length) return '';
+      const selectable = notices.filter(notice => notice.selectable);
+      const selectableDays = new Set(selectable.map(notice => notice.date).filter(PocketSchedule.validDate)).size;
+      return `<section class="st-sync-recommendation" aria-label="${escape([group.label, group.projectCode].filter(Boolean).join(' · '))}">
+        <header class="st-sync-recommendation-header">
+          <div>
+            <h3>${escape(group.label)}${group.reviewRequired ? ' <span class="st-sync-badge st-sync-badge--review">需核对</span>' : ''}</h3>
+            <p class="st-sync-notice-meta">${escape([group.projectCode, `${notices.length} 条通告`,
+              `可选 ${selectableDays} 个拍摄日`].filter(Boolean).join(' · '))}</p>
+          </div>
+          ${!group.reviewRequired && selectable.length ? `<button type="button" class="editor-button"
+            data-st-sync-action="select-group">${current.filter ? '选中本组筛选结果' : '选择这组通告'}</button>` : ''}
+        </header>
+        ${group.reviewRequired ? '<p class="st-sync-review-note">请核对下列原因后逐条选择。</p>' : ''}
+        <div class="st-sync-grid">${dateCards(notices, true)}</div>
       </section>`;
     }).join('');
   }
 
   function selectionView() {
-    const { project, from, to, loaded, password, filter, connection } = current;
-    const readPeriod = current.readFrom === current.readTo ? current.readFrom : current.readFrom + ' 至 ' + current.readTo;
+    const { project, from, to, loaded, password, filter, connection, selectionMode } = current;
+    const readEnd = current.readFrom?.slice(0, 4) === current.readTo?.slice(0, 4) ? current.readTo?.slice(5) : current.readTo;
+    const readPeriod = current.readFrom === current.readTo ? current.readFrom : current.readFrom + ' 至 ' + readEnd;
     const savedUrl = connection.url
       ? `<span class="st-sync-source">${escape(connection.url)}</span>`
       : '<span class="workflow-help">请先填写 ST 服务地址。</span>';
@@ -175,6 +235,7 @@ globalThis.PocketStSync = (() => {
           <label class="form-field">开始日期<input class="form-control" name="from" type="date" required value="${escape(from)}"></label>
           <label class="form-field">结束日期<input class="form-control" name="to" type="date" required value="${escape(to)}"></label>
         </div>
+        ${current.rangeTruncated ? '<p class="workflow-help">拍摄跨度超过单次查询范围，可以移动日期继续勾选。</p>' : ''}
         <div class="form-actions form-actions--split st-sync-read">
           <label class="form-field">ST 访问密码（如需）<input class="form-control" name="password" type="password" autocomplete="off" value="${escape(password)}"></label>
           <button type="submit" class="editor-button" ${connection.url ? '' : 'disabled'}>读取 ST 通告</button>
@@ -182,12 +243,17 @@ globalThis.PocketStSync = (() => {
       </form>`;
     return frame('绑定 ST 通告并同步', `
       <p class="st-sync-project">${escape(project.title)}${project.projectCode ? ` <small>${escape(project.projectCode)}</small>` : ''}</p>
+      <div class="st-sync-modes" role="group" aria-label="通告选择方式">
+        <button type="button" class="editor-button" data-st-sync-mode="smart" aria-pressed="${selectionMode === 'smart'}">智能匹配</button>
+        <button type="button" class="editor-button" data-st-sync-mode="manual" aria-pressed="${selectionMode === 'manual'}">手动选择</button>
+      </div>
       ${loaded ? `<details class="st-sync-query"><summary>修改查询范围 · ${escape(readPeriod)}</summary>
         ${queryForm}</details>` : queryForm}
-      ${loaded ? `<label class="form-field st-sync-filter">筛选通告
+      <label class="form-field st-sync-filter${loaded ? ' st-sync-filter--loaded' : ''}">
+        <span>筛选通告</span>
         <input class="form-control" data-st-sync-filter type="search" value="${escape(filter)}" placeholder="项目名、项目号、日期或地点">
       </label>
-      <div id="st-sync-days" class="st-sync-grid" role="region" aria-label="按日期选择通告" tabindex="-1"></div>
+      ${loaded ? `<div id="st-sync-days" class="st-sync-results" role="region" aria-label="按日期选择通告" tabindex="-1"></div>
       <details class="st-sync-picked">
         <summary id="st-sync-selection-count" aria-live="polite"></summary>
         <div id="st-sync-selected"></div>
@@ -211,8 +277,7 @@ globalThis.PocketStSync = (() => {
     const summary = document.getElementById('st-sync-selection-count');
     if (!summary) return;
     const entries = [...current.selected.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    const days = new Set(entries.map(entry => entry.date).filter(PocketSchedule.validDate));
-    const count = `已选 ${entries.length} 条通告 · ${days.size} 个拍摄日`;
+    const count = `已选 ${dateNoticeCount(entries)}`;
     summary.textContent = count;
     document.getElementById('st-sync-preview-count').textContent = count;
     document.getElementById('st-sync-selected').innerHTML = entries.length ? entries.map(notice => `
@@ -223,11 +288,33 @@ globalThis.PocketStSync = (() => {
       </div>`).join('') : '<p class="workflow-help">从上方日期卡片勾选通告。</p>';
     const preview = dialog().querySelector('[data-st-sync-action="preview"]');
     if (preview) preview.disabled = !entries.length || entries.some(notice => !notice.selectable);
+    for (const checkbox of dialog().querySelectorAll('[data-st-sync-notice]')) {
+      const id = checkbox.dataset.stSyncNotice;
+      checkbox.checked = current.selected.has(id);
+      checkbox.disabled = !checkbox.checked && !current.notices.get(id)?.selectable;
+      if (!checkbox.checked) checkbox.closest('.st-sync-notice')?.querySelector('[data-st-sync-unavailable]')?.remove();
+    }
+    for (const button of dialog().querySelectorAll('[data-st-sync-action="select-group"]')) {
+      button.disabled = groupNotices(button).every(notice => current.selected.has(notice.id));
+    }
     updateDayChecks();
   }
 
   function renderDates() {
-    document.getElementById('st-sync-days').innerHTML = dateCards();
+    const results = document.getElementById('st-sync-days');
+    if (!results) return;
+    const visible = filteredNotices();
+    let message = '';
+    if (!visible.length) {
+      message = current.filter ? '没有符合筛选条件的通告。' : '所选日期内没有通告。可以调整起止日期后再读取。';
+    } else if (current.selectionMode === 'smart') {
+      const cards = recommendationCards(visible);
+      results.innerHTML = cards;
+      if (!cards) message = '没有符合当前条件的推荐。可以切到「手动选择」查看通告。';
+    } else {
+      results.innerHTML = `<div class="st-sync-grid">${dateCards(visible, false)}</div>`;
+    }
+    if (message) results.innerHTML = `<p class="st-sync-empty">${message}</p>`;
     updateSelections();
   }
 
@@ -280,6 +367,10 @@ globalThis.PocketStSync = (() => {
           ${(data.personnel || []).map(personnelView).join('')}
           ${!data.staffChanged && !data.bindingChanged ? '<p class="workflow-help">通告关联和按日人员一致。</p>' : ''}
         </section>
+        ${data.appearanceChanges?.length ? `<section class="st-sync-diff-block"><h3>老刀出镜</h3><ul>
+          ${data.appearanceChanges.map(({ label, before, after, unverified }) => `<li>${escape(label)} · ${escape(before && after
+            ? `改期 ${before} → ${after}` : after ? `新增 ${after}` : unverified ? `来源未提供标记，${before} 待核对` : `撤下 ${before}`)}</li>`).join('')}
+        </ul></section>` : ''}
       </form>`,
     `<button type="button" class="editor-button" data-st-sync-action="back">返回选通告</button>
      <button type="submit" form="st-sync-apply" class="editor-button primary-action">确认绑定并同步</button>`);
@@ -338,6 +429,7 @@ globalThis.PocketStSync = (() => {
     await options.prepare(current.project.id);
     const response = await request('notices', { from: current.from, to: current.to, source: current.connection.url });
     current.notices = new Map(response.notices.map(notice => [notice.id, notice]));
+    current.recommendations = Array.isArray(response.recommendations) ? response.recommendations : [];
     current.loadedSource = response.source;
     current.readFrom = current.from;
     current.readTo = current.to;
@@ -399,6 +491,7 @@ globalThis.PocketStSync = (() => {
       const next = options.getConnection();
       if (current.connection.url !== next.url) {
         current.notices.clear();
+        current.recommendations = [];
         current.selected.clear();
         current.loaded = false;
       }
@@ -414,6 +507,20 @@ globalThis.PocketStSync = (() => {
     else current.selected.delete(notice.id);
   }
 
+  function groupNotices(button) {
+    const group = button.closest('.st-sync-recommendation');
+    return [...group.querySelectorAll('[data-st-sync-notice]')]
+      .map(input => current.notices.get(input.dataset.stSyncNotice)).filter(notice => notice?.selectable);
+  }
+
+  function changeSelectionMode(mode) {
+    current.selectionMode = mode;
+    for (const button of dialog().querySelectorAll('[data-st-sync-mode]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.stSyncMode === mode));
+    }
+    renderDates();
+  }
+
   async function disconnect() {
     const id = current.project.id;
     const topic = await options.prepare(id);
@@ -425,8 +532,11 @@ globalThis.PocketStSync = (() => {
   document.addEventListener('click', event => {
     const entry = event.target.closest('[data-st-sync-open]');
     if (entry) return open(entry.dataset.stSyncOpen, entry);
+    if (!current || current.busy) return;
+    const mode = event.target.closest('[data-st-sync-mode]');
+    if (mode) return changeSelectionMode(mode.dataset.stSyncMode);
     const button = event.target.closest('[data-st-sync-action]');
-    if (!button || !current || current.busy) return;
+    if (!button) return;
     switch (button.dataset.stSyncAction) {
       case 'close': return dialog().close();
       case 'disconnect': return busy('正在解除 ST 通告绑定…', disconnect);
@@ -442,16 +552,15 @@ globalThis.PocketStSync = (() => {
         return render();
       case 'remove': {
         current.selected.delete(button.dataset.notice);
-        const checkbox = [...dialog().querySelectorAll('[data-st-sync-notice]')]
-          .find(input => input.dataset.stSyncNotice === button.dataset.notice);
-        if (checkbox) {
-          checkbox.checked = false;
-          checkbox.disabled = !current.notices.get(button.dataset.notice)?.selectable;
-        }
         updateSelections();
         document.getElementById('st-sync-selection-count').focus();
         return;
       }
+      case 'select-group':
+        for (const notice of groupNotices(button)) select(notice, true);
+        updateSelections();
+        if (button.disabled) document.getElementById('st-sync-days').focus({ preventScroll: true });
+        return;
       case 'preview': return busy('正在核对日期和人员…', preview);
     }
   });
@@ -472,14 +581,11 @@ globalThis.PocketStSync = (() => {
     if (target.dataset.stSyncNotice) {
       const notice = current.notices.get(target.dataset.stSyncNotice);
       select(notice, target.checked);
-      if (!target.checked) target.disabled = !notice.selectable;
       updateSelections();
     } else if (target.dataset.stSyncDay) {
       for (const checkbox of target.closest('.st-sync-day').querySelectorAll('[data-st-sync-notice]')) {
         const notice = current.notices.get(checkbox.dataset.stSyncNotice);
-        if (!notice.selectable) continue;
-        checkbox.checked = target.checked;
-        select(notice, target.checked);
+        if (notice.selectable) select(notice, target.checked);
       }
       updateSelections();
     }
@@ -514,7 +620,8 @@ globalThis.PocketStSync = (() => {
         <ul class="st-sync-bound-list">${notices.map(notice => `<li>
           <strong>${escape(dayLabel(notice.date))} · ${escape(notice.label)}</strong>
           <span class="workflow-help">${escape([[notice.startTime, notice.endTime].filter(Boolean).join('–'),
-            notice.location, statusLabel(notice)].filter(Boolean).join(' · '))}</span>
+            notice.location, statusLabel(notice), notice.laodao === true && PocketSchedule.confirmedNotice(notice) ? '老刀出镜' : '']
+            .filter(Boolean).join(' · '))}</span>
         </li>`).join('')}</ul>
         <button type="button" class="editor-button" data-st-sync-open="disconnect" data-project="${escape(project.id)}"
           aria-haspopup="dialog">解除 ST 通告绑定</button>

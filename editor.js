@@ -1,4 +1,8 @@
 // Project-first editing UI; every mutation still uses the existing save queue.
+function ganttAppearanceLegend() {
+  return '<span class="gantt-appearance-legend"><span class="gantt-appearance-dot" aria-hidden="true"></span>老刀出镜</span>';
+}
+
 function workflowDialog(id) {
   let dialog=document.getElementById(id);
   if(!dialog){dialog=document.createElement('dialog');dialog.id=id;dialog.className='workflow-review form-dialog';document.body.appendChild(dialog);}
@@ -262,9 +266,14 @@ function projectEditorHtml(t) {
 
   ${typeof PocketStaffUI==='object'?PocketStaffUI.projectHtml(t):''}
   <section class="editor-calendar-section">
-    <div class="editor-section-head"><h3>项目日历</h3><button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
+    <div class="editor-section-head"><h3>项目日历</h3>
+      ${deferred?'':`<button type="button" class="editor-button primary-action" data-schedule-image-export data-schedule-image-summary
+        data-schedule-image-layout="calendar-month" data-schedule-image-project="${escapeHtml(t.id)}" aria-haspopup="dialog"
+        aria-controls="export-image-dialog">导出单项目日历</button>`}
+      <button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
+    ${ganttAppearanceLegend()}
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
       ${!stSync && !deferred
         ? `<button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>` : ''}
