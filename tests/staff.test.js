@@ -8,7 +8,9 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const Staff = require('../staff-model');
+const Schedule = require('../schedule');
 
 const day = '2026-12-12';
 const nextDay = '2026-12-13';
@@ -328,4 +330,52 @@ test('备份恢复带走人员档案和旧字段，旧快照保留现有人名�
   bad.settings.staff.projects.alpha.team = { director: ['missing-id'] };
   assert.equal((await request('/api/data', 'POST', bad)).status, 400);
   assert.deepEqual((await request('/api/staff')).body, restored);
+});
+
+test('同日通告按来源分别显示岗位和姓名，兼容手动安排、汇总名单和历史来源', async () => {
+  const state = Staff.normalize();
+  const source = 'https://planb.example.test';
+  let personId = 0;
+  const freshId = () => `person_${++personId}`;
+  const importNotice = (date, row) => Staff.applyNotice(state, 'alpha',
+    Staff.normalizeNotice({ name: '拍摄通告', status: '已确认', ...row }, source, date), 'import', {}, freshId);
+
+  importNotice(day, { id: 'crewB', director: '陈导', startTime: '13:00' });
+  importNotice(day, { id: 'crewA', director: '王导、刘导', startTime: '08:00', endTime: '12:00', location: 'A 棚' });
+  importNotice(day, { id: 'crewC', director: '周导', startTime: '13:00' });
+  importNotice(nextDay, { id: 'crewD', director: '第四组导演' });
+  Staff.setAssignments(state, 'alpha', day, { director: [state.people[0].id] }, [], freshId);
+
+  const topic = { id: 'alpha', canboxImport: { sourceUrl: source,
+    syncNotices: [{ id: 'crewA', date: day }, { id: 'crewD', date: nextDay, startTime: '09:00', location: 'B 棚' }] } };
+  const data = { ...Staff.normalize(JSON.parse(JSON.stringify(state))), roles: Staff.roles, legacyRoles: Staff.legacyRoles };
+  const savedNotice = data.projects.alpha.days[day].imports.find(item => item.noticeId === 'crewA');
+  assert.deepEqual([savedNotice.startTime, savedNotice.endTime, savedNotice.location], ['08:00', '12:00', 'A 棚']);
+  data.projects.alpha.bindings = data.projects.alpha.bindings.filter(item => item.noticeId !== 'crewC');
+
+  const target = { dataset: { staffProject: 'alpha' }, querySelector: () => null };
+  const context = vm.createContext({ PocketSchedule: Schedule, fetch: async () => ({ ok: true, json: async () => data }),
+    CustomEvent: class {}, document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => target } });
+  vm.runInContext(await fs.readFile(path.resolve(__dirname, '../staff-ui.js'), 'utf8'), context);
+  const staffUI = context.PocketStaffUI;
+  staffUI.init({ getProject: () => topic });
+  await staffUI.load();
+  const staffForDate = structuredClone(staffUI.projectStaff('alpha', day, day));
+  assert.deepEqual(staffForDate.days.map(item => item.date), [day]);
+  assert.deepEqual(staffForDate.days[0].roles[0].people, ['陈导', '王导', '刘导', '周导']);
+  assert.deepEqual(staffForDate.days[0].groups.map(group => [group.label, group.roles[0].people]), [
+    ['拍摄通告 · 08:00–12:00 · A 棚', ['王导', '刘导']],
+    ['拍摄通告 · 13:00 · 通告 1', ['陈导']],
+    ['拍摄通告 · 13:00 · 通告 2', ['周导']],
+    ['手动安排', ['陈导']]
+  ]);
+  assert.equal(staffUI.projectStaff('alpha', nextDay, nextDay).days[0].groups[0].label, '拍摄通告 · 09:00 · B 棚');
+  assert.doesNotMatch(staffUI.projectHtml(topic), /关联通告|从通告导入人员/);
+  assert.equal(typeof staffUI.openPersonnelImport, 'function');
+  staffUI.renderProject('alpha');
+  assert.match(target.innerHTML, /<dt>导演<\/dt><dd>王导<\/dd><\/div><div><dt>导演<\/dt><dd>刘导<\/dd>/);
+  assert.match(target.innerHTML, /历史人员通告来源 · 1 条/);
+  assert.match(target.innerHTML, /data-notice="crewB">核对并更新人员/);
+  assert.doesNotMatch(target.innerHTML, /data-notice="crew[ACD]"/);
+  await staffUI.load();
 });

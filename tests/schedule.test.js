@@ -75,10 +75,21 @@ test('新建先输入名称，打开和取消不写入空项目，提交后默�
 });
 test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节点前，管理操作在末尾',()=>{
   const a=app();const html=a.run('projectEditorHtml(appState.topics[0])');
-  assert(html.indexOf('项目设置')<html.indexOf('项目日历'));assert(html.indexOf('项目日历')<html.indexOf('制作节点'));
+  const calendarHeading = html.indexOf('<h3>项目日历</h3>');
+  assert(html.indexOf('项目设置')<calendarHeading);assert(calendarHeading<html.indexOf('制作节点'));
   assert(html.indexOf('制作节点')<html.indexOf('项目管理'));assert(!html.includes('id="topic-publish"'));
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');
+});
+test('单项目日历 PNG 使用页首的项目入口，延期时隐藏', () => {
+  const a = app();
+  const editor = () => a.run('projectEditorHtml(appState.topics[0])');
+  const html = editor();
+  const headerActions = html.slice(html.indexOf('class="editor-top-actions"'), html.indexOf('class="editor-project-heading"'));
+  assert.match(headerActions, /data-schedule-image-summary\s+data-schedule-image-layout="calendar-month" data-schedule-image-project="test"/);
+  assert.equal((html.match(/导出单项目日历/g) || []).length, 1);
+  a.run("appState.topics[0].projectDeferred = { at: '2026-12-07T00:00:00.000Z', reason: '' }");
+  assert.doesNotMatch(editor(), /导出单项目日历/);
 });
 test('工作台排期表沿用列表筛选，项目编辑只导出当前项目，延期项目排除', () => {
   const a = app();
@@ -1039,4 +1050,44 @@ test('服务器再次调整被移动的同一节点后，撤销保留服务器�
   a.run("undoSchedule('test')");
   assert.deepEqual(a.data().productionSteps[2], remote.productionSteps[2]);
   assert.equal(a.run('_dirtyTopics.size'), 0);
+});
+
+test('鼠标和触屏的节点排序只移动自加节点，顺序同时变化会取消拖放', () => {
+  const a = app();
+  a.run("currentView='edit'; appState.topics[0].productionSteps.splice(1,0,{key:'legacy_review',name:'旧审片'});");
+  const before = a.data();
+  assert.doesNotMatch(a.run("editorStepHtml(appState.topics[0],appState.topics[0].productionSteps[0])"), /class="node-grip"/);
+  assert.doesNotMatch(a.run("editorStepHtml(appState.topics[0],appState.topics[0].productionSteps[1])"), /class="node-grip"/);
+  assert.match(a.run("editorStepHtml(appState.topics[0],appState.topics[0].productionSteps[4])"), /onpointerdown="startNodeDrag/);
+
+  const classes = () => ({add() {}, remove() {}, toggle() {}});
+  const bounds = (top, bottom) => ({top, bottom, left: 0, right: 400, height: bottom - top});
+  const list = {classList: classes(), getBoundingClientRect: () => bounds(0, 600)};
+  list.children = before.productionSteps.map((step, index) => ({
+    dataset: {nodeKey: step.key}, classList: classes(), parentElement: list,
+    getBoundingClientRect: () => bounds(index * 100, (index + 1) * 100)
+  }));
+  list.children.forEach((row, index) => { row.nextElementSibling = list.children[index + 1]; });
+  const handle = {dataset: {}, closest: () => list.children[4], setPointerCapture() {}, hasPointerCapture: () => false};
+  const event = (y, pointerType) => ({button: 0, pointerId: 1, pointerType, clientX: 10, clientY: y, currentTarget: handle, preventDefault() {}});
+  a.context.document.querySelector = () => null;
+  a.context.document.getElementById = id => id==='step-row-custom_review' ? null : a.element(id);
+  a.context.mouseStart = event(450, 'mouse');
+  a.context.mouseDrop = event(20, 'mouse');
+  a.context.touchStart = event(450, 'touch');
+  a.context.touchDrop = event(580, 'touch');
+
+  a.run("startNodeDrag(mouseStart,'test','legacy_review');");
+  assert.equal(a.run('nodeOrderDrag'), null);
+  a.run("startNodeDrag(mouseStart,'test','custom_review');moveNodeDrag(mouseDrop);dropNodeDrag(mouseDrop);");
+  const moved = a.data();
+  assert.equal(moved.productionSteps[0].key, 'custom_review');
+  const locked = topic => topic.productionSteps.filter(step => step.orderRole !== 'custom');
+  assert.deepEqual(locked(moved), locked(before));
+  assert.equal(moved.publishDate, before.publishDate);
+
+  a.run("startNodeDrag(touchStart,'test','custom_review');moveNodeDrag(touchDrop);appState.topics[0].productionSteps.push({key:'custom_other',orderRole:'custom'});dropNodeDrag(touchDrop);");
+  assert.equal(a.data().productionSteps[0].key, 'custom_review');
+  assert.equal(a.data().productionSteps.at(-1).key, 'custom_other');
+  assert.equal(a.run('nodeOrderDrag'), null);
 });

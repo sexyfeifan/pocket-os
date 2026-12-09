@@ -82,14 +82,15 @@
   function staffSections(ctx, roster, start, end, helpers, gridWidth) {
     const { wrap, fonts, colors } = helpers;
     const normalizedStaff = roles => StaffDisplay.rows({ team: (roles || []).map(row => ({ ...row, label: row.label || row.role })) });
-    const dayGroups = [];
-    for (const { date, roles } of (roster?.days || []).filter(day => day.date >= start && day.date <= end).sort((a, b) => a.date.localeCompare(b.date))) {
-      const staff = normalizedStaff(roles);
-      if (!staff.length) continue;
-      const signature = JSON.stringify(staff.map(row => [row.role, row.label, [...row.people].sort()]));
-      const previous = dayGroups.at(-1);
-      if (previous?.signature === signature && Schedule.addDays(previous.end, 1) === date) previous.end = date;
-      else dayGroups.push({ start: date, end: date, staff, signature });
+    function individualStaff(roles) {
+      const namesByRole = new Map();
+      for (const { role, label, people } of roles || []) {
+        const key = role || label;
+        const names = namesByRole.get(key) || [];
+        for (const name of people || []) if (typeof name === 'string' && name.trim()) names.push(name.trim());
+        namesByRole.set(key, names);
+      }
+      return normalizedStaff(roles).flatMap(role => namesByRole.get(role.role).map(person => ({ ...role, people: [person] })));
     }
     function staffRows(staff) {
       const columns = 4;
@@ -103,24 +104,48 @@
         const group = cells.slice(index, index + columns);
         const lines = Math.max(...group.map(cell => cell.label.length + cell.people.length));
         for (let offset = 0; offset < lines; offset += 24) {
-          const parts = group.map(cell => ({
-            color: cell.color,
-            label: cell.label.slice(offset, offset + 24),
-            people: cell.people.slice(Math.max(0, offset - cell.label.length), Math.max(0, offset + 24 - cell.label.length))
-          }));
+          const parts = group.map(cell => {
+            const label = cell.label.slice(offset, offset + 24);
+            const people = cell.people.slice(Math.max(0, offset - cell.label.length), Math.max(0, offset + 24 - cell.label.length));
+            return { color: cell.color, label: people.length && !label.length ? cell.label : label, people };
+          });
           rows.push({ staff: parts, width, color: colors.alternate,
             height: 16 + Math.max(...parts.map(cell => cell.label.length + cell.people.length)) * 19 });
         }
       }
       return rows;
     }
+    function groupHeading(label) {
+      const lines = wrap(ctx, label, gridWidth - 28, fonts.label);
+      return { lines, height: 14 + lines.length * 19 };
+    }
     const team = normalizedStaff(roster?.team);
     const sections = team.length ? [{ title: '项目班底', rows: staffRows(team) }] : [];
-    for (const group of dayGroups) {
-      const period = group.start === group.end ? group.start : `${group.start} 至 ${group.end}`;
-      sections.push({ title: period, secondary: true, rows: staffRows(group.staff) });
+    const dates = new Map();
+    for (const day of (roster?.days || []).filter(item => Schedule.validDate(item.date) && item.date >= start && item.date <= end)) {
+      const groups = (day.groups || []).flatMap(group => {
+        const staff = individualStaff(group.roles);
+        return staff.length ? [{ label: group.label?.trim() || '拍摄组', staff }] : [];
+      });
+      if (!groups.length) {
+        const staff = individualStaff(day.roles);
+        if (staff.length) groups.push({ label: '当日名单', staff });
+      }
+      if (!groups.length) continue;
+      const rows = dates.get(day.date) || [];
+      for (const { label, staff } of groups) {
+        const heading = groupHeading(label);
+        const continuation = groupHeading(`${label} · 续`);
+        const [first, ...remaining] = staffRows(staff);
+        rows.push({ ...first, staffGroup: heading, height: first.height + heading.height });
+        for (const row of remaining) rows.push({ ...row, staffGroupContinuation: continuation });
+      }
+      dates.set(day.date, rows);
     }
-    if (dayGroups.length) sections[team.length ? 1 : 0].lead = '拍摄人员';
+    for (const [date, rows] of [...dates].sort(([a], [b]) => a.localeCompare(b))) {
+      sections.push({ title: date, secondary: true, rows, staffDate: true });
+    }
+    if (dates.size) sections[team.length ? 1 : 0].lead = '拍摄人员';
     return sections;
   }
 
@@ -225,7 +250,8 @@
       const sectionHeight = heading + section.rows.reduce((sum, row) => sum + row.height, 0);
       if (blocks.length && height + sectionGap + sectionHeight > pageHeightLimit) flush();
       let block;
-      for (const row of section.rows) {
+      for (const [index, item] of section.rows.entries()) {
+        let row = item;
         if (block && height + row.height > pageHeightLimit) {
           flush();
           block = null;
@@ -233,8 +259,14 @@
         if (!block) {
           const top = height + (blocks.length ? sectionGap : 0);
           block = { ...section, rows: [], top };
+          const continuesStaffDate = section.staffDate && index > 0;
+          if (continuesStaffDate) {
+            block.title += ' · 续';
+            block.lead = undefined;
+            if (row.staffGroupContinuation) row = { ...row, staffGroup: row.staffGroupContinuation, height: row.height + row.staffGroupContinuation.height };
+          }
           blocks.push(block);
-          height = top + heading;
+          height = top + heading - (continuesStaffDate && section.lead ? sectionTitleHeight : 0);
         }
         block.rows.push(row);
         height += row.height;
@@ -299,11 +331,17 @@
             x += row.columns[column];
           });
         } else if (row.staff) {
-          fill(ctx, row.color, margin, top, gridWidth, row.height);
+          const groupHeight = row.staffGroup?.height || 0;
+          if (row.staffGroup) {
+            fill(ctx, colors.header, margin, top, gridWidth, groupHeight);
+            drawLines(ctx, row.staffGroup.lines, margin + 14, top + 7, fonts.label, colors.ink, 19);
+          }
+          const staffTop = top + groupHeight;
+          fill(ctx, row.color, margin, staffTop, gridWidth, row.height - groupHeight);
           row.staff.forEach((cell, index) => {
             const x = margin + index * row.width + 14;
-            drawLines(ctx, cell.label, x, top + 7, fonts.label, colors.ink, 19);
-            const nameY = top + 7 + cell.label.length * 19;
+            drawLines(ctx, cell.label, x, staffTop + 7, fonts.label, colors.ink, 19);
+            const nameY = staffTop + 7 + cell.label.length * 19;
             if (cell.people.length && cell.label.length) rounded(ctx, cell.color, x, nameY + 5, 6, 6, 3);
             drawLines(ctx, cell.people, x + 12, nameY, fonts.body, colors.ink, 19);
           });

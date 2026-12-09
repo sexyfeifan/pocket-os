@@ -66,6 +66,9 @@
 .staff-day { min-width: 0; padding: 10px 12px; border: 1px solid #e8e4dc; border-radius: 8px; background: #fbfaf7; }
 .staff-day-header h5 { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .staff-day-header .editor-button { padding-inline: 8px; }
+.staff-day-group { margin-block-start: 8px; padding-block-start: 7px; border-block-start: 1px solid #eee8df; }
+.staff-day-group-title { margin: 0; font-size: 13px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.staff-day-group .staff-summary { margin-block: 4px 0; }
 .staff-summary { margin: 5px 0 8px; font-size: 13px; }
 .staff-summary > div { display: grid; grid-template-columns: minmax(42px, 56px) minmax(0, 1fr); gap: 6px; padding: 3px 0; }
 .staff-summary dt { color: #70655a; }

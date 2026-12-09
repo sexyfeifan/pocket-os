@@ -2156,7 +2156,9 @@
   function renderAll() {
     // Keep the source element mounted so sync doesn't interrupt an active gesture.
     if (dragData || resizeData) { ganttRefreshPending = true; return; }
+    if (nodeOrderDrag) { nodeOrderRefreshPending = true; return; }
     ganttRefreshPending = false;
+    nodeOrderRefreshPending = false;
     renderWorkflowOverview();
     renderTopicList();
     refreshDrawerExports();
@@ -2294,9 +2296,11 @@
   }
 
   function renderEditPage() {
+    if (nodeOrderDrag) { nodeOrderRefreshPending = true; return; }
     const topic = appState.topics.find(t => t.id === selectedTopicId);
     if (!topic) { switchView('calendar'); return; }
     const sameTopic = renderedTopicId === topic.id, drafts = {}, expanded={};
+    const openNodeActionsId = sameTopic && document.querySelector('[data-node-actions-toggle][aria-expanded="true"]')?.id;
     if(sameTopic) {
       document.querySelectorAll('#edit-card-content [data-draft]').forEach(input=>drafts[input.id]=input.value);
       document.querySelectorAll('#edit-card-content details[data-remember]').forEach(d=>expanded[d.id]=d.open);
@@ -2321,6 +2325,7 @@
       }
     }
     Object.entries(expanded).forEach(([id,open])=>{const d=document.getElementById(id);if(d)d.open=open;});
+    if (openNodeActionsId) setNodeActionsOpen(document.getElementById(openNodeActionsId), true);
     document.getElementById('back-to-calendar').lastChild.textContent=workbenchReturn.view==='card'?'返回选题卡':'返回日历';
     renderedTopicId=topic.id;
     if(!ganttStartDate)initGanttRange();
@@ -2545,31 +2550,135 @@
   }
 
 
-  let draggedNode = null;
-  function stepDragStart(event, id, key) {
-    if (!event.dataTransfer) return;
-    draggedNode = { id, key };
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', key);
-    document.getElementById('step-row-' + key)?.classList.add('node-dragging');
+  function setNodeActionsOpen(button, open) {
+    if (!button) return;
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    if (!panel) return;
+    button.setAttribute('aria-expanded', String(open));
+    panel.hidden = !open;
   }
-  function stepDragOver(event, id) {
-    if (draggedNode?.id !== id) return;
+  function closeNodeActions(restoreFocus = false) {
+    const open = document.querySelector('[data-node-actions-toggle][aria-expanded="true"]');
+    if (!open) return false;
+    setNodeActionsOpen(open, false);
+    if (restoreFocus) open.focus({ preventScroll: true });
+    return true;
+  }
+  function toggleNodeActions(button) {
+    const next = button.getAttribute('aria-expanded') === 'false';
+    closeNodeActions();
+    if (next) setNodeActionsOpen(button, true);
+  }
+
+  let nodeOrderDrag = null;
+  let nodeOrderRefreshPending = false;
+  function startNodeDrag(event, topicId, key) {
+    if (event.button !== 0 || event.isPrimary === false || nodeOrderDrag) return;
+    const handle = event.currentTarget;
+    delete handle.dataset.dragged;
+    if (dragData || resizeData || _topicConflicts.has(topicId)) return;
+    const topic = appState.topics.find(t => t.id === topicId);
+    if (!PocketNodeOrder.canMove(topic?.productionSteps.find(step => step.key === key))) return;
+    const row = handle.closest('[data-node-key]');
+    if (!row) return;
+    const workspace = document.getElementById('workspace-main');
+    const scrollBox = workspace && workspace.scrollHeight > workspace.clientHeight + 1 ? workspace : document.scrollingElement;
+    nodeOrderDrag = {
+      topicId, key, handle, row, list: row.parentElement, scrollBox,
+      pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+      x: event.clientX, y: event.clientY, epoch: topic._syncEpoch,
+      order: PocketNodeOrder.keys(topic.productionSteps), active: false, frame: 0
+    };
+    handle.setPointerCapture(event.pointerId);
+  }
+  function updateNodeDropTarget(drag) {
+    const bounds = drag.list.getBoundingClientRect();
+    const rows = Array.from(drag.list.children);
+    const inList = drag.x >= bounds.left && drag.x <= bounds.right && drag.y >= bounds.top && drag.y <= bounds.bottom;
+    const target = inList ? rows.find(row => {
+      const rect = row.getBoundingClientRect();
+      return drag.y < rect.top + rect.height / 2;
+    }) : null;
+    const key = inList ? target?.dataset.nodeKey ?? null : undefined;
+    const noChange = key === drag.key || key === (drag.row.nextElementSibling?.dataset.nodeKey ?? null);
+    drag.beforeKey = noChange ? undefined : key;
+    drag.target?.classList.remove('node-drop-target');
+    drag.target = drag.beforeKey === undefined ? null : target;
+    drag.target?.classList.add('node-drop-target');
+    drag.list.classList.toggle('node-drop-last', drag.beforeKey === null);
+  }
+  function queueNodeDragScroll(drag) {
+    if (drag.frame || !drag.scrollBox) return;
+    const rect = drag.list.getBoundingClientRect();
+    if (drag.x < rect.left || drag.x > rect.right) return;
+    const edge = 48;
+    const viewport = drag.scrollBox === document.scrollingElement ? { top: 0, bottom: innerHeight } : drag.scrollBox.getBoundingClientRect();
+    const speed = drag.y < viewport.top + edge ? -Math.min(18, (viewport.top + edge - drag.y) / 3)
+      : drag.y > viewport.bottom - edge ? Math.min(18, (drag.y - viewport.bottom + edge) / 3) : 0;
+    if (!speed) return;
+    drag.frame = requestAnimationFrame(() => {
+      drag.frame = 0;
+      const previous = drag.scrollBox.scrollTop;
+      drag.scrollBox.scrollTop += speed;
+      if (drag.scrollBox.scrollTop === previous) return;
+      updateNodeDropTarget(drag);
+      queueNodeDragScroll(drag);
+    });
+  }
+  function moveNodeDrag(event) {
+    const drag = nodeOrderDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.active) {
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
+      closeNodeActions();
+      drag.active = true;
+      drag.row.classList.add('node-dragging');
+      drag.handle.dataset.dragged = 'true';
+    }
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    event.currentTarget.classList.add('node-drop-target');
+    updateNodeDropTarget(drag);
+    queueNodeDragScroll(drag);
   }
-  function stepDrop(event, id, beforeKey) {
-    if (draggedNode?.id !== id) return;
-    event.preventDefault();
-    const { key } = draggedNode;
-    stepDragEnd();
-    if (key !== beforeKey) moveStepOrder(id, key, beforeKey);
+  function finishNodeDrag(drag) {
+    nodeOrderDrag = null;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    drag.row.classList.remove('node-dragging');
+    drag.target?.classList.remove('node-drop-target');
+    drag.list.classList.remove('node-drop-last');
+    if (drag.handle.hasPointerCapture(drag.pointerId)) drag.handle.releasePointerCapture(drag.pointerId);
   }
-  function stepDragEnd() {
-    draggedNode = null;
-    document.querySelectorAll('.node-dragging,.node-drop-target').forEach(row =>
-      row.classList.remove('node-dragging', 'node-drop-target'));
+  function cancelNodeDrag(event) {
+    const drag = nodeOrderDrag;
+    if (!drag || (event && drag.pointerId !== event.pointerId)) return false;
+    finishNodeDrag(drag);
+    if (nodeOrderRefreshPending) renderAll();
+    return true;
+  }
+  function dropNodeDrag(event) {
+    const drag = nodeOrderDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.active) {
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      updateNodeDropTarget(drag);
+    }
+    finishNodeDrag(drag);
+    if (!drag.active || drag.beforeKey === undefined) {
+      if (nodeOrderRefreshPending) renderAll();
+      return;
+    }
+    const topic = appState.topics.find(t => t.id === drag.topicId);
+    if (!topic || currentView !== 'edit' || selectedTopicId !== topic.id || _topicConflicts.has(topic.id) ||
+        topic._syncEpoch !== drag.epoch || !PocketNodeOrder.sameKeys(drag.order, PocketNodeOrder.keys(topic.productionSteps)) ||
+        !PocketNodeOrder.canMove(topic.productionSteps.find(step => step.key === drag.key))) {
+      showToast('节点顺序已变化，请核对后再拖动。', 'warn');
+      renderAll();
+      return;
+    }
+    moveStepOrder(topic.id, drag.key, drag.beforeKey);
+    document.getElementById('step-row-' + drag.key)?.querySelector('.node-grip')?.focus({ preventScroll: true });
   }
 
   // ── 设置弹窗 ──
@@ -3855,12 +3964,17 @@
   });
   document.addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return;
+    if (e.key==='Escape' && (cancelNodeDrag() || closeNodeActions(true))) { e.preventDefault(); return; }
     if ((e.metaKey||e.ctrlKey) && e.key==='s') { e.preventDefault(); document.activeElement?.blur(); flushSave(); }
     const isTyping = ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable;
     if ((e.metaKey||e.ctrlKey) && e.key==='z' && !isTyping && currentView === 'edit') { e.preventDefault(); undoSchedule(selectedTopicId); }
     if (e.key==='n' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping) { e.preventDefault(); createTopic(); }
     if (e.key==='Escape') { closeSettings(); closeCategory(); closeStepPopup(); closeTmlModal(); closeCanboxImport(); closeNoteModal(); }
   });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-node-actions-toggle], .node-more-actions')) closeNodeActions();
+  });
+  window.addEventListener('blur', () => cancelNodeDrag());
 
   </script>
   <script src="/html2canvas.min.js"></script>

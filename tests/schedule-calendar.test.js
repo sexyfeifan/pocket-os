@@ -111,7 +111,7 @@ test('enhanced project calendars include the brief and mark only actual appearan
   const [page] = pages;
   const labels = labelsOf(pages);
   for (const expected of ['Pocket OS · 项目周历', '制作项目', '发布平台  抖音、小红书    ·    横竖屏  竖屏', '发片日期', '2027.01.10',
-    '项目班底', '导演', '张导', '拍摄人员', '摄影', '丁师傅、小李', '关键节点', '外景拍摄', '2027-01-04 ~ 2027-01-05', '进行中',
+    '项目班底', '导演', '张导', '拍摄人员', '当日名单', '摄影', '丁师傅', '小李', '关键节点', '外景拍摄', '2027-01-04 ~ 2027-01-05', '进行中',
     '待审片', '未安排', '未设置日期', '老刀出镜']) assert(labels.includes(expected), expected);
   assert.equal(page.width, 1860);
   const heading = value => page.labels.find(label => label.value === value);
@@ -132,7 +132,7 @@ test('enhanced project calendars include the brief and mark only actual appearan
   }
 });
 
-test('project staff merges consecutive identical rosters while respecting gaps and changes', async () => {
+test('legacy daily personnel keeps every roster date separate and skips empty or out-of-range dates', async () => {
   const base = [{ role: 'director', label: '导演', people: ['张导'] }, { role: 'production', label: '制片', people: ['小李', '小赵'] }];
   const byDate = [
     ['2027-01-04', base],
@@ -145,11 +145,30 @@ test('project staff merges consecutive identical rosters while respecting gaps a
   const pages = await record({ start: '2027-01-04', end: '2027-01-10', topics: [topic],
     summary: { appearanceDates: [], personnel: { days: byDate.map(([date, roles]) => ({ date, roles })) } } });
   const labels = labelsOf(pages);
-  assert.equal(labels.filter(label => label === '张导').length, 2);
+  assert.equal(labels.filter(label => label === '张导').length, 3);
   assert.equal(labels.filter(label => label === '王导').length, 1);
-  for (const date of ['2027-01-04 至 2027-01-05', '2027-01-07', '2027-01-08']) assert(labels.includes(date));
+  for (const date of ['2027-01-04', '2027-01-05', '2027-01-07', '2027-01-08']) assert.equal(labels.filter(label => label === date).length, 1);
+  assert(!labels.includes('2027-01-04 至 2027-01-05'));
   assert(!labels.includes('2027-01-09'));
   assert(!labels.includes('2027-01-11'));
+});
+
+test('dated notice groups keep individual role and name entries under a single date heading', async () => {
+  const cameras = people => [{ role: 'photographer', label: '摄影', people }];
+  const date = '2027-01-05';
+  const pages = await record({ start: '2027-01-04', end: '2027-01-10', topics: [topic],
+    summary: { personnel: { days: [
+      { date, roles: cameras(['汇总名单']), groups: [
+        { label: '甲组通告', roles: cameras(['冯晓', '苏越']) }, { label: '乙组通告', roles: cameras(['周含', '周含']) },
+        { label: '空组', roles: [] }
+      ] },
+      { date, groups: [{ label: '手动安排', roles: cameras(['叶明']) }] }
+    ] } } });
+  const labels = labelsOf(pages);
+  assert.deepEqual(labels.slice(labels.indexOf(date)), [date,
+    '甲组通告', '摄影', '冯晓', '摄影', '苏越', '乙组通告', '摄影', '周含', '摄影', '周含', '手动安排', '摄影', '叶明']);
+  assert.equal(labels.filter(label => label === date).length, 1);
+  assert.equal(pages.flatMap(page => page.shapes).filter(shape => shape.radius === 3).length, 5);
 });
 
 test('enhanced calendars paginate long staff briefs without dropping later dates', async () => {
@@ -161,5 +180,24 @@ test('enhanced calendars paginate long staff briefs without dropping later dates
   const labels = labelsOf(pages);
   for (const day of days) assert.equal(labels.filter(label => label === day.date).length, 1, day.date);
   for (const date of ['01/01', '01/15', '01/31']) assert(labels.includes(date));
+  assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
+});
+
+test('one large notice group carries the date and group continuation without dropping people', async () => {
+  const firstDay = '2027-01-05';
+  const secondDay = '2027-01-06';
+  const people = Array.from({ length: 240 }, (_, index) => '摄影成员' + index);
+  const pages = await record({ start: '2027-01-04', end: '2027-01-10', topics: [topic],
+    summary: { personnel: { days: [
+      { date: firstDay, groups: [{ label: '外景拍摄组', roles: [{ role: 'photographer', label: '摄影', people }] }] },
+      { date: secondDay, groups: [{ label: '棚内拍摄组', roles: [{ role: 'photographer', label: '摄影', people: ['棚内成员'] }] }] }
+    ] } } });
+  const labels = labelsOf(pages);
+  assert.equal(labels.filter(label => label === firstDay).length, 1);
+  assert.equal(labels.filter(label => label === secondDay).length, 1);
+  assert(labels.includes(`${firstDay} · 续`));
+  assert(labels.includes('外景拍摄组 · 续'));
+  assert.deepEqual(labels.filter(label => label.startsWith('摄影成员')), people);
+  assert(labels.indexOf(secondDay) > labels.indexOf(people.at(-1)));
   assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
 });

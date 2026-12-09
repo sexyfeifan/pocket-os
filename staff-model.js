@@ -41,6 +41,11 @@ const short = (value, max = 200) => typeof value === 'string' ? value.trim().sli
 const noticeKey = ({ source, noticeId, date }) => JSON.stringify([source, noticeId, date]);
 const appearanceFlag = value => typeof value?.laodao === 'boolean' ? { laodao: value.laodao } : {};
 
+function noticeDetails(value) {
+  const startTime = short(value.startTime, 30), endTime = short(value.endTime, 30), location = short(value.location, 300);
+  return { ...(startTime ? { startTime } : {}), ...(endTime ? { endTime } : {}), ...(location ? { location } : {}) };
+}
+
 function roleList(values = []) {
   if (!Array.isArray(values) || values.some(value => !roleKeys.has(value))) fail('工作人员岗位无效');
   return storedRoles.map(role => role.key).filter(key => values.includes(key));
@@ -61,7 +66,7 @@ function assignments(value, ids) {
 function binding(item, date = item?.date) {
   if (!isRecord(item) || !validId(item.noticeId) || !Schedule.validDate(date)) fail('通告绑定格式无效');
   return { source: sourceString(item.source), noticeId: item.noticeId, date, label: short(item.label),
-    projectCode: short(item.projectCode, 100), ...appearanceFlag(item) };
+    projectCode: short(item.projectCode, 100), ...noticeDetails(item), ...appearanceFlag(item) };
 }
 
 function normalize(value) {
@@ -211,7 +216,7 @@ function normalizeNotice(row, source, date, extraRoles) {
   }
   const notice = {
     id: noticeId, source, date, label: short(row.name ?? row.title) || '未命名通告',
-    projectCode: short(row.advertiserNo ?? row.projectCode, 100), startTime: short(row.startTime, 30),
+    projectCode: short(row.advertiserNo ?? row.projectCode, 100), startTime: '', ...noticeDetails(row),
     status: cancelled ? 'cancelled' : rawStatus, roles: people,
     ...(unavailableRoles.length ? { unavailableRoles } : {})
   };

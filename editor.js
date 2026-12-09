@@ -108,23 +108,25 @@ function editorStepHtml(t,s) {
     <div class="${key==='publish'?'':'form-grid'}">${input(r,i,'start')}${key==='publish'?'':input(r,i,'end')}</div>
     ${multi?`<button class="editor-button" onclick="deleteShootSegment('${t.id}','${key}',${i})" aria-label="移除${escapeHtml(s.name)}第${i+1}段">移除此段</button>`:''}
   </div>`).join('');
-  return `<div id="step-row-${key}" class="wf-row node-editor ${s.skipped?'node-skipped':''}"
-    ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}','${key}')">
+  return `<div id="step-row-${key}" class="wf-row node-editor ${s.skipped?'node-skipped':''}" data-node-key="${key}">
     <div class="node-heading">
-      ${movable?`<button type="button" class="node-grip" draggable="true" ondragstart="stepDragStart(event,'${t.id}','${key}')" ondragend="stepDragEnd()" onclick="openMoveNode('${t.id}','${key}')" aria-label="移动${escapeHtml(s.name)}" title="拖动调整顺序">⠿</button>`:''}
+      ${movable?`<button type="button" class="node-grip" onpointerdown="startNodeDrag(event,'${t.id}','${key}')" onpointermove="moveNodeDrag(event)" onpointerup="dropNodeDrag(event)" onpointercancel="cancelNodeDrag(event)" onlostpointercapture="cancelNodeDrag(event)" onclick="if(event.detail===0||this.dataset.dragged!=='true')openMoveNode('${t.id}','${key}')" aria-label="移动${escapeHtml(s.name)}" title="拖动调整顺序，点击选择位置">⠿</button>`:''}
       <input id="node-name-${key}" aria-label="${escapeHtml(s.name)} 节点名称" value="${escapeHtml(s.name)}" data-node-name="${key}" data-node-topic="${escapeHtml(t.id)}" data-node-baseline="${escapeHtml(s.name)}" onblur="commitEditorNodeName(this)" onkeydown="if(event.key==='Enter' && !event.isComposing)this.blur()" class="node-name">
       <span id="step-duration-${key}" class="workflow-help">${rs.length?calculateStepDuration(s)+'天':''}</span>${statusBadge(t,s)}
     </div>
     ${s.skipped?'<p class="workflow-help">不计入进度；恢复适用时保留原来的日期。</p>':`<div class="node-date-area">${W.exceptionKinds.includes(s.exception?.kind)?`<p class="node-exception">原计划仅供参考 · ${escapeHtml(s.exception.reason||'未填写原因')}。修改日期不会自动解除异常。</p>`:''}${dates}</div>`}
     <div class="node-actions">${s.skipped?'':`<button class="editor-button primary-action" onclick="toggleStepByKey('${t.id}','${key}')">${s.done?'撤回确认':'确认完成'}</button><button class="editor-button" onclick="openNodeException('${t.id}','${key}')">延期 / 暂停</button>${s.exception?`<button class="editor-button" onclick="resumeNode('${t.id}','${key}')">恢复推进</button>`:''}`}
-    <details id="node-more-${key}" data-remember class="node-more"><summary>更多</summary><div class="node-more-actions">
+      <button type="button" id="node-more-${key}" class="editor-button" data-node-actions-toggle aria-label="${escapeHtml(s.name)}的更多操作" aria-expanded="false" aria-controls="node-actions-${key}" onclick="toggleNodeActions(this)">更多</button>
+    </div>
+    <div id="node-actions-${key}" class="node-more-actions" hidden>
       ${movable?`<button class="editor-button" onclick="openMoveNode('${t.id}','${key}')">移动到…</button>`:role==='legacy'?`<button class="editor-button" onclick="classifyLegacyStep('${t.id}','${key}')">标记为我添加的节点</button>`:''}
       <button class="editor-button" onclick="setNodeSkipped('${t.id}','${key}')">${s.skipped?'恢复适用':'标为不适用'}</button>
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',-1)">前移一天</button><button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="delayStep('${t.id}','${key}',1)">后移一天</button>
       <button class="editor-button" data-needs-date ${rs.length?'':'disabled'} onclick="clearStep('${t.id}','${key}')">清空日期</button>
       ${s.orderRole==='original'?'':`<button class="editor-button danger-action" onclick="deleteStep('${t.id}','${key}')">删除节点</button>`}
       ${key==='shoot'?`<label class="form-field">新增拍摄段<input class="form-control" type="date" id="new-segment-${key}" data-draft aria-label="新增拍摄段日期"></label><button class="editor-button" onclick="addShootSegment('${t.id}','${key}')">添加拍摄段</button>`:''}
-    </div></details></div></div>`;
+    </div>
+  </div>`;
 }
 
 function topicConflictHtml(topic, conflict) {
@@ -225,6 +227,9 @@ function projectEditorHtml(t) {
   <div class="editor-top"><span>${deferred?'项目已延期':'编辑项目'}</span><div class="editor-top-actions">
     ${deferred||!t.completed?`<button type="button" class="project-defer-button" onclick="openProjectDeferral('${t.id}')">${deferred?'恢复项目':'延期项目'}</button>`:''}
     <button type="button" data-save-status onclick="flushSave()" aria-live="polite">已保存</button>
+    ${deferred?'':`<button type="button" class="editor-button project-calendar-export" data-schedule-image-export data-schedule-image-summary
+      data-schedule-image-layout="calendar-month" data-schedule-image-project="${escapeHtml(t.id)}" aria-haspopup="dialog"
+      aria-controls="export-image-dialog">导出单项目日历</button>`}
   </div></div>
   ${conflict ? topicConflictHtml(t, conflict) : ''}
   <div class="editor-project-heading">
@@ -267,9 +272,6 @@ function projectEditorHtml(t) {
   ${typeof PocketStaffUI==='object'?PocketStaffUI.projectHtml(t):''}
   <section class="editor-calendar-section">
     <div class="editor-section-head"><h3>项目日历</h3>
-      ${deferred?'':`<button type="button" class="editor-button primary-action" data-schedule-image-export data-schedule-image-summary
-        data-schedule-image-layout="calendar-month" data-schedule-image-project="${escapeHtml(t.id)}" aria-haspopup="dialog"
-        aria-controls="export-image-dialog">导出单项目日历</button>`}
       <button class="editor-button" onclick="scrollEditorCalendar('first')">首个安排</button><button class="editor-button" onclick="scrollEditorCalendar('today')">今天</button><button class="editor-button" onclick="scrollEditorCalendar('last')">最后安排</button></div>
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
@@ -277,13 +279,12 @@ function projectEditorHtml(t) {
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
       ${!stSync && !deferred
         ? `<button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>` : ''}
-      ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'导入通告人员',date:cb?.shootStart}):''}
       <button type="button" class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>
     </div>
   </section>
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
-  <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}${t.productionSteps.some(PocketNodeOrder.canMove)?`<div class="node-drop-end" ondragover="stepDragOver(event,'${t.id}')" ondragleave="this.classList.remove('node-drop-target')" ondrop="stepDrop(event,'${t.id}',null)">拖到列表末尾</div>`:''}</div>
+  <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}</div>
   <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="editor-add-node">
     <div class="form-grid">
       <label class="form-field">新工序名称<input class="form-control" id="new-step-name" data-draft aria-label="新工序名称" placeholder="例如：审片、调色"></label>
@@ -309,7 +310,6 @@ function projectEditorHtml(t) {
     ${canboxMetadata(cb)}
     <p class="workflow-help">名单以「项目实施人员」里按日期保存的记录为准。</p>
     <div class="workflow-fields">
-      ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'从已绑通告导入当天人员',date:cb.shootStart}):''}
       <button class="editor-button" onclick="importShootDates('${t.id}')">预览应用拍摄日期</button>
       <button class="editor-button" onclick="unlinkCanbox('${t.id}')">解除绑定</button>
     </div>

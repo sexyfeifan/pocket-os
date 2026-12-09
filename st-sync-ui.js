@@ -50,7 +50,7 @@ globalThis.PocketStSync = (() => {
       });
       target.addEventListener('close', () => {
         current = undefined;
-        if (trigger?.isConnected) trigger.focus();
+        if (trigger?.isConnected && !document.querySelector('dialog[open]')) trigger.focus();
       });
       document.body.append(target);
     }
@@ -243,6 +243,7 @@ globalThis.PocketStSync = (() => {
       </form>`;
     return frame('绑定 ST 通告并同步', `
       <p class="st-sync-project">${escape(project.title)}${project.projectCode ? ` <small>${escape(project.projectCode)}</small>` : ''}</p>
+      <p class="workflow-help">选择已确认或已完成的通告，核对拍摄日期和按日人员后再保存。</p>
       <div class="st-sync-modes" role="group" aria-label="通告选择方式">
         <button type="button" class="editor-button" data-st-sync-mode="smart" aria-pressed="${selectionMode === 'smart'}">智能匹配</button>
         <button type="button" class="editor-button" data-st-sync-mode="manual" aria-pressed="${selectionMode === 'manual'}">手动选择</button>
@@ -257,7 +258,12 @@ globalThis.PocketStSync = (() => {
       <details class="st-sync-picked">
         <summary id="st-sync-selection-count" aria-live="polite"></summary>
         <div id="st-sync-selected"></div>
-      </details>` : ''}`,
+      </details>` : ''}
+      <details class="st-sync-query">
+        <summary>更多通告操作</summary>
+        <p class="workflow-help">仅补录当天人员时，可保留原有拍摄排期。</p>
+        <button type="button" class="editor-button" data-st-sync-action="people-only">仅导入当天人员</button>
+      </details>`,
     loaded ? `<span id="st-sync-preview-count"></span>
       <button type="button" class="editor-button primary-action" data-st-sync-action="preview">查看同步差异</button>` : '');
   }
@@ -544,6 +550,11 @@ globalThis.PocketStSync = (() => {
         current.mode = 'settings';
         current.connection.password = current.password;
         return render();
+      case 'people-only': return busy('正在读取项目人员…', async () => {
+        const { project, from, to, password } = current;
+        await PocketStaffUI.openPersonnelImport(project.id, { date: from === to ? from : undefined, password });
+        dialog().close();
+      });
       case 'return':
         current.mode = 'selection';
         return render();

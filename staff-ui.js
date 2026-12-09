@@ -73,6 +73,8 @@ globalThis.PocketStaffUI = (() => {
 
   function projectStaff(id, from = '', to = '', data = snapshot) {
     const project = assignmentsFor(data, id);
+    const binding = lookupProject(id)?.canboxImport;
+    const syncedNotices = new Map(ids(binding?.syncNotices).map(notice => [notice.id, notice]));
     const { byId } = directoryIndex(data);
     const summarize = inputs => displayRoles(data).flatMap(({ key, label }) => {
       const members = [...new Set(inputs.flatMap(input => ids(input?.[key])))].map(personId => byId.get(personId)?.name).filter(Boolean);
@@ -81,19 +83,52 @@ globalThis.PocketStaffUI = (() => {
     const days = Object.entries(project.days || {}).sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, day]) => {
       if ((from && date < from) || (to && date > to)) return [];
       const rows = summarize([day.manual, ...(day.imports || []).map(item => item.assignments)]);
-      return rows.length ? [{ date, roles: rows }] : [];
+      if (!rows.length) return [];
+      const imported = ids(day.imports).flatMap(item => {
+        const roles = summarize([item.assignments]);
+        if (!roles.length) return [];
+        const synced = item.source === binding?.sourceUrl ? syncedNotices.get(item.noticeId) : undefined;
+        const details = synced?.date === date ? synced : {};
+        const start = item.startTime || details.startTime;
+        const end = item.endTime || details.endTime;
+        const time = start && end && start !== end ? `${start}–${end}` : start || end;
+        const label = [item.label || details.label || '通告', time, item.location || details.location].filter(Boolean).join(' · ');
+        return [{ ...item, roles, label, timeKey: start ? start.padStart(5, '0') : '99:99' }];
+      }).sort((a, b) => a.timeKey.localeCompare(b.timeKey) || a.label.localeCompare(b.label, 'zh-CN') ||
+        a.noticeId.localeCompare(b.noticeId) || a.source.localeCompare(b.source));
+      const labelCounts = new Map();
+      for (const { label } of imported) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+      const labelOrders = new Map();
+      const groups = imported.map(({ label, roles, noticeId }) => {
+        const order = (labelOrders.get(label) || 0) + 1;
+        labelOrders.set(label, order);
+        return { kind: 'notice', label: labelCounts.get(label) > 1 ? `${label} · 通告 ${order}` : label, noticeId, roles };
+      });
+      const manual = summarize([day.manual]);
+      if (manual.length) groups.push({ kind: 'manual', label: '手动安排', roles: manual });
+      return [{ date, roles: rows, groups }];
     });
     return { team: summarize([project.team]), days };
   }
 
-  function staffRows(rows) {
-    return '<dl class="staff-summary">' + rows.map(row => '<div><dt>' + esc(row.label) + '</dt><dd>' +
-      row.people.map(esc).join('、') + '</dd></div>').join('') + '</dl>';
+  function staffRows(rows, separatePeople = false) {
+    return '<dl class="staff-summary">' + rows.flatMap(row => {
+      const names = row.people.map(esc);
+      return (separatePeople ? names : [names.join('、')]).map(name =>
+        `<div><dt>${esc(row.label)}</dt><dd>${name}</dd></div>`);
+    }).join('') + '</dl>';
   }
 
-  function importButton(projectId, { label = '从通告导入人员', date = '', notice = '', source = '', primary = false } = {}) {
-    return `<button type="button" class="editor-button${primary ? ' primary-action' : ''}" data-staff="open-import"
-      data-project="${esc(projectId)}" data-date="${esc(date)}" data-notice="${esc(notice)}" data-source="${esc(source)}">${esc(label)}</button>`;
+  function staffGroups(groups) {
+    return groups.map(({ label, roles }) => `<div class="staff-day-group">
+      <p class="staff-day-group-title">${esc(label)}</p>${staffRows(roles, true)}</div>`).join('');
+  }
+
+  function legacyBindings(id) {
+    const activeBinding = lookupProject(id)?.canboxImport;
+    const managed = new Set(ids(activeBinding?.syncNotices).map(notice => notice.id));
+    return ids(assignmentsFor(snapshot, id).bindings)
+      .filter(item => !(item.source === activeBinding?.sourceUrl && managed.has(item.noticeId)));
   }
 
   function projectHtml(project) {
@@ -101,9 +136,7 @@ globalThis.PocketStaffUI = (() => {
       <div class="editor-section__header"><h3 class="editor-section__title" id="project-staff-heading">项目实施人员</h3></div>
       <div class="editor-section__content">
         <div class="staff-actions">
-          ${importButton(project.id, { primary: true })}
           <button type="button" class="editor-button" data-staff="edit-team" data-project="${esc(project.id)}">编辑项目班底</button>
-          <button type="button" class="editor-button" data-staff="open-bind" data-project="${esc(project.id)}">关联通告</button>
         </div>
         <p id="project-staff-status" class="staff-result" role="status"></p>
         <div id="project-staff-summary" data-staff-project="${esc(project.id)}"><p class="workflow-help">正在读取项目人员…</p></div>
@@ -116,32 +149,33 @@ globalThis.PocketStaffUI = (() => {
     if (target?.dataset.staffProject !== id || !snapshot) return;
     const { team, days } = projectStaff(id);
     const project = assignmentsFor(snapshot, id);
-    const bindings = project.bindings || [];
-    const appearanceDays = new Set(appearanceDates(lookupProject(id), snapshot));
+    const topic = lookupProject(id);
+    const bindings = legacyBindings(id);
+    const appearanceDays = new Set(appearanceDates(topic, snapshot));
     const teamHtml = team.length ? `<section class="staff-rosters" aria-labelledby="staff-team-heading">
       <h4 id="staff-team-heading">项目班底</h4>${staffRows(team)}</section>` : '';
     const daysHtml = days.length ? `<section class="staff-rosters" aria-labelledby="staff-dates-heading">
       <h4 id="staff-dates-heading">按日人员名单 <small>${days.length} 天</small></h4>
       <div class="staff-day-grid">${days.map(day => `<article class="staff-day" tabindex="-1" data-staff-day="${esc(day.date)}">
         <header class="staff-day-header"><h5><time datetime="${esc(day.date)}">${esc(dateWeek(day.date))}</time>${appearanceDays.has(day.date) ? ' · 老刀出镜' : ''}</h5>
-        <button type="button" class="editor-button" data-staff="edit-day" data-project="${esc(id)}" data-date="${esc(day.date)}">编辑当天</button></header>
-        ${staffRows(day.roles)}
+        <button type="button" class="editor-button" data-staff="edit-day" data-project="${esc(id)}" data-date="${esc(day.date)}">编辑手动安排</button></header>
+        ${staffGroups(day.groups)}
       </article>`).join('')}</div>
     </section>` : '';
     const linked = bindings.length ? `<details class="staff-days" data-staff-bindings${target.querySelector('[data-staff-bindings]')?.open || bindings.some(item => !bindingImport(project, item)) ? ' open' : ''}>
-      <summary>人员通告来源 · ${bindings.length} 条</summary>
+      <summary>历史人员通告来源 · ${bindings.length} 条</summary>
       ${bindings.map(item => {
         const imported = bindingImport(project, item);
         const hasPeople = imported && Object.values(imported.assignments).some(names => names.length);
         const state = hasPeople ? '已导入' : imported ? '已核对 · 无可导入人员' : '仅关联 · 等待导入名单';
         return `<div class="staff-binding"><span><strong>${esc(dateWeek(item.date))} · ${esc(item.label)}</strong><small>${state}${item.laodao === true && imported?.laodao === true ? ' · 老刀出镜' : ''}</small></span>
-          <div class="staff-actions">${importButton(id, { label: imported ? '核对并更新人员' : '导入这份通告的人员',
-            date: item.date, notice: item.noticeId, source: item.source })}
+          <div class="staff-actions"><button type="button" class="editor-button" data-staff="open-import" data-project="${esc(id)}"
+            data-source="${esc(item.source)}" data-date="${esc(item.date)}" data-notice="${esc(item.noticeId)}">${imported ? '核对并更新人员' : '导入这份通告的人员'}</button>
           <button type="button" class="editor-button" data-staff="unbind" data-project="${esc(id)}"
             data-source="${esc(item.source)}" data-date="${esc(item.date)}" data-notice="${esc(item.noticeId)}">解除关联</button></div></div>`;
       }).join('')}
     </details>` : '';
-    target.innerHTML = (teamHtml || daysHtml ? teamHtml + daysHtml : '<p class="workflow-help staff-empty">还没有保存的项目人员。可以导入通告的当日人员，或手动添加。</p>') + linked;
+    target.innerHTML = (teamHtml || daysHtml ? teamHtml + daysHtml : '<p class="workflow-help staff-empty">还没有保存的项目人员。可编辑项目班底，或在项目日历中安排当天人员。</p>') + linked;
   }
 
   function bindingImport(project, { date, noticeId, source }) {
@@ -277,28 +311,18 @@ globalThis.PocketStaffUI = (() => {
     return modalRoot().querySelector(`[data-staff-roster-role="${CSS.escape(role)}"]`);
   }
 
-  function rosterMembers(role) {
-    const imports = assignmentsFor(snapshot, modal.projectId).days?.[modal.date]?.imports || [];
-    const manual = modal.assignments[role];
-    const imported = new Set(imports.flatMap(item => ids(item.assignments?.[role])));
-    return { manual, imported };
-  }
-
   function paintRosterChips(role) {
     const row = rosterRow(role);
     const target = row.querySelector('.staff-roster-chips');
-    const { manual, imported } = rosterMembers(role);
     const { byId } = directoryIndex(snapshot);
-    const people = [...new Set([...manual, ...imported])].map(id => byId.get(id) || modal.newPeople.find(person => person.id === id)).filter(Boolean);
+    const people = modal.assignments[role].map(id => byId.get(id) || modal.newPeople.find(person => person.id === id)).filter(Boolean);
     target.hidden = !people.length;
     target.innerHTML = people.map(person => {
-      const fromNotice = imported.has(person.id);
-      const title = `${person.name}${fromNotice ? ' · 通告' : ''}`;
       const qualifier = personQualifier(person, modal.newPeople);
-      return `<span class="staff-roster-chip" title="${esc(qualifier)}"><span>${esc(title)}</span>
+      return `<span class="staff-roster-chip" title="${esc(qualifier)}"><span>${esc(person.name)}</span>
         ${sameNameCount(person, modal.newPeople) > 1 ? `<small>编号 ${esc(person.id.slice(-8))}</small>` : ''}
-        ${manual.includes(person.id) ? `<button type="button" data-staff="remove-roster-person" data-person="${esc(person.id)}"
-          aria-label="${esc(`移除${roleName(role)}的手动安排：${person.name}${qualifier ? `，${qualifier}` : ''}`)}">×</button>` : ''}</span>`;
+        <button type="button" data-staff="remove-roster-person" data-person="${esc(person.id)}"
+          aria-label="${esc(`移除${roleName(role)}的手动安排：${person.name}${qualifier ? `，${qualifier}` : ''}`)}">×</button></span>`;
     }).join('');
   }
 
@@ -306,7 +330,9 @@ globalThis.PocketStaffUI = (() => {
     const role = row.dataset.staffRosterRole;
     const target = row.querySelector('.staff-roster-candidates');
     const query = nameKey(row.querySelector('input').value);
-    const { manual, imported } = rosterMembers(role);
+    const manual = modal.assignments[role];
+    const imports = assignmentsFor(snapshot, modal.projectId).days?.[modal.date]?.imports || [];
+    const imported = new Set(imports.flatMap(item => ids(item.assignments?.[role])));
     const people = peopleSorted(role, modal.newPeople);
     const rows = people.filter(person => person.active !== false && !manual.includes(person.id) &&
       (query ? nameKey(person.name).includes(query) : ids(person.roles).includes(role)));
@@ -325,9 +351,12 @@ globalThis.PocketStaffUI = (() => {
   function paintRoster() {
     const { date, projectId } = modal;
     const saved = projectStaff(projectId, date, date);
+    const groups = saved.days[0]?.groups || [];
     const legacyKeys = new Set(displayRoles().filter(role => role.legacy).map(role => role.key));
-    const historical = (date ? saved.days[0]?.roles || [] : saved.team).filter(row => legacyKeys.has(row.role));
-    return dialogFrame(date ? '编辑当天人员' : '编辑项目班底', `
+    const historical = (date ? groups.find(group => group.kind === 'manual')?.roles || [] : saved.team)
+      .filter(row => legacyKeys.has(row.role));
+    const imported = date ? groups.filter(group => group.kind === 'notice') : [];
+    return dialogFrame(date ? '编辑当天手动安排' : '编辑项目班底', `
       ${date ? `<p class="staff-roster-date"><time datetime="${esc(date)}">${esc(dateWeek(date))}</time></p>` : ''}
       <div class="staff-roster-roles">${roles().map(({ key, label }) => `
         <section class="staff-roster-row" data-staff-roster-role="${esc(key)}" aria-labelledby="staff-roster-${esc(key)}">
@@ -341,7 +370,9 @@ globalThis.PocketStaffUI = (() => {
             <div class="staff-roster-candidates" hidden></div>
           </div>
         </section>`).join('')}</div>
-      ${historical.length ? `<div class="staff-roster-history">${staffRows(historical)}</div>` : ''}
+      ${historical.length ? `<div class="staff-roster-history">${staffRows(historical, Boolean(date))}</div>` : ''}
+      ${imported.length ? `<section class="staff-rosters staff-roster-history" aria-label="当天通告人员">
+        <h4>当天通告人员</h4>${staffGroups(imported)}</section>` : ''}
     `, `<div class="form-actions staff-roster-actions"><button type="button" class="editor-button primary-action" data-staff="save-roster">保存人员安排</button></div>`);
   }
 
@@ -365,7 +396,7 @@ globalThis.PocketStaffUI = (() => {
       : after ? `新增老刀出镜 ${after}` : before ? (unverified ? `来源未提供老刀出镜标记，${before} 待核对` : `撤下老刀出镜 ${before}`)
         : preview.notice?.laodao === true ? '老刀出镜' : '';
     return `<section class="staff-preview" aria-label="导入差异">
-      <h3>通告人员 · ${esc(dateWeek(preview.date))}</h3>${roleRows.length ? staffRows(roleRows) : '<p class="workflow-help">通告当前没有可导入的工作人员。</p>'}
+      <h3>通告人员 · ${esc(dateWeek(preview.date))}</h3>${roleRows.length ? staffRows(roleRows, true) : '<p class="workflow-help">通告当前没有可导入的工作人员。</p>'}
       ${appearance ? `<p class="workflow-help">${esc(appearance)}</p>` : ''}
       ${unavailable.length ? `<p class="workflow-help">暂时无法读取${esc(unavailable.join('、'))}岗位，已保存的对应人员会保留。</p>` : ''}
       <div class="staff-diff">${list(added, '新增')}${list(removed, '从该通告移除')}
@@ -382,20 +413,18 @@ globalThis.PocketStaffUI = (() => {
   function paintNotice() {
     const project = assignmentsFor(snapshot, modal.projectId);
     const boundToday = project.bindings?.some(item => item.date === modal.date);
-    const notices = modal.notices;
-    const isBinding = modal.operation === 'bind';
-    const preview = modal.preview;
+    const { notices, pinned, preview } = modal;
     const hasPeople = preview && (Object.values(preview.notice.roles || {}).some(names => names.length) || preview.diff.removed.length);
     const hasImport = hasPeople || typeof preview?.notice.laodao === 'boolean' || preview?.appearanceChange;
-    const canBind = preview && !['missing', 'cancelled'].includes(preview.notice.status);
-    return dialogFrame(isBinding ? '关联人员通告' : '从通告导入人员', `
-      <p class="workflow-help">${isBinding ? '按日期选择通告。确认导入会同时关联通告并保存这一天的名单。' : '选择拍摄当天的通告，核对岗位和姓名后保存到项目人员名单。'}</p>
-      <div class="form-grid">
-        <label class="form-field">通告日期<input class="form-control" type="date" data-staff-field="notice-date" value="${esc(modal.date)}"></label>
+    return dialogFrame(pinned ? '核对历史通告人员' : '从通告导入人员', `
+      ${pinned ? `<p class="staff-roster-date"><time datetime="${esc(modal.date)}">${esc(dateWeek(modal.date))}</time> · ${esc(pinned.label)}</p>`
+        : '<p class="workflow-help">选择拍摄当天的通告，核对岗位和姓名后保存到项目人员名单。</p>'}
+      <div${pinned ? '' : ' class="form-grid"'}>
+        ${pinned ? '' : `<label class="form-field">通告日期<input class="form-control" type="date" data-staff-field="notice-date" value="${esc(modal.date)}"></label>`}
         <label class="form-field">Plan B 访问密码（如需）<input class="form-control" type="password" autocomplete="off" data-staff-field="notice-password"></label>
       </div>
-      ${boundToday ? '<p class="workflow-help">该日已有绑定通告。</p>' : ''}
-      <div class="staff-actions"><button type="button" class="editor-button" data-staff="load-notices">读取当天通告</button></div>
+      ${!pinned && boundToday ? '<p class="workflow-help">该日已有绑定通告。</p>' : ''}
+      ${pinned ? '' : '<div class="staff-actions"><button type="button" class="editor-button" data-staff="load-notices">读取当天通告</button></div>'}
       ${notices ? (notices.length ? `<label class="form-field">选择通告
         <select class="form-control" aria-label="选择通告" data-staff-field="notice-choice">
           <option value="">请选择当天通告</option>${notices.map(notice => `<option value="${esc(notice.id)}"${notice.id === modal.noticeId ? ' selected' : ''}>
@@ -405,8 +434,7 @@ globalThis.PocketStaffUI = (() => {
       ${previewHtml(preview)}
     `, `<div class="form-actions">
       <button type="button" class="editor-button" data-staff="preview-notice"${modal.noticeId ? '' : ' disabled'}>核对通告</button>
-      ${isBinding ? `<button type="button" class="editor-button" data-staff="apply-notice" data-staff-operation="bind"${canBind ? '' : ' disabled'}>仅保存关联</button>` : ''}
-      <button type="button" class="editor-button primary-action" data-staff="apply-notice" data-staff-operation="import"${hasImport ? '' : ' disabled'}>${hasPeople || !hasImport ? '确认导入当天人员' : '确认导入当天通告'}</button>
+      <button type="button" class="editor-button primary-action" data-staff="apply-notice"${hasImport ? '' : ' disabled'}>${pinned ? '确认更新当天人员' : '确认导入当天人员'}</button>
     </div>`);
   }
 
@@ -426,6 +454,17 @@ globalThis.PocketStaffUI = (() => {
     return known.find(date => date >= currentDay()) || known.at(-1) || currentDay();
   }
 
+  function openNoticeImport(projectId, day, pinned, password = sessionPassword() || '') {
+    const date = PocketSchedule.validDate(day) ? day : suggestedDate(projectId);
+    openModal({ kind: 'notice', projectId, date, pinned, password,
+      noticeId: pinned?.noticeId || '', notices: null, preview: null });
+  }
+
+  async function openPersonnelImport(projectId, { date, password } = {}) {
+    await load(true);
+    openNoticeImport(projectId, date, undefined, password);
+  }
+
   async function openAction(button) {
     const { staff, project, date, person, notice, source, role } = button.dataset;
     await load(true);
@@ -437,10 +476,10 @@ globalThis.PocketStaffUI = (() => {
       const assignments = assigned(assignmentDate, project);
       openModal({ kind: 'roster', projectId: project, date: assignmentDate, assignments,
         savedAssignments: JSON.stringify(assignments), newPeople: [] });
-    } else if (staff === 'open-bind' || staff === 'open-import') {
-      openModal({ kind: 'notice', projectId: project, date: PocketSchedule.validDate(date) ? date : suggestedDate(project),
-        password: sessionPassword() || '', operation: staff === 'open-bind' ? 'bind' : 'import',
-        preferredNotice: notice, preferredSource: source, noticeId: '', notices: null, preview: null });
+    } else if (staff === 'open-import') {
+      const binding = legacyBindings(project).find(item => item.noticeId === notice && item.source === source && item.date === date);
+      if (!binding) throw new Error('该历史人员通告关联已变化，请重新打开项目。');
+      openNoticeImport(project, date, binding);
     }
   }
 
@@ -468,7 +507,7 @@ globalThis.PocketStaffUI = (() => {
 
   function editRosterPerson(row, id, remove = false) {
     const role = row.dataset.staffRosterRole;
-    const { manual } = rosterMembers(role);
+    const manual = modal.assignments[role];
     if (remove) {
       modal.assignments[role] = manual.filter(member => member !== id);
       modal.newPeople = modal.newPeople.filter(person => Object.values(modal.assignments).some(assigned => assigned.includes(person.id)));
@@ -522,8 +561,7 @@ globalThis.PocketStaffUI = (() => {
     modal.notices = data.notices;
     const linked = data.notices.filter(notice => notice.match === 'bound');
     const matching = linked.length ? linked : data.notices.filter(notice => notice.match === 'project-code');
-    const preferred = data.source === modal.preferredSource && data.notices.find(notice => notice.id === modal.preferredNotice);
-    modal.noticeId = preferred?.id || (matching.length === 1 ? matching[0].id : '');
+    modal.noticeId = matching.length === 1 ? matching[0].id : '';
     modal.preview = null;
     paintModal();
   }
@@ -531,29 +569,25 @@ globalThis.PocketStaffUI = (() => {
   async function previewNotice() {
     dialogStatus('正在核对通告人员…');
     const revision = writeContext(await load(true));
-    modal.preview = await request(pathFor(modal.projectId) + '/preview', 'POST',
+    const preview = await request(pathFor(modal.projectId) + '/preview', 'POST',
       { date: modal.date, noticeId: modal.noticeId, password: modal.password });
+    if (modal.pinned && (preview.notice.source !== modal.pinned.source || preview.notice.id !== modal.pinned.noticeId ||
+        preview.date !== modal.pinned.date)) throw new Error('当前 ST 服务与历史通告来源不一致。');
+    modal.preview = preview;
     Object.assign(modal, revision);
     paintModal();
   }
 
-  async function applyNotice(operation) {
+  async function applyNotice() {
     const mapping = {};
-    if (operation === 'import') {
-      for (const input of modalRoot().querySelectorAll('[data-staff-field="notice-mapping"]')) {
-        if (!input.value) throw new Error('请为所有同名人员选择记录。');
-        (mapping[input.dataset.role] ||= Object.create(null))[input.dataset.name] = input.value === 'new' ? null : input.value;
-      }
+    for (const input of modalRoot().querySelectorAll('[data-staff-field="notice-mapping"]')) {
+      if (!input.value) throw new Error('请为所有同名人员选择记录。');
+      (mapping[input.dataset.role] ||= Object.create(null))[input.dataset.name] = input.value === 'new' ? null : input.value;
     }
     const { projectId, date, preview } = modal;
-    dialogStatus(operation === 'bind' ? '正在保存通告关联…' : '正在保存当天人员…');
+    dialogStatus('正在保存当天人员…');
     accept(await request(pathFor(projectId) + '/apply', 'POST',
-      { ...writeContext(modal), token: preview.token, action: operation, mapping }));
-    if (operation === 'bind') {
-      const imported = bindingImport(assignmentsFor(snapshot, projectId), { date, noticeId: preview.notice.id, source: preview.notice.source });
-      closeAndRefresh(projectId, { message: `${date} 通告关联已保存。${imported ? '可核对并更新当天人员。' : '可从下方来源继续导入当天人员。'}` });
-      return;
-    }
+      { ...writeContext(modal), token: preview.token, action: 'import', mapping }));
     const saved = projectStaff(projectId, date, date).days.length;
     const status = preview.appearanceChange ? '通告出镜标记已更新。' : saved ? '人员名单已保存。' : '通告人员已更新，当天暂无人员。';
     closeAndRefresh(projectId, { date, message: `${date} ${status}` });
@@ -607,13 +641,12 @@ globalThis.PocketStaffUI = (() => {
       return;
     }
     if (key === 'unbind') return act(() => unbind(button));
-    if (key === 'apply-notice') return act(() => applyNotice(button.dataset.staffOperation));
     const row = button.closest('[data-staff-roster-role]');
     if (key === 'choose-roster-person' || key === 'remove-roster-person') {
       return act(() => editRosterPerson(row, button.dataset.person, key === 'remove-roster-person'));
     }
     if (key === 'add-roster-homonym') return act(() => addName(row, true));
-    const handlers = { 'save-roster': saveRoster, 'load-notices': loadNotices, 'preview-notice': previewNotice };
+    const handlers = { 'save-roster': saveRoster, 'load-notices': loadNotices, 'preview-notice': previewNotice, 'apply-notice': applyNotice };
     if (handlers[key]) act(handlers[key]);
     else act(() => openAction(button));
   });
@@ -654,7 +687,6 @@ globalThis.PocketStaffUI = (() => {
       if (!target.value) { target.value = modal.date; return; }
       modal.date = target.value;
       modal.noticeId = '';
-      modal.preferredNotice = '';
       modal.notices = null;
       modal.preview = null;
       paintModal();
@@ -671,5 +703,5 @@ globalThis.PocketStaffUI = (() => {
     else modal = null;
   }, true);
 
-  return { init, load, getSnapshot: () => snapshot, openDirectory, projectHtml, renderProject, projectStaff, appearanceDates, importButton };
+  return { init, load, getSnapshot: () => snapshot, openDirectory, projectHtml, renderProject, projectStaff, appearanceDates, openPersonnelImport };
 })();

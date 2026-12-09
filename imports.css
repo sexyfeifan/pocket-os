@@ -50,6 +50,8 @@
 }
 
 .editor-top-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.editor-top-actions .project-calendar-export { background:#684f3e; color:#fff; border-color:#684f3e; font-weight:650; min-height:44px; padding-inline:14px; }
+.editor-top-actions .project-calendar-export:hover { background:#524235; border-color:#524235; }
 .editor-top-actions .project-defer-button { color:#75401f; background:#fff4e4; border-color:#e4bf94; font-weight:650; }
 .editor-top-actions .project-defer-button:hover { background:#fae8d0; }
 .project-settings { margin:0; }
@@ -70,6 +72,10 @@
 
 @media(max-width:640px) {
   .editor-top-actions button,.project-settings .platform-btn,.project-settings .format-option { min-height:44px; }
+  .editor-top { align-items:flex-start; gap:8px; }
+  .editor-top>span { padding-block-start:12px; }
+  .editor-top-actions:has(.project-calendar-export) { display:grid; grid-template-columns:repeat(2,max-content); }
+  .editor-top-actions .project-calendar-export { order:-1; grid-column:1/-1; justify-self:end; }
   .project-settings-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .project-settings .editor-field-row { align-items:flex-start; flex-direction:column; gap:6px; }
 }
