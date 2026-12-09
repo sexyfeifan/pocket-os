@@ -283,7 +283,13 @@ test('项目延期从默认看板和日历消失，旧页保存与恢复都保�
     projectStatus: 'pending', pendingReason: '原有调整', lifecycle: 'production',
     productionSteps: [{ key: 'shoot', name: '拍摄', startDate: '2030-05-02', endDate: '2030-05-03', done: false },
       { key: 'publish', name: '发布', startDate: '2030-05-11', endDate: '2030-05-11' }],
-    notes: { '2030-05-02': '原备注' }
+    notes: { '2030-05-02': '原备注' },
+    canboxImport: { sourceUrl: 'https://st.example.test', syncNotices: [
+      { id: 'source_1', date: '2030-05-02', status: '已确认', laodao: true, label: '不公开的通告详情' },
+      { id: 'source_2', date: '2030-05-02', status: '已完成', laodao: true },
+      { id: 'source_3', date: '2030-05-03', status: '已确认', laodao: false },
+      { id: 'source_4', date: '2030-05-03', status: '取消', laodao: true }
+    ] }
   };
   const defer = { at: '2030-05-01T13:00:00.000Z', reason: '私有延期说明' };
   const update = (topic, modern = true) => fetch(base + '/api/topic/' + seed.id, {
@@ -304,12 +310,22 @@ test('项目延期从默认看板和日历消失，旧页保存与恢复都保�
     assignments: { audio: ['new_schedule_sample'] }, newPeople: [{ id: 'new_schedule_sample', name: '看板收音样例' }]
   });
   assert.equal(response.status, 200);
-  const publicStaff = async () => (await (await fetch(base + '/api/view/staff')).json()).projects;
-  assert.deepEqual((await publicStaff())[seed.id], {
+  const publicStaff = async () => {
+    const response = await fetch(base + '/api/view/staff');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const staffView = await publicStaff();
+  assert.deepEqual(staffView.projects[seed.id], {
     team: [], days: [{ date: '2030-05-02', roles: [{ role: 'audio', label: '声音', people: ['看板收音样例'] }] }]
   });
+  assert.deepEqual(staffView.appearanceDates[seed.id], ['2030-05-02']);
+  assert.equal(Object.hasOwn(staffView.appearanceDates, 'ai-guide-sample'), false);
+  assert.doesNotMatch(JSON.stringify(staffView), /source_[1-4]|不公开的通告详情|st\.example\.test|laodao/);
   assert.equal((await fetch(base + '/api/staff')).status, 401);
-  assert.doesNotMatch(JSON.stringify(await publicTopics('?download=1')), /看板收音样例/);
+  for (const query of ['', '?download=1']) {
+    assert.doesNotMatch(JSON.stringify(await publicTopics(query)), /看板收音样例|appearanceDates|不公开的通告详情/);
+  }
   let privateTopic = { ...original, projectDeferred: defer };
   response = await update(privateTopic);
   assert.equal(response.status, 200);
@@ -333,7 +349,9 @@ test('项目延期从默认看板和日历消失，旧页保存与恢复都保�
   assert.equal((await update({ ...privateTopic, projectDeferred: { at: '2030-02-31T13:00:00.000Z', reason: '' } })).status, 400);
 
   for (const query of ['', '?download=1']) assert(!(await publicTopics(query)).some(t => t.id === seed.id));
-  assert.equal(Object.hasOwn(await publicStaff(), seed.id), false);
+  const deferredStaff = await publicStaff();
+  assert.equal(Object.hasOwn(deferredStaff.projects, seed.id), false);
+  assert.equal(Object.hasOwn(deferredStaff.appearanceDates, seed.id), false);
   assert.equal((await fetch(base + '/api/view/calendar.ics' + bookingWindow)).status, 404);
   const adminCalendar = await (await request('/api/calendar/events' + bookingWindow, 'editor')).json();
   assert.equal(adminCalendar.total, 0);

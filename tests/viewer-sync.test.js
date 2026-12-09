@@ -5,8 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const PocketScheduleCalendar = require('../schedule-calendar');
 
-function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' }, pathname = '/view', query = '', roster = {} } = {}) {
+function viewer(responses, {
+  serverTime = '2026-12-31T14:59:50.000Z', initialPrefs = { view: 'cards' },
+  pathname = '/view', query = '', roster = {}, appearanceDates = {}, innerWidth = 1200
+} = {}) {
   const elements = new Map();
+  const elementListeners = new Map();
   const documentListeners = new Map();
   const intervals = new Map();
   const timeouts = new Map();
@@ -17,7 +21,9 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     if (!elements.has(id)) {
       elements.set(id, {
         value: '', textContent: '', innerHTML: '', checked: false, dataset: {}, classList: { toggle() {} },
-        addEventListener() {}, querySelectorAll: () => [], querySelector: () => null
+        addEventListener: (event, listener) => elementListeners.set(id + ':' + event, listener),
+        querySelectorAll: () => [], querySelector: () => null,
+        showModal() { this.open = true; }
       });
     }
     return elements.get(id);
@@ -47,7 +53,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     URLSearchParams,
     localStorage: { getItem: () => storedPrefs, setItem: (_key, value) => { storedPrefs = value; } },
     performance: { now: () => elapsed },
-    PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, PocketScheduleCalendar, EventSource, innerWidth: 1200,
+    PocketCalendarDownload: { bind() {} }, PocketScheduleImageExport: { bind(options) { imageExport = options; } }, PocketScheduleCalendar, EventSource, innerWidth,
     setTimeout(run, delay) {
       const id = ++nextTimer;
       timeouts.set(id, { run, delay });
@@ -57,7 +63,7 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     setInterval: (run, delay) => intervals.set(delay, run),
     clearInterval: delay => intervals.delete(delay),
     fetch: async url => {
-      if (url === '/api/view/staff') return { ok: true, json: async () => ({ projects: roster }) };
+      if (url === '/api/view/staff') return { ok: true, json: async () => ({ projects: roster, appearanceDates }) };
       assert.equal(url, '/api/view/data');
       const next = responses[requests++];
       assert.ok(next, 'Unexpected feed request');
@@ -76,6 +82,10 @@ function viewer(responses, { serverTime = '2026-12-31T14:59:50.000Z', initialPre
     imageProjectIds: () => Array.from(imageExport.projects(), project => project.id),
     prefs: () => JSON.parse(storedPrefs),
     click: target => documentListeners.get('click')({ target: { closest: () => target } }),
+    input(id, value, event = 'change') {
+      element(id).value = value;
+      elementListeners.get(id + ':' + event)();
+    },
     advance: milliseconds => { elapsed += milliseconds; },
     requests: () => requests,
     async runRetry() {
@@ -96,6 +106,15 @@ function fixture(title) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function markers(html, className) {
+  return Array.from(html.matchAll(/<[^>]+>/g), ([tag]) => tag)
+    .filter(tag => tag.match(/\bclass="([^"]*)"/)?.[1].split(/\s+/).includes(className));
+}
+
+function appearanceDay(tag) {
+  return tag.match(/\bdata-appearance-date="([^"]+)"/)?.[1];
+}
 
 test('首页直接打开全景时间轴，显式视图链接仍生效', async () => {
   const responses = [{ topics: [fixture('已读取项目')] }];
@@ -139,6 +158,80 @@ test('只读卡片和全景左列显示看板名单，随后实时变更可清�
   client.stream.emit('changed');
   await settle();
   assert.doesNotMatch(client.panorama.innerHTML, /甲 &amp; 乙/);
+});
+
+test('只读月历、周历和手机周议程在同一天只标一次老刀出镜', async () => {
+  const first = fixture('外景拍摄');
+  const second = { ...fixture('同日项目'), id: 'same-day-project' };
+  const appearanceDates = {
+    [first.id]: ['2026-12-31'],
+    [second.id]: ['2026-12-31', '2027-01-01'],
+    'not-a-public-project': ['2026-12-30']
+  };
+  const response = [{ topics: [first, second] }];
+  const desktop = viewer(response, { appearanceDates, initialPrefs: { view: 'calendar', 'calendar-mode': 'month' } });
+  const mobile = viewer(response, { appearanceDates, initialPrefs: { view: 'calendar', 'calendar-mode': 'week' }, innerWidth: 390 });
+  await settle();
+
+  function verifyMarkers(client, viewClass) {
+    const html = client.element('content').innerHTML;
+    assert.match(html, viewClass);
+    const dates = markers(html, 'calendar-appearance-marker');
+    assert.deepEqual(dates.map(appearanceDay), ['2026-12-31', '2027-01-01']);
+    for (const day of dates.map(appearanceDay)) {
+      const dayButton = html.match(new RegExp('<button[^>]*data-day="' + day + '"[^>]*>[\\s\\S]*?</button>'))?.[0] || '';
+      assert.match(dayButton, /calendar-appearance-marker/);
+      assert.match(dayButton, /aria-label="[^"]*老刀出镜/);
+    }
+  }
+
+  verifyMarkers(desktop, /month-grid/);
+  desktop.input('calendar-mode', 'week');
+  assert.equal(desktop.element('export-current-view').dataset.scheduleImageLayout, 'calendar-week');
+  verifyMarkers(desktop, /month-grid/);
+  verifyMarkers(mobile, /week-agenda/);
+
+  mobile.click({ dataset: { day: '2027-01-01' }, hasAttribute: () => false });
+  assert.equal(mobile.element('detail').open, true);
+  const detail = mobile.element('detail-content').innerHTML;
+  assert.match(detail, /data-topic="same-day-project"[^>]*>.*?同日项目 · 老刀出镜/);
+  assert.doesNotMatch(detail, /当天暂无安排|data-topic="fictional-project"/);
+});
+
+test('只读全景出镜按项目显示和筛选，日期映射单独变化时实时清除标记', async () => {
+  const first = fixture('出镜项目');
+  const second = { ...fixture('同日项目'), id: 'same-day-project' };
+  const third = { ...fixture('普通项目'), id: 'no-appearance' };
+  const topics = [first, second, third];
+  const appearanceDates = { [first.id]: ['2026-12-31'], [second.id]: ['2026-12-31'] };
+  const client = viewer([{ topics }, { topics }], { appearanceDates, initialPrefs: { view: 'panorama' } });
+  const projectMarkers = () => markers(client.panorama.innerHTML, 'timeline-appearance-marker');
+  const appearanceProjects = () => projectMarkers().map(tag => tag.match(/\bdata-appearance-project="([^"]+)"/)?.[1]).sort();
+  const legend = () => client.element('content').innerHTML;
+  await settle();
+
+  assert.deepEqual(appearanceProjects(), [first.id, second.id].sort());
+  assert.deepEqual(projectMarkers().map(appearanceDay), ['2026-12-31', '2026-12-31']);
+  for (const tag of projectMarkers()) assert.match(tag, /aria-label="[^"]*老刀出镜/);
+  assert.match(legend(), /timeline-appearance-legend/);
+
+  client.input('search', '普通项目', 'input');
+  assert.deepEqual(projectMarkers(), []);
+  assert.doesNotMatch(legend(), /timeline-appearance-legend/);
+  client.input('search', '出镜项目', 'input');
+  assert.deepEqual(appearanceProjects(), [first.id]);
+  assert.match(legend(), /timeline-appearance-legend/);
+
+  delete appearanceDates[first.id];
+  client.stream.emit('changed');
+  await settle();
+  assert.equal(client.requests(), 2);
+  assert.deepEqual(projectMarkers(), []);
+  assert.doesNotMatch(legend(), /timeline-appearance-legend/);
+
+  client.input('search', '', 'input');
+  assert.deepEqual(appearanceProjects(), [second.id]);
+  assert.match(legend(), /timeline-appearance-legend/);
 });
 
 test('东京项目跨午夜时，看板本地重绘状态，无需等服务器给出新快照', async () => {

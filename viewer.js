@@ -4,7 +4,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
-  let staffSnapshot, boardStaff, boardStaffSignature;
+  let staffSnapshot, boardStaff, boardAppearanceDates, boardDetailsSignature;
   const viewKeys = ['overview','cards','calendar','panorama'];
   const parameters = new URLSearchParams(window.location.search);
   const requestedView = parameters.get('view');
@@ -21,6 +21,12 @@
   let readFailures = 0, readRetry = null;
   const dateText = ranges => W.rangeText(ranges).replaceAll(`${today().slice(0,4)}-`, '');
   const publishDay = topic => S.validDate(topic.publishDate) ? topic.publishDate : '';
+  const appearanceLegend = '<p class="timeline-appearance-legend"><span class="timeline-appearance-dot" aria-hidden="true"></span>老刀出镜</p>';
+  function appearanceDates(topic) {
+    const dates = internal ? topic.appearanceDates
+      : boardAppearanceDates && Object.hasOwn(boardAppearanceDates, topic.id) ? boardAppearanceDates[topic.id] : [];
+    return Array.isArray(dates) ? dates.filter(S.validDate) : [];
+  }
   function comparePublishDay(a, b, direction = 'asc') {
     const dateA = publishDay(a), dateB = publishDay(b);
     if (Boolean(dateA) !== Boolean(dateB)) return dateA ? -1 : 1;
@@ -75,6 +81,11 @@
   function overview(items) {
     return `<div class="overview-grid">${W.overviewPanels(items).map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${esc(r.title)}<small>${esc(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>`;
   }
+  function calendarDayButton(day, text, hasAppearance, className = '') {
+    const marker = hasAppearance ? `<span class="calendar-appearance-marker timeline-appearance-dot" data-appearance-date="${day}" title="老刀出镜" aria-hidden="true"></span>` : '';
+    const label = className ? `查看 ${day} 的安排` : text;
+    return `<button class="${className}${hasAppearance ? ' has-appearance' : ''}" data-day="${day}" aria-label="${label}${hasAppearance ? ' · 老刀出镜' : ''}">${text}${marker}</button>`;
+  }
   function calendar(items) {
     const week = $('calendar-mode').value === 'week';
     const first = week ? anchor : anchor.slice(0,8)+'01';
@@ -82,24 +93,30 @@
     const start = S.addDays(first,-weekday), count = week ? 7 : 42, end = S.addDays(start,count-1);
     $('date-label').textContent = week ? `${start} ~ ${end}` : anchor.slice(0,7);
     const events = W.events(items,start,end,true);
-    const help = '<p class="help calendar-help">点击日期查看当天全部安排，点击节点查看项目。</p>';
+    const appearances = new Set(items.flatMap(appearanceDates).filter(date => date >= start && date <= end));
+    const instructions = '<p class="help calendar-help">点击日期查看当天全部安排，点击节点查看项目。</p>';
+    const help = appearances.size ? `<div class="timeline-hints">${instructions}${appearanceLegend}</div>` : instructions;
     if (week && innerWidth <= 640) return `${help}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
       const day=S.addDays(start,i),rows=events.filter(e=>e.start<=day&&e.end>=day);
-      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3><button data-day="${day}">${day} · 周${['一','二','三','四','五','六','日'][i]}${day===today()?' · 今天':''}</button></h3>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无安排</p>'}</section>`;
+      const dayLabel = `${day} · ${S.weekdayLabel(day)}${day===today()?' · 今天':''}`;
+      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}</section>`;
     }).join('')}</div>`;
     return `${help}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
-      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}"><button class="day-number" data-day="${day}" aria-label="查看 ${day} 的安排">${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}</button>${rows.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${rows.length>4 ? `<button class="event" data-day="${day}">另有 ${rows.length-4} 项，展开全部</button>` : ''}</div>`;
+      const dayLabel = `${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}`;
+      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${rows.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${rows.length>4 ? `<button class="event" data-day="${day}">另有 ${rows.length-4} 项，展开全部</button>` : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function timelinePanel(items, key, single = false) {
-    const events = W.events(items,'0001-01-01','9999-12-31',true), bounds = T.bounds(events);
+    const events = W.events(items,'0001-01-01','9999-12-31',true);
+    const appearances = single ? [] : items.flatMap(appearanceDates);
+    const bounds = T.bounds([...events,...appearances.map(day => ({ start: day, end: day }))]);
     const initialDay = single && bounds ? bounds.first : projectScope ? anchor : today();
     if (!timelineStates.has(key)) timelineStates.set(key,{date:T.add(initialDay,innerWidth<=640?0:-3),fraction:0,top:0});
     timelineData.set(key,{items,events,bounds,single});
     const pages=single ? '<button data-timeline-jump="prev" aria-label="上一屏日期">←</button><button data-timeline-jump="next" aria-label="下一屏日期">→</button>' : '';
     const instructions = `<p class="help">拖动、横向滚动或按 ← → 浏览日期。${single?'<span data-timeline-range></span>':''}</p>`;
-    const hints = internal && !single ? `<div class="timeline-hints">${instructions}<p class="timeline-appearance-legend"><span class="timeline-appearance-dot" aria-hidden="true"></span>老刀出镜</p></div>` : instructions;
+    const hints = appearances.length ? `<div class="timeline-hints">${instructions}${appearanceLegend}</div>` : instructions;
     return `<section class="timeline-panel" data-timeline-panel="${esc(key)}"><div class="timeline-tools"><strong>${single?'项目排期日历':'连续时间轴'}</strong>${pages}<button data-timeline-jump="first" ${bounds?'':'disabled'}>首个安排</button><button data-timeline-jump="last" ${bounds?'':'disabled'}>最后安排</button><button data-timeline-jump="today">今天</button><label>跳到日期 <input type="date" aria-label="${single?'项目日历':'全景时间轴'}跳到日期" data-timeline-date></label></div>${hints}<div class="timeline-scroll" tabindex="0" role="region" aria-label="${single?'项目排期日历':'全景时间轴'}" data-timeline-key="${esc(key)}"></div></section>`;
   }
   function panorama(items) {
@@ -155,7 +172,7 @@
       const doneText = `${W.mode(t)==='calendar'?'已结束':'已完成'} ${st.settled}/${st.total}`;
       const iconsHtml = platformIconsHtml ? `<span class="timeline-icons">${platformIconsHtml}</span>` : '';
       const progressHtml = `<span class="timeline-progress" title="${esc(W.progressText(t))}">${doneText}</span>`;
-      return {id:t.id,title:t.title,publishDate:publishDay(t),staff:staffSummary(t.id),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id),appearanceDates:internal && key === 'panorama' ? t.appearanceDates : []};
+      return {id:t.id,title:t.title,publishDate:publishDay(t),staff:staffSummary(t.id),subtitle:'',subtitleHtml:`${iconsHtml}${progressHtml}`,events:data.events.filter(e=>e.topicId===t.id),appearanceDates:appearanceDates(t)};
     });
     if(data.single && data.events.some(e=>e.note))rows.push({title:'日期备注',subtitle:'仅查看',subtitleHtml:'',events:data.events.filter(e=>e.note)});
     if (!rows.length) rows.push({title:'制作节点',subtitle:'暂无日期',subtitleHtml:'',events:[]});
@@ -285,8 +302,12 @@
       <section><h3>全部制作节点</h3>${nodes(t)}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {
-      const rows=W.events(filtered(),detail.id,detail.id,true);
-      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${esc(e.title)} · ${esc(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join(''):'<p class="empty">当天暂无安排</p>'}`;
+      const items = filtered();
+      const rows=W.events(items,detail.id,detail.id,true);
+      const appearances = items.filter(topic => appearanceDates(topic).includes(detail.id));
+      const appearanceRows = appearances.map(topic => `<button class="attention-row" data-topic="${esc(topic.id)}"><span class="timeline-appearance-dot" aria-hidden="true"></span> ${esc(topic.title)} · 老刀出镜</button>`).join('');
+      const eventRows = rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${esc(e.title)} · ${esc(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
+      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${appearanceRows || eventRows ? appearanceRows + eventRows : '<p class="empty">当天暂无安排</p>'}`;
     }
     mountTimelines($('detail-content'));
     $('detail').scrollTop=y;
@@ -322,11 +343,12 @@
       }
       const response = await fetch('/api/view/staff', { cache: 'no-store' });
       if (response.ok) {
-        const { projects } = await response.json();
-        const signature = JSON.stringify(projects);
-        const changed = signature !== boardStaffSignature;
+        const { projects, appearanceDates } = await response.json();
+        const signature = JSON.stringify([projects, appearanceDates]);
+        const changed = signature !== boardDetailsSignature;
         boardStaff = projects;
-        boardStaffSignature = signature;
+        boardAppearanceDates = appearanceDates;
+        boardDetailsSignature = signature;
         return changed;
       }
     } catch {

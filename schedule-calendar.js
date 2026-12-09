@@ -1,30 +1,26 @@
 // Build week and month PNGs from calendar dates and events, independently of the screen layout.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports)
-    module.exports = factory(require('./schedule'), require('./timeline'), require('./schedule-image'));
-  else root.PocketScheduleCalendar = factory(root.PocketSchedule, root.PocketTimeline, root.PocketScheduleImage);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schedule, Timeline, ScheduleImage) {
+    module.exports = factory(require('./schedule'), require('./timeline'), require('./schedule-image'), require('./staff-display'));
+  else root.PocketScheduleCalendar = factory(root.PocketSchedule, root.PocketTimeline, root.PocketScheduleImage, root.PocketStaffDisplay);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schedule, Timeline, ScheduleImage, StaffDisplay) {
   'use strict';
 
   const daysPerWeek = 7;
   const minimumDay = Timeline.number('0001-01-01');
   const maximumDay = Timeline.number('9999-12-31');
-  const dayWidth = 196;
-  const gridWidth = daysPerWeek * dayWidth;
   const margin = 24;
-  const titleSpace = 99;
   const sectionGap = 17;
   const sectionTitleHeight = 31;
   const weekdaysHeight = 32;
-  const dayHeaderHeight = 28;
-  const minWeekHeight = 74;
-  const lineHeight = 16;
   const eventGap = 4;
   const pageHeightLimit = 2420;
   const maxWeekHeight = pageHeightLimit - sectionTitleHeight - weekdaysHeight;
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const appearanceColor = '#BB3535';
   const todayColor = '#C89169';
+  const boardLayout = { dayWidth: 196, titleSpace: 99, dayHeaderHeight: 28, minWeekHeight: 74, lineHeight: 16 };
+  const projectLayout = { dayWidth: 126, titleSpace: 53, dayHeaderHeight: 28, minWeekHeight: 47, lineHeight: 19 };
 
   function monday(day) {
     return day - ((day + 3) % daysPerWeek + daysPerWeek) % daysPerWeek;
@@ -43,11 +39,11 @@
     return { start, end: date.toISOString().slice(0, 10) };
   }
 
-  function cardParts(ctx, title, detail, width, color, helpers, titleFont = helpers.fonts.label) {
+  function cardParts(ctx, title, detail, width, color, helpers, lineHeight, titleFont = helpers.fonts.label) {
     const { wrap, fonts } = helpers;
     const lines = wrap(ctx, title, width - 18, titleFont);
     const detailLines = detail ? wrap(ctx, detail, width - 18, fonts.small) : [];
-    const titleLineHeight = titleFont === fonts.title ? 31 : lineHeight;
+    const titleLineHeight = titleFont === fonts.title ? 36 : lineHeight;
     const parts = [];
     let titleIndex = 0, detailIndex = 0;
     do {
@@ -56,45 +52,84 @@
       const details = titleIndex >= lines.length ? detailLines.slice(detailIndex, detailIndex + 30) : [];
       detailIndex += details.length;
       const height = titles.length * titleLineHeight + details.length * lineHeight + 12;
-      parts.push({ titles, details, color, height, titleFont, titleLineHeight });
+      parts.push({ titles, details, color, height, titleFont, titleLineHeight, lineHeight });
     } while (titleIndex < lines.length || detailIndex < detailLines.length);
     return parts;
   }
 
-  function summarySections(ctx, topic, summary, helpers) {
+  function projectIdentity(ctx, topic, helpers, gridWidth) {
     const { colors, fonts } = helpers;
-    const badgeWidth = helpers.projectWidth;
-    const section = (title, items) => ({ title, rows: items.map(item => ({ item, height: item.height + eventGap })) });
-    const name = topic.title || '未命名项目';
-    const metadata = [
-      ['发布平台', topic.platforms?.join('、') || '未设置'],
-      ['横竖屏', topic.formats?.join('、') || '未设置']
-    ].map(([label, value]) => `${label}  ${value}`).join('\n');
-    const identity = cardParts(ctx, name, metadata, gridWidth - 14 - badgeWidth, colors.project, helpers, fonts.title);
-    const publishDate = Schedule.formatPublishDate(topic.publishDate);
-    identity[0].publishDate = publishDate;
-    identity[0].height = Math.max(identity[0].height, (publishDate ? helpers.publishBadgeHeight : helpers.pendingBadgeHeight) + 12);
-    const sections = [section('项目信息', identity)];
-    const formatRole = ({ role, label, people }) => `${label || role}  ${people.join('、')}`;
-    const compactCard = (title, detail) => cardParts(ctx, title, detail, gridWidth - 14, colors.alternate, helpers);
-    const team = (summary.personnel?.team || []).filter(row => row.people?.length);
-    if (team.length) sections.push(section('项目班底', compactCard('岗位与人员', team.map(formatRole).join('\n'))));
-    const days = (summary.personnel?.days || []).flatMap(({ date, roles }) => {
-      const details = roles.filter(row => row.people?.length).map(formatRole);
-      return details.length ? compactCard(date, details.join('\n')) : [];
-    });
-    if (days.length) sections.push(section('按日期安排的人员', days));
-    const nodes = (summary.keyNodes || []).flatMap(node => compactCard(node.name, [node.dates, node.status].filter(Boolean).join(' · ')));
-    if (nodes.length) sections.push(section('关键节点', nodes));
+    const metadata = `发布平台  ${topic.platforms?.join('、') || '未设置'}    ·    横竖屏  ${topic.formats?.join('、') || '未设置'}`;
+    const items = cardParts(ctx, topic.title || '未命名项目', metadata, gridWidth - helpers.projectWidth - 20,
+      colors.project, helpers, projectLayout.lineHeight, fonts.title);
+    items[0].publishDate = Schedule.formatPublishDate(topic.publishDate);
+    items[0].height = Math.max(items[0].height, helpers.publishBadgeHeight + 24);
+    return { rows: items.map(item => ({ item, height: item.height, identity: true })) };
+  }
+
+  function tableRows(ctx, columns, values, helpers) {
+    const { wrap, fonts } = helpers;
+    const wrapped = values.map((value, index) => wrap(ctx, value || '—', columns[index] - 28, index === 0 ? fonts.label : fonts.body));
+    const rows = [];
+    const lines = Math.max(...wrapped.map(cell => cell.length));
+    for (let offset = 0; offset < lines; offset += 24) {
+      const cells = wrapped.map(cell => cell.slice(offset, offset + 24));
+      rows.push({ cells, columns, height: 14 + Math.max(...cells.map(cell => cell.length)) * 21, table: true });
+    }
+    return rows;
+  }
+
+  function staffSections(ctx, roster, start, end, helpers, gridWidth) {
+    const { wrap, fonts, colors } = helpers;
+    const normalizedStaff = roles => StaffDisplay.rows({ team: (roles || []).map(row => ({ ...row, label: row.label || row.role })) });
+    const dayGroups = [];
+    for (const { date, roles } of (roster?.days || []).filter(day => day.date >= start && day.date <= end).sort((a, b) => a.date.localeCompare(b.date))) {
+      const staff = normalizedStaff(roles);
+      if (!staff.length) continue;
+      const signature = JSON.stringify(staff.map(row => [row.role, row.label, [...row.people].sort()]));
+      const previous = dayGroups.at(-1);
+      if (previous?.signature === signature && Schedule.addDays(previous.end, 1) === date) previous.end = date;
+      else dayGroups.push({ start: date, end: date, staff, signature });
+    }
+    function staffRows(staff) {
+      const columns = 4;
+      const width = gridWidth / columns;
+      const cells = staff.map(({ label, people, color }) => ({
+        label: wrap(ctx, label, width - 28, fonts.label),
+        people: wrap(ctx, people.join('、'), width - 42, fonts.body), color
+      }));
+      const rows = [];
+      for (let index = 0; index < cells.length; index += columns) {
+        const group = cells.slice(index, index + columns);
+        const lines = Math.max(...group.map(cell => cell.label.length + cell.people.length));
+        for (let offset = 0; offset < lines; offset += 24) {
+          const parts = group.map(cell => ({
+            color: cell.color,
+            label: cell.label.slice(offset, offset + 24),
+            people: cell.people.slice(Math.max(0, offset - cell.label.length), Math.max(0, offset + 24 - cell.label.length))
+          }));
+          rows.push({ staff: parts, width, color: colors.alternate,
+            height: 16 + Math.max(...parts.map(cell => cell.label.length + cell.people.length)) * 19 });
+        }
+      }
+      return rows;
+    }
+    const team = normalizedStaff(roster?.team);
+    const sections = team.length ? [{ title: '项目班底', rows: staffRows(team) }] : [];
+    for (const group of dayGroups) {
+      const period = group.start === group.end ? group.start : `${group.start} 至 ${group.end}`;
+      sections.push({ title: period, secondary: true, rows: staffRows(group.staff) });
+    }
+    if (dayGroups.length) sections[team.length ? 1 : 0].lead = '拍摄人员';
     return sections;
   }
 
-  function drawLegend(ctx, helpers) {
+  function drawLegend(ctx, helpers, x, y) {
     const { fill, rounded, text, fonts, colors } = helpers;
-    rounded(ctx, appearanceColor, margin, 77, 8, 8, 4);
-    text(ctx, '老刀出镜', margin + 14, 74, fonts.small, colors.muted);
-    fill(ctx, todayColor, margin + 82, 80, 11, 2);
-    text(ctx, '今天', margin + 99, 74, fonts.small, colors.muted);
+    rounded(ctx, appearanceColor, x, y + 4, 8, 8, 4);
+    text(ctx, '老刀出镜', x + 14, y, fonts.small, colors.muted);
+    fill(ctx, todayColor, x + 92, y + 8, 11, 2);
+    text(ctx, '今天', x + 110, y, fonts.small, colors.muted);
   }
 
   function eventColor(value, note, colors) {
@@ -103,7 +138,7 @@
     return 'rgb(' + tint.join(',') + ')';
   }
 
-  function splitWeek(cells) {
+  function splitWeek(cells, { dayHeaderHeight, minWeekHeight }) {
     const rows = [];
     const positions = Array(cells.length).fill(0);
     do {
@@ -126,7 +161,8 @@
     return rows;
   }
 
-  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary) {
+  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout) {
+    const { dayWidth, gridWidth, lineHeight } = layout;
     const firstDay = Timeline.number(start), lastDay = Timeline.number(end);
     const byId = new Map(topics.map(topic => [topic.id, topic]));
     const scheduled = [];
@@ -137,12 +173,12 @@
       const name = (summary ? '' : topic.title + ' · ') + (event.note ? '备注 · ' : '') + (event.name || '制作节点');
       const { colors } = helpers;
       if (event.undated) {
-        undated.push(...cardParts(ctx, name, helpers.eventDetails(event), gridWidth - 14, colors.alternate, helpers));
+        undated.push(...cardParts(ctx, name, helpers.eventDetails(event), gridWidth - 14, colors.alternate, helpers, lineHeight));
         continue;
       }
       if (!Schedule.validDate(event.start) || !Schedule.validDate(event.end) || event.start > event.end || event.start > end || event.end < start) continue;
       const status = [event.original ? '原计划' : '', event.statusLabel].filter(Boolean).join(' · ');
-      const items = cardParts(ctx, name, status, dayWidth - 14, eventColor(event.color, event.note, colors), helpers);
+      const items = cardParts(ctx, name, status, dayWidth - 14, eventColor(event.color, event.note, colors), helpers, lineHeight);
       scheduled.push({ from: Timeline.number(event.start), to: Timeline.number(event.end), items });
     }
     scheduled.sort((a, b) => a.from - b.from);
@@ -164,15 +200,15 @@
           }
           return { date: Timeline.date(date), items: active.flatMap(event => event.items) };
         });
-        rows.push(...splitWeek(cells));
+        rows.push(...splitWeek(cells, layout));
       }
       const title = mode === 'week'
         ? period.start + ' 至 ' + period.end
         : period.start.slice(0, 4) + ' 年 ' + Number(period.start.slice(5, 7)) + ' 月';
-      sections.push({ title, rows, weekdays: true });
+      sections.push({ title, rows, header: weekdays });
       day = last + 1;
     }
-    if (undated.length) sections.push({ title: '未排期节点', rows: undated.map(item => ({ item, height: item.height + eventGap })), weekdays: false });
+    if (undated.length) sections.push({ title: '未排期节点', rows: undated.map(item => ({ item, height: item.height + eventGap })) });
     return sections;
   }
 
@@ -185,7 +221,7 @@
       height = 0;
     }
     for (const section of sections) {
-      const heading = sectionTitleHeight + (section.weekdays ? weekdaysHeight : 0);
+      const heading = (section.title ? sectionTitleHeight : 0) + (section.header ? weekdaysHeight : 0) + (section.lead ? sectionTitleHeight : 0);
       const sectionHeight = heading + section.rows.reduce((sum, row) => sum + row.height, 0);
       if (blocks.length && height + sectionGap + sectionHeight > pageHeightLimit) flush();
       let block;
@@ -196,7 +232,7 @@
         }
         if (!block) {
           const top = height + (blocks.length ? sectionGap : 0);
-          block = { title: section.title, weekdays: section.weekdays, rows: [], top };
+          block = { ...section, rows: [], top };
           blocks.push(block);
           height = top + heading;
         }
@@ -212,38 +248,72 @@
     const { rounded, drawLines, fonts, colors } = helpers;
     rounded(ctx, card.color, left, top, width, card.height, 5);
     drawLines(ctx, card.titles, left + 8, top + 6, card.titleFont, colors.ink, card.titleLineHeight);
-    drawLines(ctx, card.details, left + 8, top + 6 + card.titles.length * card.titleLineHeight, fonts.small, colors.muted, lineHeight);
-    if (card.publishDate !== undefined) helpers.drawPublishBadge(ctx, card.publishDate, left + width - helpers.projectWidth, top + 6);
+    drawLines(ctx, card.details, left + 8, top + 6 + card.titles.length * card.titleLineHeight, fonts.small, colors.muted, card.lineHeight);
   }
 
-  function drawPage(ctx, page, input, index, count, helpers) {
-    const { fill, rounded, text, fonts, colors } = helpers;
+  function drawPage(ctx, page, input, index, count, helpers, layout) {
+    const { fill, rounded, text, drawLines, fonts, colors } = helpers;
+    const { gridWidth, dayWidth, titleSpace, dayHeaderHeight } = layout;
     const { topics, start, end, mode, today, appearanceDates } = input;
     const title = input.title || `Pocket OS · ${appearanceDates ? '项目' : ''}${mode === 'week' ? '周历' : '月历'}`;
-    text(ctx, title, margin, 16, fonts.title, colors.ink);
+    text(ctx, title, margin, 16, appearanceDates ? fonts.label : fonts.title, colors.ink);
     const context = topics.length === 1 ? topics[0].title : topics.length + ' 个项目';
-    const scope = start + (start === end ? '' : ' 至 ' + end) + ' · ' + context;
-    const scopeLines = appearanceDates ? helpers.wrap(ctx, scope, gridWidth - (count > 1 ? 158 : 18), fonts.body) : [scope];
-    text(ctx, scopeLines[0] + (scopeLines.length > 1 ? '…' : ''), margin, 53, fonts.body, colors.muted);
-    if (count > 1) text(ctx, '第 ' + (index + 1) + ' / ' + count + ' 张', margin + gridWidth, 54, fonts.body, colors.muted, 'right');
-    if (appearanceDates) drawLegend(ctx, helpers);
+    const dates = start + (start === end ? '' : ' 至 ' + end);
+    const headerY = appearanceDates ? 18 : 53;
+    text(ctx, appearanceDates ? dates : dates + ' · ' + context, margin + (appearanceDates ? 185 : 0), headerY, fonts.body, colors.muted);
+    if (count > 1) text(ctx, '第 ' + (index + 1) + ' / ' + count + ' 张', margin + gridWidth, headerY, fonts.body, colors.muted, 'right');
+    if (appearanceDates) drawLegend(ctx, helpers, margin + gridWidth - (count > 1 ? 260 : 150), headerY);
 
     for (const block of page.blocks) {
       let top = block.top + titleSpace;
-      text(ctx, block.title, margin, top + 5, fonts.project, colors.ink);
-      top += sectionTitleHeight;
-      if (block.weekdays) {
+      if (block.lead) {
+        text(ctx, block.lead, margin, top + 5, fonts.project, colors.ink);
+        top += sectionTitleHeight;
+      }
+      if (block.title) {
+        text(ctx, block.title, margin, top + 5, block.secondary ? fonts.label : fonts.project, block.secondary ? colors.muted : colors.ink);
+        top += sectionTitleHeight;
+      }
+      if (block.header) {
         fill(ctx, colors.header, margin, top, gridWidth, weekdaysHeight);
-        weekdays.forEach((label, column) => text(ctx, label, margin + (column + 0.5) * dayWidth, top + 8, fonts.label, colors.ink, 'center'));
+        let x = margin;
+        block.header.forEach((label, column) => {
+          const width = block.columns?.[column] ?? dayWidth;
+          text(ctx, label, x + (block.columns ? 14 : width / 2), top + 6, fonts.label, colors.ink, block.columns ? 'left' : 'center');
+          x += width;
+        });
         top += weekdaysHeight;
       }
-      for (const row of block.rows) {
-        if (row.item) drawCard(ctx, row.item, margin + 7, top, gridWidth - 14, helpers);
+      for (const [index, row] of block.rows.entries()) {
+        if (row.identity) {
+          rounded(ctx, colors.project, margin, top, gridWidth, row.height, 8);
+          drawLines(ctx, row.item.titles, margin + 16, top + 10, fonts.title, colors.ink, row.item.titleLineHeight);
+          drawLines(ctx, row.item.details, margin + 16, top + 12 + row.item.titles.length * row.item.titleLineHeight, fonts.small, colors.muted, row.item.lineHeight);
+          if (row.item.publishDate !== undefined) helpers.drawPublishBadge(ctx, row.item.publishDate, margin + gridWidth - helpers.projectWidth + 8, top + 12);
+        } else if (row.table) {
+          fill(ctx, index % 2 ? colors.alternate : colors.paper, margin, top, gridWidth, row.height);
+          fill(ctx, colors.line, margin, top + row.height - 1, gridWidth, 1);
+          let x = margin;
+          row.cells.forEach((lines, column) => {
+            drawLines(ctx, lines, x + 14, top + 7, column === 0 ? fonts.label : fonts.body, column === 0 ? colors.ink : colors.muted, 21);
+            x += row.columns[column];
+          });
+        } else if (row.staff) {
+          fill(ctx, row.color, margin, top, gridWidth, row.height);
+          row.staff.forEach((cell, index) => {
+            const x = margin + index * row.width + 14;
+            drawLines(ctx, cell.label, x, top + 7, fonts.label, colors.ink, 19);
+            const nameY = top + 7 + cell.label.length * 19;
+            if (cell.people.length && cell.label.length) rounded(ctx, cell.color, x, nameY + 5, 6, 6, 3);
+            drawLines(ctx, cell.people, x + 12, nameY, fonts.body, colors.ink, 19);
+          });
+        } else if (row.item) drawCard(ctx, row.item, margin + 7, top, gridWidth - 14, helpers);
         else row.cells.forEach((cell, column) => {
           const x = margin + column * dayWidth;
           fill(ctx, cell.date ? (column >= 5 ? colors.alternate : colors.paper) : colors.weekend, x, top, dayWidth, row.height);
           fill(ctx, colors.line, x, top, 1, row.height);
           fill(ctx, colors.line, x, top + row.height - 1, dayWidth, 1);
+          if (column === daysPerWeek - 1) fill(ctx, colors.line, x + dayWidth - 1, top, 1, row.height);
           if (!cell.date) return;
           if (cell.date === today) fill(ctx, todayColor, x + 1, top, dayWidth - 1, 2);
           if (appearanceDates?.has(cell.date)) rounded(ctx, appearanceColor, x + dayWidth - 19, top + 8, 8, 8, 4);
@@ -265,27 +335,40 @@
     if (!Schedule.validDate(start) || !Schedule.validDate(end) || start > end) throw new Error('请选择有效的日历日期范围。');
     if (!topics.length) throw new Error('当前筛选没有项目可以导出。');
     if (mode !== 'week' && mode !== 'month') throw new Error('请选择周历或月历。');
-    const helpers = ScheduleImage.canvas;
+    const summary = topics.length === 1 ? input.summary : undefined;
+    const layout = { ...(summary ? projectLayout : boardLayout) };
+    layout.gridWidth = layout.dayWidth * daysPerWeek;
+    const canvasHelpers = ScheduleImage.canvas;
+    const sizes = { title: 32, project: 22, label: 16, body: 16, small: 15, day: 15 };
+    const helpers = summary ? { ...canvasHelpers, fonts: Object.fromEntries(Object.entries(canvasHelpers.fonts)
+      .map(([key, font]) => [key, sizes[key] ? font.replace(/\d+px/, `${sizes[key]}px`) : font])) } : canvasHelpers;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('浏览器无法生成 PNG 图片。');
     try {
-      const summary = topics.length === 1 ? input.summary : undefined;
-      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary);
-      const sections = summary ? [...summarySections(ctx, topics[0], summary, helpers), ...calendar] : calendar;
+      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout);
+      let sections = calendar;
+      if (summary) {
+        const { gridWidth } = layout;
+        const columns = [gridWidth * 0.28, gridWidth * 0.45, gridWidth * 0.27];
+        const keyNodes = (summary.keyNodes || []).flatMap(node => tableRows(ctx, columns, [node.name, node.dates, node.status], helpers));
+        const milestones = keyNodes.length ? [{ title: '关键节点', header: ['节点', '排期', '状态'], columns, rows: keyNodes }] : [];
+        sections = [projectIdentity(ctx, topics[0], helpers, gridWidth), ...calendar, ...milestones,
+          ...staffSections(ctx, summary.personnel, start, end, helpers, gridWidth)];
+      }
       const pages = paginate(sections);
       const appearanceDates = summary ? new Set(summary.appearanceDates) : undefined;
       const blobs = [];
       for (const [index, page] of pages.entries()) {
-        const width = gridWidth + margin * 2;
-        const height = titleSpace + page.height + margin;
+        const width = layout.gridWidth + margin * 2;
+        const height = layout.titleSpace + page.height + margin;
         const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(14_000_000 / (width * height)));
         canvas.width = Math.floor(width * scale);
         canvas.height = Math.floor(height * scale);
         ctx.scale(canvas.width / width, canvas.height / height);
         ctx.textBaseline = 'top';
         helpers.fill(ctx, helpers.colors.background, 0, 0, width, height);
-        drawPage(ctx, page, { ...input, mode, appearanceDates }, index, pages.length, helpers);
+        drawPage(ctx, page, { ...input, mode, appearanceDates }, index, pages.length, helpers, layout);
         const blob = await new Promise((resolve, reject) => {
           canvas.toBlob(value => value?.size ? resolve(value) : reject(new Error('日历 PNG 生成失败，请重试。')), 'image/png');
         });

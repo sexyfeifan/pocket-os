@@ -110,9 +110,15 @@ test('enhanced project calendars include the brief and mark only actual appearan
   assert.equal(pages.length, 1);
   const [page] = pages;
   const labels = labelsOf(pages);
-  for (const expected of ['Pocket OS · 项目周历', '制作项目', '发布平台  抖音、小红书', '横竖屏  竖屏', '发片日期', '2027.01.10',
-    '项目班底', '导演  张导', '按日期安排的人员', '摄影  丁师傅、小李', '关键节点', '外景拍摄', '2027-01-04 ~ 2027-01-05 · 进行中',
-    '待审片', '未安排 · 未设置日期', '老刀出镜']) assert(labels.includes(expected), expected);
+  for (const expected of ['Pocket OS · 项目周历', '制作项目', '发布平台  抖音、小红书    ·    横竖屏  竖屏', '发片日期', '2027.01.10',
+    '项目班底', '导演', '张导', '拍摄人员', '摄影', '丁师傅、小李', '关键节点', '外景拍摄', '2027-01-04 ~ 2027-01-05', '进行中',
+    '待审片', '未安排', '未设置日期', '老刀出镜']) assert(labels.includes(expected), expected);
+  assert.equal(page.width, 1860);
+  const heading = value => page.labels.find(label => label.value === value);
+  assert(heading('制作项目').y < heading('周一').y);
+  assert(heading('周一').y < heading('关键节点').y);
+  assert(heading('关键节点').y < heading('拍摄人员').y);
+  assert.equal(heading('节点').y, heading('排期').y);
   assert(!labels.includes('其他项目节点'));
   assert(!labels.includes('声音'));
   assert.equal(labels.filter(label => label === '外景拍摄').length, 3);
@@ -121,9 +127,29 @@ test('enhanced project calendars include the brief and mark only actual appearan
   assert.equal(dots.length, 3);
   for (const [index, date] of ['01/05', '01/06', '01/07'].entries()) {
     const label = page.labels.find(label => label.value === date);
-    assert.equal(dots[index].x - label.x, 168);
+    assert.equal(dots[index].x - label.x, 98);
     assert.equal(dots[index].y - label.y, 2);
   }
+});
+
+test('project staff merges consecutive identical rosters while respecting gaps and changes', async () => {
+  const base = [{ role: 'director', label: '导演', people: ['张导'] }, { role: 'production', label: '制片', people: ['小李', '小赵'] }];
+  const byDate = [
+    ['2027-01-04', base],
+    ['2027-01-05', base.slice().reverse()],
+    ['2027-01-07', base],
+    ['2027-01-08', [{ ...base[0], people: ['王导'] }]],
+    ['2027-01-09', []],
+    ['2027-01-11', base]
+  ];
+  const pages = await record({ start: '2027-01-04', end: '2027-01-10', topics: [topic],
+    summary: { appearanceDates: [], personnel: { days: byDate.map(([date, roles]) => ({ date, roles })) } } });
+  const labels = labelsOf(pages);
+  assert.equal(labels.filter(label => label === '张导').length, 2);
+  assert.equal(labels.filter(label => label === '王导').length, 1);
+  for (const date of ['2027-01-04 至 2027-01-05', '2027-01-07', '2027-01-08']) assert(labels.includes(date));
+  assert(!labels.includes('2027-01-09'));
+  assert(!labels.includes('2027-01-11'));
 });
 
 test('enhanced calendars paginate long staff briefs without dropping later dates', async () => {

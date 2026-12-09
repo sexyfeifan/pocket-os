@@ -114,8 +114,10 @@ footer{padding-bottom:60px}
 .tracks{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 .timeline-hints{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:14px}
 .timeline-appearance-legend{display:inline-flex;align-items:center;gap:5px;font-size:12px}
-.timeline-appearance-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#bd3436;box-shadow:0 0 0 1px #fff}
+.timeline-appearance-dot{display:inline-block;flex-shrink:0;width:9px;height:9px;border-radius:50%;background:#bd3436;box-shadow:0 0 0 1px #fff}
 .timeline-appearance-marker{position:absolute;bottom:5px;z-index:2}
+.day-number.has-appearance,.week-agenda h3 .has-appearance{display:flex;align-items:center;gap:8px}
+.day-number.has-appearance{justify-content:space-between;width:100%}
 @media(forced-colors:active){.timeline-appearance-dot{background:CanvasText}}
 
 /* ===== 全屏模式优化 ===== */

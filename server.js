@@ -248,11 +248,16 @@ app.get('/api/admin/timeline-data', async (req, res) => {
 });
 app.get('/api/view/staff', async (req, res) => {
   try {
-    const projects = await withMutationLock(async () => {
+    const data = await withMutationLock(async () => {
       const [state, topics] = await Promise.all([readAppState(), readVisibleTopics()]);
-      return Staff.boardRoster(Staff.normalize(state.settings?.staff), topics.map(topic => topic.id));
+      const staff = Staff.normalize(state.settings?.staff);
+      const appearanceDates = Object.fromEntries(topics.flatMap(topic => {
+        const dates = Staff.appearanceDates(topic, Staff.own(staff.projects, topic.id));
+        return dates.length ? [[topic.id, dates]] : [];
+      }));
+      return { projects: Staff.boardRoster(staff, topics.map(topic => topic.id)), appearanceDates };
     });
-    res.json({ projects });
+    res.json(data);
   } catch { res.status(500).json({ error: '看板人员名单读取失败' }); }
 });
 app.get('/api/view/events', (req, res) => {
