@@ -15,7 +15,6 @@
   const weekdaysHeight = 32;
   const eventGap = 4;
   const pageHeightLimit = 2420;
-  const maxWeekHeight = pageHeightLimit - sectionTitleHeight - weekdaysHeight;
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const appearanceColor = '#BB3535';
   const todayColor = '#C89169';
@@ -135,15 +134,13 @@
       const rows = dates.get(day.date) || [];
       for (const { label, staff } of groups) {
         const heading = groupHeading(label);
-        const continuation = groupHeading(`${label} · 续`);
         const [first, ...remaining] = staffRows(staff);
-        rows.push({ ...first, staffGroup: heading, height: first.height + heading.height });
-        for (const row of remaining) rows.push({ ...row, staffGroupContinuation: continuation });
+        rows.push({ ...first, staffGroup: heading, height: first.height + heading.height }, ...remaining);
       }
       dates.set(day.date, rows);
     }
     for (const [date, rows] of [...dates].sort(([a], [b]) => a.localeCompare(b))) {
-      sections.push({ title: date, secondary: true, rows, staffDate: true });
+      sections.push({ title: date, secondary: true, rows });
     }
     if (dates.size) sections[team.length ? 1 : 0].lead = '拍摄人员';
     return sections;
@@ -163,7 +160,7 @@
     return 'rgb(' + tint.join(',') + ')';
   }
 
-  function splitWeek(cells, { dayHeaderHeight, minWeekHeight }) {
+  function splitWeek(cells, { dayHeaderHeight, minWeekHeight }, maxWeekHeight) {
     const rows = [];
     const positions = Array(cells.length).fill(0);
     do {
@@ -186,7 +183,7 @@
     return rows;
   }
 
-  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout) {
+  function calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout, pageLimit) {
     const { dayWidth, gridWidth, lineHeight } = layout;
     const firstDay = Timeline.number(start), lastDay = Timeline.number(end);
     const byId = new Map(topics.map(topic => [topic.id, topic]));
@@ -225,7 +222,7 @@
           }
           return { date: Timeline.date(date), items: active.flatMap(event => event.items) };
         });
-        rows.push(...splitWeek(cells, layout));
+        rows.push(...splitWeek(cells, layout, pageLimit - sectionTitleHeight - weekdaysHeight));
       }
       const title = mode === 'week'
         ? period.start + ' 至 ' + period.end
@@ -237,7 +234,7 @@
     return sections;
   }
 
-  function paginate(sections) {
+  function paginate(sections, pageLimit) {
     const pages = [];
     let blocks = [], height = 0;
     function flush() {
@@ -248,25 +245,18 @@
     for (const section of sections) {
       const heading = (section.title ? sectionTitleHeight : 0) + (section.header ? weekdaysHeight : 0) + (section.lead ? sectionTitleHeight : 0);
       const sectionHeight = heading + section.rows.reduce((sum, row) => sum + row.height, 0);
-      if (blocks.length && height + sectionGap + sectionHeight > pageHeightLimit) flush();
+      if (blocks.length && height + sectionGap + sectionHeight > pageLimit) flush();
       let block;
-      for (const [index, item] of section.rows.entries()) {
-        let row = item;
-        if (block && height + row.height > pageHeightLimit) {
+      for (const row of section.rows) {
+        if (block && height + row.height > pageLimit) {
           flush();
           block = null;
         }
         if (!block) {
           const top = height + (blocks.length ? sectionGap : 0);
           block = { ...section, rows: [], top };
-          const continuesStaffDate = section.staffDate && index > 0;
-          if (continuesStaffDate) {
-            block.title += ' · 续';
-            block.lead = undefined;
-            if (row.staffGroupContinuation) row = { ...row, staffGroup: row.staffGroupContinuation, height: row.height + row.staffGroupContinuation.height };
-          }
           blocks.push(block);
-          height = top + heading - (continuesStaffDate && section.lead ? sectionTitleHeight : 0);
+          height = top + heading;
         }
         block.rows.push(row);
         height += row.height;
@@ -373,7 +363,9 @@
     if (!Schedule.validDate(start) || !Schedule.validDate(end) || start > end) throw new Error('请选择有效的日历日期范围。');
     if (!topics.length) throw new Error('当前筛选没有项目可以导出。');
     if (mode !== 'week' && mode !== 'month') throw new Error('请选择周历或月历。');
-    const summary = topics.length === 1 ? input.summary : undefined;
+    const singleProject = topics.length === 1;
+    const pageLimit = singleProject ? Infinity : pageHeightLimit;
+    const summary = singleProject ? input.summary : undefined;
     const layout = { ...(summary ? projectLayout : boardLayout) };
     layout.gridWidth = layout.dayWidth * daysPerWeek;
     const canvasHelpers = ScheduleImage.canvas;
@@ -384,7 +376,7 @@
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('浏览器无法生成 PNG 图片。');
     try {
-      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout);
+      const calendar = calendarSections(ctx, start, end, mode, topics, events, helpers, summary, layout, pageLimit);
       let sections = calendar;
       if (summary) {
         const { gridWidth } = layout;
@@ -394,13 +386,14 @@
         sections = [projectIdentity(ctx, topics[0], helpers, gridWidth), ...calendar, ...milestones,
           ...staffSections(ctx, summary.personnel, start, end, helpers, gridWidth)];
       }
-      const pages = paginate(sections);
+      const pages = paginate(sections, pageLimit);
       const appearanceDates = summary ? new Set(summary.appearanceDates) : undefined;
       const blobs = [];
       for (const [index, page] of pages.entries()) {
         const width = layout.gridWidth + margin * 2;
         const height = layout.titleSpace + page.height + margin;
         const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(14_000_000 / (width * height)));
+        if (singleProject && scale < 0.65) throw new Error('当前内容超出清晰的单张 PNG 容量，请缩短导出日期范围。');
         canvas.width = Math.floor(width * scale);
         canvas.height = Math.floor(height * scale);
         ctx.scale(canvas.width / width, canvas.height / height);

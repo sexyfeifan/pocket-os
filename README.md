@@ -15,13 +15,13 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.51**。项目编辑页右上角可导出单项目日历 PNG。同日有多份拍摄通告时，人员按通告分组显示。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.52**。项目编辑页右上角可将完整的单项目周历、月历导出为一张 PNG。同日有多份拍摄通告时，人员按通告分组显示。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.51 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.51) |
-| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.51`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
-| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.51` 标签 | 通过团队的 Forgejo 仓库访问。 |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.52 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.52) |
+| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.52`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
+| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.52` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
 ## 功能特性
 
@@ -38,23 +38,23 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.51 .
+docker build -t pocket-os:1.9.52 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.51
+  pocket-os:1.9.52
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.51`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.52`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.51
+    image: sexyfeifan/pocket-os:1.9.52
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -87,13 +87,13 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.51
+  sexyfeifan/pocket-os:1.9.52
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.51 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.52 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -111,7 +111,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.51
+  sexyfeifan/pocket-os:1.9.52
 ```
 
 ### 威联通 QTS
@@ -121,7 +121,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.51
+  sexyfeifan/pocket-os:1.9.52
 ```
 
 ## Plan B 通告集成
@@ -274,7 +274,7 @@ docker compose up -d pocket-os
 
 1. 在只读看板打开「导出工具」，或在工作台打开「工作台工具 → 排期导出」。全局导出使用当前筛选。项目编辑页的「导出本项目排期表 PNG」和「导出本项目日历 PNG」仅包含当前项目，只读看板的单项目视图也沿用此范围。
 2. 选排期明细表、连续时间轴、周历或月历，再确认日期范围。排期表默认覆盖完整排期，包含早期已完成节点，未排期和不适用的节点会单独列出。周／月日历视图的快捷导出直接带入正在浏览的日期。
-3. 选择「在新页预览」或「下载 PNG」。图片按排期数据渲染，桌面与手机使用同一版式。连续时间轴可横向查看到所选范围的最后一天，月历可分页预览和下载。
+3. 选择「在新页预览」或「下载 PNG」。桌面与手机使用同一版式。连续时间轴可横向查看到所选范围的最后一天。单项目周历、月历导出为一张 PNG，多项目日历可按页预览和下载。
 
 ## 项目实施人员
 
@@ -311,8 +311,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.51`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.49 → 1.9.50 → 1.9.51`
+- 当前版本：`1.9.52`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.50 → 1.9.51 → 1.9.52`
 
 ## 检查与发布
 

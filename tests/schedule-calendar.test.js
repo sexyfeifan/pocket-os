@@ -73,16 +73,28 @@ test('month PNG draws selected dates once across years and preserves separated s
   assert(firstWeek.find(label => label.value === '12/30').x < firstWeek.find(label => label.value === '12/31').x);
 });
 
-test('a crowded day paginates all entries, with no per-day item cap or duplicated events', async () => {
+test('a crowded calendar stays on one image for one project and paginates multiple projects', async () => {
   const events = Array.from({ length: 114 }, (_, index) => ({
     topicId: topic.id, start: '2027-01-05', end: '2027-01-05', name: '节点 ' + index, statusLabel: '进行中'
   }));
-  const pages = await record({ start: '2027-01-04', end: '2027-01-10', mode: 'week', topics: [topic], events });
+  const options = { start: '2027-01-04', end: '2027-01-10', mode: 'week', events };
+  const single = await record({ ...options, topics: [topic] });
+  assert.equal(single.length, 1);
+  const singleLabels = labelsOf(single);
+  assert.equal(singleLabels.filter(value => value === '01/05').length, 1);
+  assert(!singleLabels.includes('01/05 · 续'));
+  for (const event of events) assert.equal(singleLabels.filter(value => value === topic.title + ' · ' + event.name).length, 1, event.name);
+
+  const second = { id: 'other', title: '另一个项目' };
+  const pages = await record({ ...options, topics: [topic, second], events: [
+    ...events, { topicId: second.id, start: '2027-01-10', end: '2027-01-10', name: '发布' }
+  ] });
   assert(pages.length > 1);
   const labels = labelsOf(pages);
   assert(labels.includes('Pocket OS · 周历'));
   assert(labels.includes('01/05 · 续'));
   assert(labels.includes('第 ' + pages.length + ' / ' + pages.length + ' 张'));
+  assert.equal(labels.filter(value => value === '另一个项目 · 发布').length, 1);
   for (const event of events) assert.equal(labels.filter(value => value === topic.title + ' · ' + event.name).length, 1, event.name);
   assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
 });
@@ -171,19 +183,19 @@ test('dated notice groups keep individual role and name entries under a single d
   assert.equal(pages.flatMap(page => page.shapes).filter(shape => shape.radius === 3).length, 5);
 });
 
-test('enhanced calendars paginate long staff briefs without dropping later dates', async () => {
+test('a single-project calendar includes the entire month and staff roster in one PNG', async () => {
   const days = Array.from({ length: 31 }, (_, index) => ({ date: `2027-01-${String(index + 1).padStart(2, '0')}`,
     roles: Array.from({ length: 6 }, (_, role) => ({ role: `岗位 ${role}`, people: [`工作人员 ${index}-${role}`] })) }));
   const pages = await record({ start: '2027-01-01', end: '2027-01-31', topics: [topic],
     summary: { personnel: { days }, appearanceDates: [] } });
-  assert(pages.length > 1);
+  assert.equal(pages.length, 1);
   const labels = labelsOf(pages);
   for (const day of days) assert.equal(labels.filter(label => label === day.date).length, 1, day.date);
-  for (const date of ['01/01', '01/15', '01/31']) assert(labels.includes(date));
+  for (const value of ['01/01', '01/15', '01/31', '工作人员 0-0', '工作人员 30-5']) assert(labels.includes(value), value);
   assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
 });
 
-test('one large notice group carries the date and group continuation without dropping people', async () => {
+test('one large notice group stays with the later date without continuation headers', async () => {
   const firstDay = '2027-01-05';
   const secondDay = '2027-01-06';
   const people = Array.from({ length: 240 }, (_, index) => '摄影成员' + index);
@@ -192,12 +204,20 @@ test('one large notice group carries the date and group continuation without dro
       { date: firstDay, groups: [{ label: '外景拍摄组', roles: [{ role: 'photographer', label: '摄影', people }] }] },
       { date: secondDay, groups: [{ label: '棚内拍摄组', roles: [{ role: 'photographer', label: '摄影', people: ['棚内成员'] }] }] }
     ] } } });
+  assert.equal(pages.length, 1);
   const labels = labelsOf(pages);
   assert.equal(labels.filter(label => label === firstDay).length, 1);
   assert.equal(labels.filter(label => label === secondDay).length, 1);
-  assert(labels.includes(`${firstDay} · 续`));
-  assert(labels.includes('外景拍摄组 · 续'));
+  assert(!labels.includes(`${firstDay} · 续`));
+  assert.equal(labels.filter(label => label === '外景拍摄组').length, 1);
   assert.deepEqual(labels.filter(label => label.startsWith('摄影成员')), people);
   assert(labels.indexOf(secondDay) > labels.indexOf(people.at(-1)));
   assert(pages.every(page => page.width * page.height <= 14_000_000 && page.height <= 8192));
+});
+
+test('an oversized single calendar reports the image limit instead of creating pages or truncating dates', async () => {
+  await assert.rejects(
+    record({ start: '2027-01-01', end: '2030-12-31', topics: [topic], summary: {} }),
+    /超出清晰的单张 PNG 容量/
+  );
 });
