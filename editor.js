@@ -226,6 +226,7 @@ function projectEditorHtml(t) {
   <div class="editor-project-heading">
     <label class="form-field editor-title-field">项目名称<input class="form-control project-title" id="topic-title" aria-label="项目名称" value="${escapeHtml(t.title)}" oninput="commitTitle('${t.id}',this.value)" onblur="if(!this.value.trim())this.value='新选题'"></label>
     <div id="editor-publish-date">${W.publishBadge(t.publishDate)}</div>
+    ${stSync && !deferred ? `<div class="action-buttons editor-project-actions">${stSync.button(t)}</div>` : ''}
   </div>
   <div class="editor-outlook" id="editor-outlook">${escapeHtml(W.outlookText(t))}</div>
 
@@ -265,7 +266,7 @@ function projectEditorHtml(t) {
     <p class="workflow-help">拖动空白处浏览日期，拖动节点色块修改该节点的日期。</p>
     <div id="edit-gantt-wrapper" class="gantt-scroll" tabindex="0" role="region" aria-label="项目排期日历"><div id="edit-gantt-container"></div></div>
     <div class="action-buttons calendar-import-actions" role="group" aria-label="导入安排">
-      ${stSync && !deferred ? stSync.button(t) : !deferred
+      ${!stSync && !deferred
         ? `<button type="button" class="editor-button" onclick="openCanboxLink('${t.id}')">${cb?'更换 / 同步拍摄排期':'从通告绑定拍摄排期'}</button>` : ''}
       ${typeof PocketStaffUI==='object'?PocketStaffUI.importButton(t.id,{label:'导入通告人员',date:cb?.shootStart}):''}
       <button type="button" class="editor-button" onclick="openTmlModal('${t.id}')">导入 TML</button>

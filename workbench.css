@@ -227,6 +227,8 @@ select.form-control{min-height:44px}
 
 /* Keep paired editor fields aligned on the same grid at each breakpoint. */
 .editor-project-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end}
+.editor-project-actions{grid-column:1/-1}
+.editor-project-actions>.editor-button{min-block-size:44px}
 .topic-sidebar-publish,.gantt-project-publish{display:block;margin-block-start:4px}
 .workbench-card-publish{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-block:6px 2px}
 .editor-title-field .project-title{font-size:23px;font-weight:650}
