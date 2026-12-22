@@ -1,17 +1,32 @@
 // Enhancements use the editor's existing mutation/save pipeline, never a second writer.
-let workbenchFilter = { query:'', lifecycle:'', completed:false };
+let workbenchFilter = { query:'', lifecycle:'', completed:null };
 let workbenchReturn = { view:'calendar', top:0, left:0 };
 let workbenchCompact = false;
-try { workbenchFilter = { ...workbenchFilter, ...JSON.parse(localStorage.getItem('pocket-workbench-filter') || '{}') }; workbenchCompact = localStorage.getItem('pocket-workbench-compact') === 'true'; } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem('pocket-workbench-filter') || '{}');
+  const hasCompletionPreference = saved.completed === true || (saved.completed === false && saved.explicitCompletion === true);
+  const completed = hasCompletionPreference ? saved.completed : null;
+  workbenchFilter = { query: saved.query || '', lifecycle: saved.lifecycle || '', completed };
+  workbenchCompact = localStorage.getItem('pocket-workbench-compact') === 'true';
+} catch {}
 function filteredWorkbenchTopics() {
   const q=workbenchFilter.query.toLowerCase().trim();
   return appState.topics.filter(t=>!PocketWorkflow.isProjectDeferred(t)
     && (!q || [t.title,PocketWorkflow.businessText(t),...(t.productionSteps||[]).map(s=>s.name)].join(' ').toLowerCase().includes(q))
     && (!workbenchFilter.lifecycle || PocketWorkflow.lifecycle(t)===workbenchFilter.lifecycle));
 }
-function setWorkbenchFilter() {
-  workbenchFilter={query:document.getElementById('workbench-search').value,lifecycle:document.getElementById('workbench-phase').value,completed:document.getElementById('workbench-completed').checked};
-  try{localStorage.setItem('pocket-workbench-filter',JSON.stringify(workbenchFilter));}catch{}renderAll();
+function includeWorkbenchCompleted() {
+  return workbenchFilter.lifecycle === 'completed' || (workbenchFilter.completed ?? Boolean(workbenchFilter.query.trim()));
+}
+function setWorkbenchFilter(completionChanged = false) {
+  const checkbox = document.getElementById('workbench-completed');
+  workbenchFilter = { query: document.getElementById('workbench-search').value,
+    lifecycle: document.getElementById('workbench-phase').value,
+    completed: completionChanged ? checkbox.checked : workbenchFilter.completed };
+  checkbox.checked = includeWorkbenchCompleted();
+  try { localStorage.setItem('pocket-workbench-filter', JSON.stringify({ ...workbenchFilter,
+    explicitCompletion: workbenchFilter.completed !== null })); } catch {}
+  renderAll();
 }
 function renderWorkflowOverview() {
   const toolbar=document.getElementById('workflow-toolbar');if(!toolbar)return;
@@ -19,7 +34,8 @@ function renderWorkflowOverview() {
   toolbar.hidden=hidden;
   const box=document.getElementById('workflow-overview');box.hidden=hidden;
   if(hidden)return;
-  const items = filteredWorkbenchTopics().filter(t => !t.completed || workbenchFilter.completed || workbenchFilter.lifecycle === 'completed');
+  const includeCompleted = includeWorkbenchCompleted();
+  const items = filteredWorkbenchTopics().filter(t => !t.completed || includeCompleted);
   const entries = PocketWorkflow.overviewPanels(items);
   const expanded = new Set([...box.querySelectorAll('[data-overview-more][open]')].map(item => item.dataset.overviewMore));
   const rowHtml = r => `<button onclick="selectTopic('${r.id}')">${escapeHtml(r.title)}<small>${escapeHtml(r.text)}</small></button>`;
@@ -166,7 +182,7 @@ function previewCanboxBinding(){
   openScheduleReview(t,{shoot:{name:shoot?.name||'拍摄',ranges,color:'#A5C8E1'}},{title:'绑定通告 · 核对拍摄日期',source:'canbox',unchecked:!!getStepRanges(shoot).length,onApplied:()=>bindCanboxSelected(false)});
 }
 function initWorkbench(){
-  document.getElementById('workbench-search').value=workbenchFilter.query;document.getElementById('workbench-phase').value=workbenchFilter.lifecycle;document.getElementById('workbench-completed').checked=workbenchFilter.completed;
+  document.getElementById('workbench-search').value=workbenchFilter.query;document.getElementById('workbench-phase').value=workbenchFilter.lifecycle;document.getElementById('workbench-completed').checked=includeWorkbenchCompleted();
   fetch('/api/access').then(r=>r.json()).then(data=>{
     const note = document.getElementById('viewer-access-note');
     if (data.viewerEnabled) note.textContent = '看板使用独立查看密码，查看者可在 /view 查看排期与项目人员。';

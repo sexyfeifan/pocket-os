@@ -5,6 +5,7 @@ const test = require('node:test');
 const { mergeProject } = require('../feishu-gantt-project');
 const { DEFAULT_SOURCE } = require('../feishu-gantt-source');
 const Schedule = require('../schedule');
+const NodeOrder = require('../node-order');
 
 const shootDate = { start: '2026-12-02', end: '2026-12-04' };
 const revisedDate = { start: '2026-12-03', end: '2026-12-05' };
@@ -102,4 +103,35 @@ test('removes imported transit fields without changing user nodes or recreating 
   assert.deepEqual(cleaned.feishuGantt.stageKeys, []);
   assert.deepEqual(cleaned.productionSteps, [stored.productionSteps[0], custom]);
   assert.deepEqual(merge(cleaned, incoming), cleaned);
+});
+
+test('repositions existing and newly imported milestones between the five fixed steps', () => {
+  const fixed = ['script', 'shoot', 'acopy', 'bcopy', 'publish'];
+  const node = key => ({ key, name: key, orderRole: 'original' });
+  const local = { key: 'custom_review', name: '自定义审阅', orderRole: 'custom' };
+  const stored = { ...topic(), productionSteps: [node('script'), local, node('shoot'), node('acopy'), node('bcopy'),
+    node('outline'), node('publish')] };
+  const stages = ['copywriting', 'recipe', 'outline', 'trial', 'rough_cut', 'visit_list'].map(key => ({ key, name: key, ...shootDate }));
+  const upstream = { ...project([{ ...firstScene, name: '外景 A 组' }]), stages, publishDate: shootDate.end };
+  const synced = merge(stored, upstream);
+  const keys = NodeOrder.keys(synced.productionSteps);
+  assert.deepEqual(keys, ['fg_stage_visit_list', 'outline', 'fg_stage_recipe', 'script', 'custom_review', 'fg_stage_trial',
+    'shoot', 'fg_scene_recShoot', 'fg_stage_rough_cut', 'fg_stage_copywriting', 'acopy', 'bcopy', 'publish']);
+  assert.deepEqual(keys.filter(key => fixed.includes(key)), fixed);
+  assert.deepEqual(synced.productionSteps.find(step => step.key === local.key), local);
+  assert.deepEqual(merge(synced, upstream), synced);
+  assert.equal(NodeOrder.checkedSteps(stored.productionSteps, synced.productionSteps).error, 'invalid');
+  assert.equal(NodeOrder.checkedSteps(stored.productionSteps, synced.productionSteps, {
+    repositioned: new Set(['outline', 'script', 'shoot'])
+  }).error, undefined);
+  const swapped = [...synced.productionSteps];
+  [swapped[3], swapped[6]] = [swapped[6], swapped[3]];
+  assert.equal(NodeOrder.checkedSteps(stored.productionSteps, swapped, {
+    repositioned: new Set(['outline', 'script', 'shoot'])
+  }).error, 'invalid');
+
+  const partial = { ...stored, productionSteps: [node('shoot'), node('bcopy'), node('publish')] };
+  const filled = merge(partial, { ...upstream, stages: [...upstream.stages,
+    { key: 'script', name: '脚本', ...shootDate }, { key: 'acopy', name: 'ACO', ...shootDate }] });
+  assert.deepEqual(NodeOrder.keys(filled.productionSteps).filter(key => fixed.includes(key)), fixed);
 });

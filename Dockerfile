@@ -16,7 +16,7 @@ COPY forms.css publish-badge.css viewer-export.js schedule-image.js schedule-pan
 COPY schedule-calendar.js staff-model.js staff-server.js staff-display.js staff-ui.js staff-ui.css ./
 COPY st-sync-model.js st-notice-recommendations.js st-sync-ui.js st-sync-ui.css ./
 COPY schedule-preview.html schedule-preview.css schedule-preview.js ./
-COPY import-model.js imports-server.js import-openapi.json imports.js imports.css ./
+COPY import-model.js ./
 COPY feishu-gantt-source.js feishu-gantt-project.js feishu-gantt-sync.js feishu-gantt-events.js ./
 COPY feishu-gantt-ui.js feishu-gantt-ui.css ./
 COPY icon-192.png icon-512.png apple-touch-icon.png favicon.ico ./

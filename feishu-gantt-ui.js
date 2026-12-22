@@ -163,10 +163,14 @@ var PocketFeishuGantt = (() => {
   }
 
   function projectDetails(project) {
+    const ordered = [
+      ...project.stages.map(stage => ({ ...stage, dates: dateRange(stage) })),
+      ...project.scenes.map(scene => ({ key: 'fg_scene_' + scene.recordId, name: scene.name,
+        dates: [dateRange(scene), scene.location].filter(Boolean).join(' · ') })),
+      { name: '老刀出镜', dates: dateRange(project.appearance) }
+    ].sort((a, b) => (PocketNodeOrder.milestoneRank(a) ?? Infinity) - (PocketNodeOrder.milestoneRank(b) ?? Infinity));
     const rows = [
-      ...project.stages.map(stage => [stage.name, dateRange(stage)]),
-      ...project.scenes.map(scene => [scene.name, [dateRange(scene), scene.location].filter(Boolean).join(' · ')]),
-      ['老刀出镜', dateRange(project.appearance)],
+      ...ordered.map(({ name, dates }) => [name, dates]),
       ...Object.entries(project.people).map(([role, people]) => [role, people.join('、')])
     ].filter(([, value]) => value);
     return rows.length ? `<details class="gantt-sync-project-details"><summary>查看节点、场次和人员</summary>

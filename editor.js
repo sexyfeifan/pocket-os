@@ -132,6 +132,31 @@ function editorStepHtml(t,s) {
   </div>`;
 }
 
+function editorAppearanceDateHtml(topic) {
+  const days = globalThis.PocketStaffUI?.appearanceDates?.(topic) ?? PocketSchedule.appearanceDates(topic);
+  const ranges = [];
+  for (const day of days) {
+    const last = ranges.at(-1);
+    if (last && PocketSchedule.addDays(last.end, 1) === day) last.end = day;
+    else ranges.push({ start: day, end: day });
+  }
+  const date = day => `<time datetime="${day}">${day}</time>`;
+  return ranges.map(({ start, end }) => `<span>${date(start)}${start === end ? '' : ' 至 ' + date(end)}</span>`).join('');
+}
+
+function editorWorkflowNodesHtml(topic) {
+  const steps = topic.productionSteps;
+  const dates = editorAppearanceDateHtml(topic);
+  const appearance = `<div class="wf-row node-editor node-appearance" id="editor-appearance-row"${dates ? '' : ' hidden'}>
+    <div class="node-heading"><span class="gantt-appearance-dot" aria-hidden="true"></span><strong>老刀出镜</strong></div>
+    <div class="node-date-area"><span class="node-appearance-dates" id="editor-appearance-dates">${dates}</span></div>
+  </div>`;
+  const before = steps.findIndex(step => PocketNodeOrder.milestoneRank(step) > PocketNodeOrder.appearanceMilestoneRank);
+  const nodes = steps.map(step => editorStepHtml(topic, step));
+  nodes.splice(before < 0 ? nodes.length : before, 0, appearance);
+  return nodes.join('');
+}
+
 function topicConflictHtml(topic, conflict) {
   const plan = topicMergePlan(topic, conflict);
   if (!plan.reason) {
@@ -219,6 +244,59 @@ function applyTopicConflictReview() {
   renderAll();
 }
 
+function editProjectBusinessField(id, key, value) {
+  const topic = appState.topics.find(item => item.id === id);
+  if (!topic || !['projectCode', 'advertising'].includes(key)) return;
+  topic[key] = value.trim();
+  markUpdated(topic);
+  saveData();
+}
+
+function referenceLink(value, label = value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password) {
+      return `<a href="${escapeHtml(url.href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
+    }
+  } catch { /* Historical document fields may contain plain text. */ }
+  return escapeHtml(value);
+}
+
+function projectReferenceHtml(topic) {
+  const platforms = Array.isArray(topic.cooperationPlatforms) ? topic.cooperationPlatforms.filter(value => typeof value === 'string') : [];
+  const documents = [['大纲文档', topic.outlineDocument], ['脚本文档', topic.scriptDocument]].filter(([, value]) => value);
+  const source = topic.feishuBinding?.source;
+  const history = [...(topic.integrationHistory || [])].reverse();
+  if (!platforms.length && !documents.length && !source && !history.length) return '';
+  const sourceNodes = topic.feishuBinding?.nodeStates || [];
+  const stateLabel = { not_started: '未开始', doing: '进行中', finished: '已完成', unknown: '未知' };
+  const actionLabel = { import: '确认导入', unlink: '解除绑定', undo: '撤回导入' };
+  const dateText = value => new Date(value).toLocaleString('zh-CN');
+  const historyText = value => {
+    if (Array.isArray(value)) {
+      if (value[0] && typeof value[0] === 'object') return PocketWorkflow.rangeText(value);
+      return value.join(' / ') || '未填写';
+    }
+    return value == null || value === '' ? '未填写' : String(value);
+  };
+  return `<details id="project-reference" class="accordion-row project-reference" data-remember>
+    <summary class="accordion-row__title"><span class="accordion-row__label">历史资料</span></summary>
+    <div class="project-reference-content">
+      ${platforms.length || documents.length ? `<dl class="project-reference-data">
+        ${platforms.length ? `<dt>原合作渠道</dt><dd>${escapeHtml(platforms.join('、'))}</dd>` : ''}
+        ${documents.map(([label, value]) => `<dt>${label}</dt><dd>${referenceLink(value)}</dd>`).join('')}
+      </dl>` : ''}
+      ${source || history.length ? `<section class="project-feishu-history">
+        <h4>旧飞书导入记录</h4>
+        ${source ? `<p>飞书 ID ${escapeHtml(source.workItemId)}${source.url ? ` · ${referenceLink(source.url, '打开来源 ↗')}` : ''}</p>
+          <p class="workflow-help">上次读取 ${escapeHtml(dateText(source.fetchedAt))}</p>
+          ${sourceNodes.length ? `<div class="project-reference-nodes">${sourceNodes.map(node => `<p>${escapeHtml(node.sourceName)} · ${escapeHtml(stateLabel[node.status] || node.status)} · 原计划 ${escapeHtml(PocketWorkflow.rangeText(node.ranges))}</p>`).join('')}</div>` : ''}` : ''}
+        ${history.map(item => `<div class="history-entry"><p>${escapeHtml(dateText(item.at))} · ${escapeHtml(actionLabel[item.kind] || item.kind)}</p>
+          ${(item.changes || []).map(change => `<p class="workflow-help">${escapeHtml(change.label)}：${escapeHtml(historyText(change.before))} → ${escapeHtml(historyText(change.after))}</p>`).join('')}</div>`).join('')}
+      </section>` : ''}
+    </div></details>`;
+}
+
 function projectEditorHtml(t) {
   const W=PocketWorkflow,cb=t.canboxImport,conflict=_topicConflicts.get(t.id);
   const stSync = typeof PocketStSync === 'object' ? PocketStSync : null;
@@ -249,7 +327,10 @@ function projectEditorHtml(t) {
     <div class="editor-section__content">
       <div class="project-settings-fields">
         <label class="editor-field form-field">分类<select class="form-control" aria-label="项目分类" onchange="selectCategory('${t.id}',this.value)">${CATEGORIES.map(c=>`<option ${t.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
-        ${typeof PocketImports==='object'?PocketImports.projectFieldsHtml(t):''}
+        <label class="editor-field form-field">项目号<input id="business-code" class="form-control" data-draft maxlength="100" value="${escapeHtml(t.projectCode || '')}" onchange="editProjectBusinessField('${t.id}','projectCode',this.value)"></label>
+        <label class="editor-field form-field">广告项目<select class="form-control" aria-label="广告项目" onchange="editProjectBusinessField('${t.id}','advertising',this.value)">
+          ${['', '有广告', '无广告'].map(value => `<option value="${value}" ${(t.advertising || '') === value ? 'selected' : ''}>${value || '未填写'}</option>`).join('')}
+        </select></label>
       </div>
       <div class="editor-field-row" role="group" aria-labelledby="publish-platform-label">
         <span class="editor-field-label" id="publish-platform-label">发布平台</span>
@@ -287,7 +368,7 @@ function projectEditorHtml(t) {
   </section>
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
   <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
-  <div class="node-list">${t.productionSteps.map(s=>editorStepHtml(t,s)).join('')}</div>
+  <div class="node-list">${editorWorkflowNodesHtml(t)}</div>
   <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="editor-add-node">
     <div class="form-grid">
       <label class="form-field">新工序名称<input class="form-control" id="new-step-name" data-draft aria-label="新工序名称" placeholder="例如：审片、调色"></label>
@@ -327,7 +408,7 @@ function projectEditorHtml(t) {
   </details>`:''}
 
   ${workflowEditorHtml(t)}
-  ${typeof PocketImports==='object'?PocketImports.legacyProjectHtml(t):''}
+  ${projectReferenceHtml(t)}
   <div id="history-container">${workflowHistoryHtml(t)}</div>
 
   <div class="metadata-bar">

@@ -24,7 +24,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '', dataset: {},
-      style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelectorAll: () => [] });
+      style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {}, select() {}, contains() {return false;}, showModal() {this.open=true;}, close() {this.open=false;}, querySelector: () => null, querySelectorAll: () => [] });
     return elements.get(id);
   }
   function createElement(tag) {
@@ -54,6 +54,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
   vm.runInContext(code.slice(0, code.indexOf('  // ── 初始化 ──')), context);
   const realEditorRender = vm.runInContext('renderEditPage', context);
   const realScheduleRefresh = vm.runInContext('refreshScheduleViews', context);
+  const realSidebarRender = vm.runInContext('renderTopicList', context);
   vm.runInContext(`renderAll = renderEditPage = renderTopicList = refreshScheduleViews = refreshWorkflowStatus = showToast = logAction = switchView = loadSystemInfo = initMobile = () => {};
     appState.topics = [{id:'test', title:'Example', _version:0, publishDate:'2026-09-20', preparationTasks:[], productionSteps:[
       {key:'script',name:'脚本',startDate:'2026-09-01',endDate:'2026-09-02',duration:2,done:true},
@@ -62,7 +63,7 @@ function app({ storage = memoryStorage(), session = memoryStorage(), navigation 
       {key:'custom_review',name:'审片',orderRole:'custom',startDate:'2026-09-12',endDate:'2026-09-12',duration:1},
       {key:'publish',name:'发布',startDate:'2026-09-20',endDate:'2026-09-20',duration:1}
     ]}]; selectedTopicId = 'test';`, context);
-  return { context, element, realEditorRender, realScheduleRefresh, run: code => vm.runInContext(code, context),
+  return { context, element, realEditorRender, realScheduleRefresh, realSidebarRender, run: code => vm.runInContext(code, context),
     data: () => JSON.parse(vm.runInContext('JSON.stringify(appState.topics[0])', context)) };
 }
 
@@ -80,6 +81,39 @@ test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节�
   assert(html.indexOf('制作节点')<html.indexOf('项目管理'));assert(!html.includes('id="topic-publish"'));
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');
+});
+test('编辑页在第一条拍摄前只读显示老刀出镜，并在名单刷新后原位更新', () => {
+  const a = app();
+  const editor = () => a.run('projectEditorHtml(appState.topics[0])');
+  assert.match(editor(), /id="editor-appearance-row" hidden/);
+  a.run(`const topic = appState.topics[0];
+    topic.feishuGantt = {appearance: {start: '2026-09-03', end: '2026-09-04'}};
+    topic.canboxImport = {syncNotices: [
+      {id: 'noticed', date: '2026-09-04', status: '已确认', laodao: true},
+      {id: 'pending', date: '2026-09-05', status: '待确认', laodao: true},
+      {id: 'later', date: '2026-09-08', status: '已确认', laodao: true}
+    ]};`);
+  const before = a.data();
+  const html = editor();
+  const row = html.slice(html.indexOf('id="editor-appearance-row"'), html.indexOf('id="step-row-shoot"'));
+  assert(html.indexOf('id="step-row-script"') < html.indexOf('id="editor-appearance-row"'));
+  assert.match(row, /<strong>老刀出镜<\/strong>/);
+  assert.match(row, /2026-09-03<\/time> 至 <time datetime="2026-09-04">2026-09-04<\/time>/);
+  assert.match(row, /<time datetime="2026-09-08">2026-09-08<\/time>/);
+  assert.doesNotMatch(row, /2026-09-05|data-node-key|<input|<button/);
+  assert.deepEqual(a.data(), before);
+
+  a.run(`currentView = 'edit'; delete topic.feishuGantt; delete topic.canboxImport;
+    refreshGanttAppearanceMarkers();`);
+  assert.equal(a.element('editor-appearance-row').hidden, true);
+  assert.equal(a.element('editor-appearance-dates').innerHTML, '');
+  a.context.PocketStaffUI = {appearanceDates: () => ['2026-09-09'], projectHtml: () => ''};
+  a.run(`topic.productionSteps = topic.productionSteps.filter(step => step.key !== 'shoot');
+    refreshGanttAppearanceMarkers();`);
+  assert.equal(a.element('editor-appearance-row').hidden, false);
+  assert.match(a.element('editor-appearance-dates').innerHTML, /2026-09-09/);
+  const withoutShoot = editor();
+  assert(withoutShoot.indexOf('id="editor-appearance-row"') < withoutShoot.indexOf('id="step-row-acopy"'));
 });
 test('单项目日历 PNG 使用页首的项目入口，延期时隐藏', () => {
   const a = app();
@@ -113,6 +147,43 @@ test('工作台排期表沿用列表筛选，项目编辑只导出当前项目�
   assert.deepEqual(exportedIds(), []);
   a.run('refreshDrawerExports()');
   assert.equal(a.element('export-project-calendar').hidden, true);
+});
+test('工作台已完成分组记住展开，搜索可找到归档项目并保留延期分组', () => {
+  const a = app();
+  const list = a.element('topic-list');
+  const completedGroup = /<details id="completed-projects"[^>]*>/;
+  a.run(`appState.topics.push(
+    { ...appState.topics[0], id: 'archived', title: '归档拍摄', completed: true },
+    { ...appState.topics[0], id: 'otherArchive', title: '别的归档', completed: true },
+    { ...appState.topics[0], id: 'deferred', title: '待恢复', projectDeferred: { at: '2026-12-07T00:00:00.000Z', reason: '' } }
+  );`);
+  a.realSidebarRender();
+  assert.doesNotMatch(list.innerHTML.match(completedGroup)[0], /\bopen\b/);
+  list.querySelector = selector => selector === '#completed-projects' ? { open: true } : null;
+  a.realSidebarRender();
+  assert.match(list.innerHTML.match(completedGroup)[0], /\bopen\b/);
+
+  list.querySelector = () => null;
+  a.element('workbench-search').value = '没有这条记录';
+  a.run('setWorkbenchFilter()');
+  a.realSidebarRender();
+  assert.doesNotMatch(list.innerHTML, completedGroup);
+  a.element('workbench-search').value = '';
+  a.run('setWorkbenchFilter()');
+  a.realSidebarRender();
+  assert.match(list.innerHTML.match(completedGroup)[0], /\bopen\b/);
+
+  a.element('workbench-search').value = '归档拍摄';
+  a.run('setWorkbenchFilter()');
+  a.realSidebarRender();
+  assert.match(list.innerHTML.match(completedGroup)[0], /\bopen\b/);
+  assert.match(list.innerHTML, /归档拍摄/);
+  assert.doesNotMatch(list.innerHTML, /别的归档/);
+  assert.match(list.innerHTML, /延期项目[\s\S]*待恢复/);
+  assert.deepEqual(Array.from(a.run('activeTopics().map(topic => topic.id)')), ['archived']);
+  a.element('workbench-completed').checked = false;
+  a.run('setWorkbenchFilter(true)');
+  assert.deepEqual(Array.from(a.run('activeTopics().map(topic => topic.id)')), []);
 });
 test('修改和清除发片日会原地刷新编辑头部、日历与日期输入框', () => {
   const a = app();
@@ -1137,18 +1208,19 @@ test('鼠标和触屏的节点排序只移动自加节点，顺序同时变化�
 
   const classes = () => ({add() {}, remove() {}, toggle() {}});
   const bounds = (top, bottom) => ({top, bottom, left: 0, right: 400, height: bottom - top});
-  const list = {classList: classes(), getBoundingClientRect: () => bounds(0, 600)};
+  const list = {classList: classes(), getBoundingClientRect: () => bounds(0, 630)};
   list.children = before.productionSteps.map((step, index) => ({
     dataset: {nodeKey: step.key}, classList: classes(), parentElement: list,
-    getBoundingClientRect: () => bounds(index * 100, (index + 1) * 100)
+    getBoundingClientRect: () => bounds(index * 100 + 30, (index + 1) * 100 + 30)
   }));
-  list.children.forEach((row, index) => { row.nextElementSibling = list.children[index + 1]; });
-  const handle = {dataset: {}, closest: () => list.children[4], setPointerCapture() {}, hasPointerCapture: () => false};
+  const handleRow = list.children[4];
+  list.children.unshift({dataset: {}, classList: classes(), getBoundingClientRect: () => bounds(0, 30)});
+  const handle = {dataset: {}, closest: () => handleRow, setPointerCapture() {}, hasPointerCapture: () => false};
   const event = (y, pointerType) => ({button: 0, pointerId: 1, pointerType, clientX: 10, clientY: y, currentTarget: handle, preventDefault() {}});
   a.context.document.querySelector = () => null;
   a.context.document.getElementById = id => id==='step-row-custom_review' ? null : a.element(id);
   a.context.mouseStart = event(450, 'mouse');
-  a.context.mouseDrop = event(20, 'mouse');
+  a.context.mouseDrop = event(10, 'mouse');
   a.context.touchStart = event(450, 'touch');
   a.context.touchDrop = event(580, 'touch');
 

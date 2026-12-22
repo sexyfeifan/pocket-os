@@ -142,6 +142,51 @@ test('没有符合筛选的公开项目时，月历和手机周历仍显示日�
   assert.equal(client.element('export-current-view').hidden, true);
 });
 
+test('项目卡片默认显示归档，完成筛选按视图保存并可重置', async () => {
+  const archived = { ...fixture('以前的项目'), id: 'archived', completed: true };
+  const client = viewer([{ topics: [fixture('在做项目'), archived] }], { initialPrefs: { view: 'cards', completed: false } });
+  const switchView = view => client.click({ dataset: { view }, hasAttribute: () => false });
+  const cards = client.element('content');
+  await settle();
+  assert.match(cards.innerHTML, /以前的项目/);
+  assert.equal(client.element('completed').checked, true);
+
+  client.element('completed').checked = false;
+  client.input('completed', '');
+  assert.doesNotMatch(cards.innerHTML, /以前的项目/);
+  assert.match(client.element('count').textContent, /1 个已完成未显示/);
+  switchView('calendar');
+  assert.equal(client.element('completed').checked, false);
+  client.element('completed').checked = true;
+  client.input('completed', '');
+  switchView('cards');
+  assert.equal(client.element('completed').checked, false);
+  assert.deepEqual(client.prefs().completedByView, { cards: false, calendar: true });
+  client.element('reset').onclick();
+  assert.match(cards.innerHTML, /以前的项目/);
+  switchView('calendar');
+  assert.equal(client.element('completed').checked, true);
+});
+
+test('日历搜索可以找回历史项目，也尊重明确的完成和状态筛选', async () => {
+  const archived = { ...fixture('以前的项目'), id: 'archived', completed: true };
+  const client = viewer([{ topics: [fixture('在做项目'), archived] }], { query: '?view=calendar' });
+  const shownProjects = () => client.imageProjectIds();
+  await settle();
+  assert.deepEqual(shownProjects(), ['fictional-project']);
+  client.input('search', '以前', 'input');
+  assert.deepEqual(shownProjects(), ['archived']);
+  client.input('phase', 'production');
+  assert.deepEqual(shownProjects(), []);
+  client.input('phase', '');
+  client.element('completed').checked = false;
+  client.input('completed', '');
+  assert.deepEqual(shownProjects(), []);
+  assert.match(client.element('content').innerHTML, /勾选“包含已完成”可查看归档项目/);
+  client.input('phase', 'completed');
+  assert.deepEqual(shownProjects(), ['archived']);
+});
+
 test('只读看板读数据失败保留旧画面，按 Retry-After 自动重试并清除过期提示', async () => {
   const client = viewer([{ topics: [fixture('已读取项目')] }, { status: 429, retryAfter: '7' }, { topics: [fixture('新项目名称')] }]);
   await settle();

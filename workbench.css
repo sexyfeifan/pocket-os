@@ -47,6 +47,8 @@
 .primary-action{background:#795a44;color:white;border-color:#795a44}.primary-action:hover{background:#6a4f3a}
 .feishu-import-btn{display:inline-flex;align-items:center;gap:4px}.feishu-import-btn svg{flex-shrink:0}
 .node-editor{align-items:center}.node-heading,.node-actions{display:flex;align-items:center}
+.node-appearance[hidden]{display:none}
+.node-appearance-dates{display:flex;flex-wrap:wrap;gap:4px 16px;font-variant-numeric:tabular-nums}
 
 /* ===== Accordion Row - 统一折叠行组件 ===== */
 .accordion-row{border-top:1px solid #eee8df;padding:0;margin:0}
@@ -250,6 +252,13 @@ select.form-control{min-height:44px}
 .new-project-options>div,.new-project-options>.workflow-help{margin-block-start:8px}
 .schedule-review-comparison{margin-block-start:4px}
 .review-row>div{flex:1;min-inline-size:0}
+.project-reference-content{padding-block:8px}
+.project-reference-data{display:grid;grid-template-columns:max-content minmax(0,1fr);font-size:13px;gap:8px 12px;margin:0 0 12px}
+.project-reference-data dt{color:#81766b}
+.project-reference-data dd{margin:0;overflow-wrap:anywhere}
+.project-reference-content a{color:#6e4931;text-decoration:underline}
+.project-feishu-history{display:grid;gap:6px}
+.project-reference-nodes{font-size:13px;background:#f5eee4;padding:12px;border-radius:8px;line-height:1.8;margin-bottom:12px}
 
 @container (max-width: 300px){
   .node-date-segment .form-grid{grid-template-columns:minmax(0,1fr)}

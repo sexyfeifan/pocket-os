@@ -16,6 +16,12 @@
   const useSavedView = !internal && window.location.pathname !== '/';
   let view = viewKeys.includes(requestedView) ? requestedView
     : useSavedView && viewKeys.includes(prefs.view) ? prefs.view : 'panorama';
+  const completedByView = {};
+  for (const key of viewKeys) {
+    const saved = prefs.completedByView?.[key];
+    if (typeof saved === 'boolean') completedByView[key] = saved;
+    else if (!prefs.completedByView && prefs.completed === true) completedByView[key] = true;
+  }
   let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
   let situatedProject = false;
@@ -37,22 +43,25 @@
   }
   ['search','phase','category','calendar-mode','zoom'].forEach(id => { if (prefs[id] != null) $(id).value = prefs[id]; });
   if (prefs.timelineRevision !== 198) $('zoom').value = '14';
-  $('completed').checked = !!prefs.completed;
+  refreshCompletedFilter();
   const timelineStates = new Map(), timelineData = new Map();
   function boardViewHref(key, project = '') {
     const query = new URLSearchParams({ view: key });
     if (project) query.set('project', project);
     return (internal ? '/admin/timeline?' : '/view?') + query;
   }
+  function refreshCompletedFilter() {
+    $('completed').checked = completedByView[view] ?? (view === 'cards' || Boolean($('search').value.trim()));
+  }
   function savePrefs() {
-    prefs = { view: projectScope ? prefs.view : view, completed: $('completed').checked, timelineRevision:198, panoramaSort };
+    prefs = { view: projectScope ? prefs.view : view, completedByView, timelineRevision:198, panoramaSort };
     ['search','phase','category','calendar-mode','zoom'].forEach(id => prefs[id] = $(id).value);
     try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch {}
   }
-  function filtered() {
+  function filtered(includeCompleted = $('completed').checked) {
     if (projectScope) return topics.filter(t => t.id === projectScope);
     const query = $('search').value.trim().toLowerCase(), phase = $('phase').value;
-    return topics.filter(t => ($('completed').checked || phase === 'completed' || !t.completed)
+    return topics.filter(t => (includeCompleted || phase === 'completed' || !t.completed)
       && (!$('category').value || t.category === $('category').value)
       && (!phase || W.lifecycle(t) === phase)
       && (!query || [t.title,W.businessText(t),...t.productionSteps.map(s => s.name),...Object.values(t.notes || {})].join(' ').toLowerCase().includes(query)))
@@ -320,8 +329,11 @@
     if (header) header.style.display = isFullscreenPanorama ? 'none' : '';
     if (nav) nav.style.display = isFullscreenPanorama ? 'none' : '';
 
-    $('count').textContent=`${items.length} 个项目`;
-    const empty = loaded ? projectScope ? '可点击“显示全部项目”返回只读看板。' : '没有符合条件的项目。可清除筛选，或在工作台创建项目。' : '尚未获取数据，请检查连接后刷新。';
+    const archivedHidden = !projectScope && !$('completed').checked ? filtered(true).length - items.length : 0;
+    $('count').textContent = `${items.length} 个项目${archivedHidden ? ` · ${archivedHidden} 个已完成未显示` : ''}`;
+    const empty = loaded ? projectScope ? '可点击“显示全部项目”返回只读看板。'
+      : archivedHidden ? '没有符合条件的项目。勾选“包含已完成”可查看归档项目。'
+      : '没有符合条件的项目。可清除筛选，或在工作台创建项目。' : '尚未获取数据，请检查连接后刷新。';
     const emptyState = items.length ? '' : `<p class="empty">${empty}</p>`;
     const showCalendar = loaded && view === 'calendar' && !projectScope;
     $('content').innerHTML = emptyState + (items.length || showCalendar ? ({overview,cards,calendar,panorama}[view])(items) : '');
@@ -472,6 +484,7 @@
     if(viewKeys.includes(target.dataset.view)){
       view=target.dataset.view;
       window.history.replaceState(null, '', boardViewHref(view,projectScope));
+      refreshCompletedFilter();
       savePrefs();render();
     }
     if(target.dataset.topic || target.dataset.day){detail={type:target.dataset.topic?'topic':'day',id:target.dataset.topic||target.dataset.day};if(!$('detail').open)$('detail').showModal();renderDetail();}
@@ -479,8 +492,14 @@
   document.addEventListener('change',e=>{if(e.target.matches('[data-timeline-date]'))jumpTimeline(e.target.closest('.timeline-panel').querySelector('[data-timeline-key]'),e.target.value);});
   $('close-detail').onclick=()=>$('detail').close();
   $('detail').addEventListener('close',()=>detail=null);
-  ['search','phase','category','completed','calendar-mode','zoom'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{savePrefs();render();}));
-  $('reset').onclick=()=>{['search','phase','category'].forEach(id=>$(id).value='');$('completed').checked=false;savePrefs();render();};
+  ['phase','category','calendar-mode','zoom'].forEach(id=>$(id).addEventListener('change',()=>{savePrefs();render();}));
+  $('search').addEventListener('input', () => { refreshCompletedFilter(); savePrefs(); render(); });
+  $('completed').addEventListener('change', () => { completedByView[view] = $('completed').checked; savePrefs(); render(); });
+  $('reset').onclick = () => {
+    ['search','phase','category'].forEach(id => $(id).value = '');
+    delete completedByView[view];
+    refreshCompletedFilter(); savePrefs(); render();
+  };
   $('refresh').onclick=()=>load(true);
   $('today').onclick=()=>{anchor=today();if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,'today');return;}render();const agenda=document.querySelector('[data-agenda-date="'+today()+'"]');if(agenda)agenda.scrollIntoView({block:'start',behavior:'smooth'});else{const day=document.querySelector('.day.today');if(day)day.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});}};
   function shift(dir){if(view==='panorama'){const root=$('content').querySelector('[data-timeline-key]');if(root)jumpTimeline(root,dir<0?'prev':'next');return;}if(view==='calendar' && $('calendar-mode').value==='month'){const d=new Date(anchor.slice(0,8)+'01T12:00:00');d.setMonth(d.getMonth()+dir);anchor=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}else anchor=S.addDays(anchor,dir*7);render();}

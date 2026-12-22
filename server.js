@@ -17,7 +17,6 @@ const FeishuGanttProject = require('./feishu-gantt-project');
 const { DEFAULT_SOURCE, createSource } = require('./feishu-gantt-source');
 const { createEventHandler } = require('./feishu-gantt-events');
 const { BackupStore, readTopicDirectory, topicsForRestore, settingsForRestore } = require('./backup-store');
-let importService;
 let feishuGanttSync;
 
 const app = express();
@@ -134,14 +133,14 @@ setInterval(() => {
   for (const [ip, entry] of apiRequestCounts) if (entry.resetAt <= now) apiRequestCounts.delete(ip);
 }, apiRateWindow).unref();
 
-// An Agent credential is valid only for this restricted router, never for the editor.
-app.use('/api/agent/v1', express.json({ limit: '64kb' }), (req, res, next) => importService.agent(req, res, next));
+app.use(['/api/agent/v1', '/api/integrations/feishu'], (req, res) =>
+  res.status(410).json({ error: '旧版飞书项目导入已停用。请在工作台使用飞书甘特图同步。' }));
 app.post('/api/feishu-gantt/events', express.raw({ type: 'application/json', limit: '1mb' }),
   createEventHandler({ verificationToken: ACCESS_PASSWORD ? feishuEventToken : '', encryptKey: feishuEventEncryptKey,
     appId: process.env.POCKET_OS_FEISHU_APP_ID, source: DEFAULT_SOURCE, onEvent: event => feishuGanttSync.enqueueEvent(event) }));
 // Public requests can only read the board. The workbench stays locked until configured.
 app.use((req, res, next) => {
-  if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Agent 凭证不能访问管理接口' });
+  if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Bearer 凭证不能访问此接口' });
   const isRead = ['GET','HEAD'].includes(req.method);
   const isPublicApi = /^\/api\/public\/(?:topics(?:\/[^/]+)?|calendar)\/?$/i.test(req.path);
   if (isRead && isPublicApi && (req.get('x-api-key') !== undefined || req.query.key !== undefined)) return next();
@@ -180,12 +179,7 @@ app.get('/admin/timeline', async (req, res, next) => {
       '<link rel="stylesheet" href="/staff-ui.css"><script defer src="/staff-ui.js"></script>'));
   } catch (error) { next(error); }
 });
-app.get('/', (req, res) => {
-  const draftId = req.query.import;
-  if (typeof draftId === 'string' && /^fi_[a-f0-9]{40}$/.test(draftId)) return res.redirect('/admin?import=' + draftId);
-  return res.sendFile(path.join(__dirname, 'view.html'));
-});
-app.get(['/view','/canbox'], (req, res) => res.sendFile(path.join(__dirname, 'view.html')));
+app.get(['/','/view','/canbox'], (req, res) => res.sendFile(path.join(__dirname, 'view.html')));
 app.get('/schedule-preview', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'schedule-preview.html')));
 const aiGuideTemplate = fsSync.readFileSync(path.join(__dirname, 'ai-guide.html'), 'utf8');
 app.get('/ai', (req, res) => {
@@ -199,7 +193,7 @@ app.get('/ai', (req, res) => {
 for (const file of ['ai-guide.css','ai-guide.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','st-sync-ui.js','st-sync-ui.css','tool-drawer.js','feishu-gantt-ui.js','feishu-gantt-ui.css'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','st-sync-ui.js','st-sync-ui.css','tool-drawer.js','feishu-gantt-ui.js','feishu-gantt-ui.css'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));
@@ -475,10 +469,6 @@ async function commitStSync({ current, topic, state, staff, datesChanged, staffC
   return { topic: saved, staff: savedStaff, state: savedState };
 }
 
-importService = require('./imports-server')({ dataDir: DATA_DIR, passwordEnabled: !!ACCESS_PASSWORD,
-  lock: withMutationLock, atomicWrite, readTopics: readAllTopics, saveTopic: persistTopic, broadcast: broadcastSSE });
-app.use('/api/integrations/feishu', importService.admin);
-
 async function finishFeishuGanttSync() {
   let entry;
   try { entry = JSON.parse(await fs.readFile(FEISHU_GANTT_JOURNAL, 'utf8')); }
@@ -497,7 +487,9 @@ async function finishFeishuGanttSync() {
 
 async function commitFeishuGanttSync(state, changes) {
   if (!changes.length) return atomicWrite(APP_STATE_FILE, state);
-  const topics = changes.map(({ existing, next }) => prepareTopic(existing, next, { preserveScheduleConfirmation: true }));
+  const topics = changes.map(({ existing, next }) => prepareTopic(existing, next, {
+    preserveScheduleConfirmation: true, repositioned: FeishuGanttProject.managedMilestoneKeys(next)
+  }));
   await atomicWrite(FEISHU_GANTT_JOURNAL, { topics, state }, { mode: 0o600, flush: true });
   feishuGanttPending = true;
   await finishFeishuGanttSync();
@@ -508,21 +500,28 @@ async function commitFeishuGanttSync(state, changes) {
   }
 }
 
-// An administrator can restore only the pre-upgrade project IDs verified as public.
-async function restoreLegacyFeishuVisibility() {
+async function repairExistingFeishuProjects() {
+  // An administrator can restore only the pre-upgrade project IDs verified as public.
   const requested = new Set((process.env.POCKET_OS_FEISHU_RESTORE_PUBLIC_IDS || '').split(',').map(id => id.trim())
     .filter(id => isValidTopicId(id) && !id.startsWith('fg_')));
-  if (!requested.size) return;
-  const [state, topics] = await Promise.all([readAppState(), readAllTopics()]);
+  const state = await readAppState();
   if (!state.feishuGanttSync) return;
   const restored = new Set(state.feishuGanttSync.restoredPublicIds || []);
-  const changes = topics.filter(topic => requested.has(topic.id) && !restored.has(topic.id) &&
-    FeishuGanttProject.sameSource(topic.feishuGantt?.source, DEFAULT_SOURCE) && !Workflow.isProjectDeferred(topic) &&
-    FeishuGanttProject.isPrivate(topic)).map(existing => ({ existing, next: { ...existing, privateProject: false } }));
-  if (!changes.length) return;
-  for (const { existing } of changes) restored.add(existing.id);
-  await commitFeishuGanttSync({ ...state, feishuGanttSync: { ...state.feishuGanttSync, restoredPublicIds: [...restored] } }, changes);
-  console.log(`已恢复 ${changes.length} 个飞书绑定旧项目的公开排期`);
+  const previouslyRestored = restored.size;
+  const changes = [];
+  for (const existing of await readAllTopics()) {
+    if (!FeishuGanttProject.sameSource(existing.feishuGantt?.source, DEFAULT_SOURCE) || Workflow.isProjectDeferred(existing)) continue;
+    const current = existing.productionSteps || [];
+    const productionSteps = NodeOrder.placeManagedMilestones(current, FeishuGanttProject.managedMilestoneKeys(existing));
+    const restore = requested.has(existing.id) && !restored.has(existing.id) && FeishuGanttProject.isPrivate(existing);
+    if (!restore && NodeOrder.sameKeys(NodeOrder.keys(current), NodeOrder.keys(productionSteps))) continue;
+    if (restore) restored.add(existing.id);
+    changes.push({ existing, next: { ...existing, productionSteps, ...(restore ? { privateProject: false } : {}) } });
+  }
+  if (changes.length) await commitFeishuGanttSync({ ...state, feishuGanttSync: {
+    ...state.feishuGanttSync, ...(restored.size > previouslyRestored ? { restoredPublicIds: [...restored] } : {})
+  } }, changes);
+  if (restored.size > previouslyRestored) console.log(`已恢复 ${restored.size - previouslyRestored} 个飞书绑定旧项目的公开排期`);
 }
 
 feishuGanttSync = require('./feishu-gantt-sync')({ source: createSource(ACCESS_PASSWORD ? process.env : {}),
@@ -1076,7 +1075,7 @@ process.on('uncaughtException', (error) => {
 
 // ── 启动 ──
 backupStore.initialize().then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey)
-  .then(restoreLegacyFeishuVisibility).then(() => {
+  .then(repairExistingFeishuProjects).then(() => {
   app.listen(PORT, () => {
     feishuGanttSync.start();
     console.log(`\n  ✨ Pocket OS v${BUILD_VERSION} 已启动`);

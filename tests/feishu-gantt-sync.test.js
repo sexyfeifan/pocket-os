@@ -87,6 +87,11 @@ async function harness(t, credentials = true) {
     }, 'Pocket server startup');
   }
   return { start, stop, request, json, post,
+    async seed(state, topic) {
+      await fs.mkdir(path.join(dir, 'topics'));
+      await fs.writeFile(path.join(dir, 'topics', topic.id + '.json'), JSON.stringify(topic));
+      await fs.writeFile(path.join(dir, 'app_state.json'), JSON.stringify(state));
+    },
     setFixture: fixture => fs.writeFile(fixturePath, JSON.stringify(fixture)),
     getFixture: async () => JSON.parse(await fs.readFile(fixturePath, 'utf8')),
     calls: async () => (await fs.readFile(callsPath, 'utf8')).trim().split('\n').map(line => JSON.parse(line)) };
@@ -100,6 +105,28 @@ test('Pocket starts with Feishu sync disabled and no credentials', async t => {
   assert.equal(status.enabled, false);
   assert.equal(status.source.baseId, source.baseId);
   await post(integration + '/connection', {}, 503);
+});
+
+test('startup fixes previously stored Feishu milestone order with sync disabled', async t => {
+  const { start, stop, seed, json } = await harness(t, false);
+  const node = (key, name) => ({ key, name, startDate: '2027-01-04', endDate: '2027-01-04' });
+  const original = { id: 'old-topic', title: '已有项目', _version: 4, privateProject: false, scheduleConfirmed: true,
+    productionSteps: [node('script', '脚本'), node('shoot', '拍摄'), node('acopy', 'ACO'), node('bcopy', 'BCO'),
+      node('outline', '大纲'), node('publish', '发布')],
+    notes: { '2027-01-04': '项目备注' },
+    feishuGantt: { source, recordId: 'recOld', location: '', people: {}, appearance: null,
+      hasUsedScenes: false, sceneIds: [], stageKeys: ['outline'] } };
+  await seed({ settings: {}, feishuGanttSync: { source, initialized: true, enabled: false } }, original);
+  await start();
+  const current = async () => (await json('/api/data')).topics[0];
+  const repaired = await current();
+  assert.deepEqual(repaired.productionSteps.map(step => step.key), ['outline', 'script', 'shoot', 'acopy', 'bcopy', 'publish']);
+  assert.equal(repaired.scheduleConfirmed, true);
+  assert.deepEqual(repaired.notes, original.notes);
+  assert.equal(repaired._version, 5);
+  await stop();
+  await start();
+  assert.equal((await current())._version, 5);
 });
 
 test('Feishu sync binds local projects, recovers upstream change and preserves visibility', async t => {

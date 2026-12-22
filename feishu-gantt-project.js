@@ -2,6 +2,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const Schedule = require('./schedule');
+const NodeOrder = require('./node-order');
 
 const recordId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(value);
 const sourceParts = ['baseId', 'projectTableId', 'sceneTableId'];
@@ -10,6 +11,9 @@ const sameSource = (first, second) => !!first && !!second && sourceParts.every(k
 const isPrivate = topic => topic.privateProject === true ||
   (topic.privateProject !== false && Object.hasOwn(topic, 'feishuGantt'));
 const sceneKey = id => 'fg_scene_' + id;
+const managedMilestoneKeys = topic => new Set([
+  ...(topic.feishuGantt?.stageKeys || []), ...(topic.feishuGantt?.sceneIds || []).map(sceneKey)
+]);
 const dateRange = ({ start, end }) => Schedule.validDate(start) && Schedule.validDate(end) && start <= end;
 const safeText = (value, max = 300) => typeof value === 'string' && value.length <= max;
 const travelKeys = new Set(['fg_stage_outbound', 'fg_stage_return', 'fg_stage_end']);
@@ -45,8 +49,11 @@ function updateStep(steps, key, name, range, color, rename = false, location = '
   let step = steps.find(item => item.key === key);
   if (!step) {
     step = { key, name, color, done: false };
-    const publish = steps.findIndex(item => item.key === 'publish');
-    steps.splice(publish < 0 ? steps.length : publish, 0, step);
+    if (NodeOrder.role(step) === 'original') NodeOrder.insertStep(steps, step);
+    else {
+      const publish = steps.findIndex(item => item.key === 'publish');
+      steps.splice(publish < 0 ? steps.length : publish, 0, step);
+    }
   }
   if (rename) step.name = name;
   if (location) step.feishuLocation = location;
@@ -146,7 +153,8 @@ function mergeProject(existing, project, source, id, removableScenes) {
     ...(primaryShoot ? { primaryShoot } : {})
   };
   if (!metadataValid(next.feishuGantt)) throw Object.assign(new Error('飞书项目映射后包含无效字段'), { status: 422 });
+  next.productionSteps = NodeOrder.placeManagedMilestones(steps, managedMilestoneKeys(next));
   return next;
 }
 
-module.exports = { recordId, identity, sameSource, isPrivate, metadataValid, mergeProject };
+module.exports = { recordId, identity, sameSource, isPrivate, metadataValid, mergeProject, managedMilestoneKeys };

@@ -127,7 +127,6 @@
     }
   </style>
 <link rel="stylesheet" href="/workbench.css">
-<link rel="stylesheet" href="/imports.css">
 <link rel="stylesheet" href="/feishu-gantt-ui.css">
 <link rel="stylesheet" href="/forms.css">
 <link rel="stylesheet" href="/publish-badge.css">
@@ -188,7 +187,6 @@
         <div class="tool-drawer-group">
           <button type="button" data-drawer-action data-st-sync-open="settings" aria-haspopup="dialog">ST 服务设置</button>
           <button type="button" data-drawer-action onclick="openCanboxImport()">从拍摄通告导入</button>
-          <button type="button" data-drawer-action onclick="PocketImports.open()">从飞书项目导入</button>
           <button type="button" data-drawer-action onclick="PocketFeishuGantt.open()" aria-haspopup="dialog" aria-controls="feishu-gantt-dialog">飞书甘特图同步</button>
         </div>
       </details>
@@ -237,7 +235,7 @@
     <div id="workflow-toolbar" class="workflow-toolbar">
       <input id="workbench-search" class="form-control" aria-label="搜索工作台项目" type="search" placeholder="搜索项目或工序" oninput="setWorkbenchFilter()">
       <select id="workbench-phase" class="form-control" aria-label="筛选项目状态" onchange="setWorkbenchFilter()"><option value="">全部状态</option><option value="preparation">筹备</option><option value="production">制作中</option><option value="feedback">待反馈</option><option value="completed">已完成</option></select>
-      <label><input id="workbench-completed" type="checkbox" onchange="setWorkbenchFilter()"> 包含已完成</label>
+      <label><input id="workbench-completed" type="checkbox" onchange="setWorkbenchFilter(true)"> 包含已完成</label>
     </div><div id="workflow-overview" class="workflow-overview"></div>
     <!-- 甘特图日历 -->
     <div id="view-calendar" class="hidden">
@@ -504,7 +502,6 @@
   <script src="/timeline.js"></script>
   <script src="/workbench.js"></script>
   <script src="/editor.js"></script>
-  <script src="/imports.js"></script>
   <script src="/feishu-gantt-ui.js"></script>
   <script>
   const CATEGORIES = ['内容', '广告'];
@@ -697,7 +694,10 @@
   function sortedTopics() {
     return [...filteredWorkbenchTopics()].sort((a, b) => (a.publishDate || 'z').localeCompare(b.publishDate || 'z'));
   }
-  function activeTopics() { return sortedTopics().filter(t => !t.completed || workbenchFilter.completed || workbenchFilter.lifecycle === 'completed'); }
+  function activeTopics() {
+    const includeCompleted = includeWorkbenchCompleted();
+    return sortedTopics().filter(t => !t.completed || includeCompleted);
+  }
   function completedTopics() { return sortedTopics().filter(t => t.completed); }
 
   function workbenchScheduleExportProjects() {
@@ -1782,6 +1782,14 @@
   }
 
   function refreshGanttAppearanceMarkers() {
+    const appearanceRow = currentView === 'edit' && document.getElementById('editor-appearance-row');
+    const selectedTopic = appearanceRow && appState.topics.find(topic => topic.id === selectedTopicId);
+    if (selectedTopic && nodeOrderDrag) nodeOrderRefreshPending = true;
+    else if (selectedTopic) {
+      const dates = editorAppearanceDateHtml(selectedTopic);
+      document.getElementById('editor-appearance-dates').innerHTML = dates;
+      appearanceRow.hidden = !dates;
+    }
     const datesByProject = new Map(appState.topics.map(topic => [
       topic.id, new Set(globalThis.PocketStaffUI?.appearanceDates?.(topic))
     ]));
@@ -2227,9 +2235,13 @@
   // ── 侧边栏列表（按发布日期排序）──
   function renderTopicList() {
     const list = document.getElementById('topic-list');
+    const previousCompletedGroup = list.querySelector('#completed-projects');
+    if (previousCompletedGroup) list.dataset.completedOpen = String(previousCompletedGroup.open);
     if (!appState.topics.length) { list.innerHTML = '<p class="text-xs text-coffee-light text-center mt-8">暂无选题</p>'; return; }
-    const active = sortedTopics().filter(t => !t.completed);
-    const completed = completedTopics();
+    const sorted = sortedTopics();
+    const active = sorted.filter(t => !t.completed);
+    const searching = Boolean(workbenchFilter.query.trim());
+    const completed = searching ? sorted.filter(t => t.completed) : completedTopics();
     const deferred = appState.topics.filter(PocketWorkflow.isProjectDeferred)
       .sort((a, b) => b.projectDeferred.at.localeCompare(a.projectDeferred.at) || a.title.localeCompare(b.title));
     const deferredOpen = list.querySelectorAll('#deferred-projects[open]').length > 0 ||
@@ -2239,16 +2251,14 @@
       ${deferred.map(renderTopicItem).join('')}
     </details>` : '';
     html += active.map(renderTopicItem).join('');
-    // 已完成（折叠）
     if (completed.length) {
       const thisMonth = completed.filter(t => t.completedAt && t.completedAt.slice(0,7) === new Date().toISOString().slice(0,7)).length;
-      html += `<div class="mt-2 pt-2 border-t border-beige-200">
-        <button onclick="this.nextElementSibling.classList.toggle('hidden');this.querySelector('svg').classList.toggle('rotate-[-90deg]')" class="flex items-center gap-1 text-xs text-coffee-light px-2 py-1 w-full hover:text-coffee">
-          <svg class="w-3 h-3 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-          已完成 (${completed.length}${thisMonth ? ` · 本月${thisMonth}` : ''})
-        </button>
-        <div class="hidden">${completed.map(t => renderTopicItem(t)).join('')}</div>
-      </div>`;
+      const completedOpen = searching || workbenchFilter.lifecycle === 'completed' || list.dataset.completedOpen === 'true' ||
+        (currentView === 'edit' && completed.some(topic => topic.id === selectedTopicId));
+      html += `<details id="completed-projects" class="mt-2 pt-2 border-t border-beige-200" ${completedOpen?'open':''}>
+        <summary class="cursor-pointer text-xs text-coffee-light px-2 py-1 hover:text-coffee">已完成 (${completed.length}${thisMonth ? ` · 本月${thisMonth}` : ''})</summary>
+        ${completed.map(renderTopicItem).join('')}
+      </details>`;
     }
     list.innerHTML = html;
   }
@@ -2631,14 +2641,14 @@
   }
   function updateNodeDropTarget(drag) {
     const bounds = drag.list.getBoundingClientRect();
-    const rows = Array.from(drag.list.children);
+    const rows = Array.from(drag.list.children).filter(row => row.dataset.nodeKey);
     const inList = drag.x >= bounds.left && drag.x <= bounds.right && drag.y >= bounds.top && drag.y <= bounds.bottom;
     const target = inList ? rows.find(row => {
       const rect = row.getBoundingClientRect();
       return drag.y < rect.top + rect.height / 2;
     }) : null;
     const key = inList ? target?.dataset.nodeKey ?? null : undefined;
-    const noChange = key === drag.key || key === (drag.row.nextElementSibling?.dataset.nodeKey ?? null);
+    const noChange = key === drag.key || key === (rows[rows.indexOf(drag.row) + 1]?.dataset.nodeKey ?? null);
     drag.beforeKey = noChange ? undefined : key;
     drag.target?.classList.remove('node-drop-target');
     drag.target = drag.beforeKey === undefined ? null : target;
@@ -4025,7 +4035,7 @@
   }
   // ── 初始化 ──
   document.addEventListener('pocket-staff:changed', refreshGanttAppearanceMarkers);
-  loadData().then(() => { switchView('calendar'); connectSSE(); PocketImports.start(); loadAppearanceStaff(); });
+  loadData().then(() => { switchView('calendar'); connectSSE(); loadAppearanceStaff(); });
   setInterval(refreshWorkflowClock,30000);
   setInterval(() => { if (!document.hidden) { queueSyncedTopics(); loadAppearanceStaff(); } }, 60000);
   document.addEventListener('visibilitychange', () => {
