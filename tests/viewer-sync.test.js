@@ -128,6 +128,20 @@ test('首页直接打开全景时间轴，显式视图链接仍生效', async ()
   assert.equal(linked.element('export-current-view').dataset.scheduleImageLayout, 'calendar-month');
 });
 
+test('没有符合筛选的公开项目时，月历和手机周历仍显示日期', async () => {
+  const completed = { ...fixture('历史项目'), completed: true };
+  const client = viewer([{ topics: [completed] }], { query: '?view=calendar', innerWidth: 390 });
+  await settle();
+  const content = client.element('content');
+  assert.match(content.innerHTML, /没有符合条件的项目/);
+  assert.match(content.innerHTML, /class="month-grid"/);
+  assert.doesNotMatch(content.innerHTML, /历史项目/);
+  client.input('calendar-mode', 'week');
+  assert.match(content.innerHTML, /class="week-agenda"/);
+  assert.equal(markers(content.innerHTML, 'panel').length, 7);
+  assert.equal(client.element('export-current-view').hidden, true);
+});
+
 test('只读看板读数据失败保留旧画面，按 Retry-After 自动重试并清除过期提示', async () => {
   const client = viewer([{ topics: [fixture('已读取项目')] }, { status: 429, retryAfter: '7' }, { topics: [fixture('新项目名称')] }]);
   await settle();

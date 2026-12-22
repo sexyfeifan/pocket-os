@@ -88,7 +88,9 @@ test('validates real schema metadata and uses Feishu read endpoints with complet
       assert.ok(Number(searchParams.get('page_size')) <= 100);
       return page(metadata(isProjectTable ? projectFields : sceneFields));
     }
-    assert.deepEqual(body.field_names, Object.keys(isProjectTable ? projectFields : sceneFields));
+    const expectedFields = isProjectTable
+      ? Object.keys(projectFields).filter(field => !['去程日期', '结束日期'].includes(field)) : Object.keys(sceneFields);
+    assert.deepEqual(body.field_names, expectedFields);
     if (!isProjectTable) return ok({ total: 0, has_more: false });
     return searchParams.has('page_token')
       ? page([row('recProjectB', { 项目名: '测试二' })], { total: 2 })

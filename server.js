@@ -366,8 +366,15 @@ async function readActiveTopics() {
   return (await readAllTopics()).filter(topic => !Workflow.isProjectDeferred(topic));
 }
 
+function publicScheduleTopic(topic) {
+  if (!topic.feishuGantt?.sceneIds?.length) return topic;
+  const sceneKeys = new Set(topic.feishuGantt.sceneIds.map(id => 'fg_scene_' + id));
+  return { ...topic, productionSteps: (topic.productionSteps || []).map(step =>
+    sceneKeys.has(step.key) ? { ...step, name: '拍摄' } : step) };
+}
+
 async function readVisibleTopics() {
-  return (await readActiveTopics()).filter(topic => !FeishuGanttProject.isPrivate(topic));
+  return (await readActiveTopics()).filter(topic => !FeishuGanttProject.isPrivate(topic)).map(publicScheduleTopic);
 }
 
 async function atomicWrite(filePath, data, options) {
@@ -497,8 +504,25 @@ async function commitFeishuGanttSync(state, changes) {
   for (const [index, topic] of topics.entries()) {
     const existing = changes[index].existing;
     broadcastSSE('topic-update', { id: topic.id, _version: topic._version, updatedAt: topic.updatedAt, title: topic.title },
-      !!existing && !FeishuGanttProject.isPrivate(existing));
+      !FeishuGanttProject.isPrivate(topic) || (!!existing && !FeishuGanttProject.isPrivate(existing)));
   }
+}
+
+// An administrator can restore only the pre-upgrade project IDs verified as public.
+async function restoreLegacyFeishuVisibility() {
+  const requested = new Set((process.env.POCKET_OS_FEISHU_RESTORE_PUBLIC_IDS || '').split(',').map(id => id.trim())
+    .filter(id => isValidTopicId(id) && !id.startsWith('fg_')));
+  if (!requested.size) return;
+  const [state, topics] = await Promise.all([readAppState(), readAllTopics()]);
+  if (!state.feishuGanttSync) return;
+  const restored = new Set(state.feishuGanttSync.restoredPublicIds || []);
+  const changes = topics.filter(topic => requested.has(topic.id) && !restored.has(topic.id) &&
+    FeishuGanttProject.sameSource(topic.feishuGantt?.source, DEFAULT_SOURCE) && !Workflow.isProjectDeferred(topic) &&
+    FeishuGanttProject.isPrivate(topic)).map(existing => ({ existing, next: { ...existing, privateProject: false } }));
+  if (!changes.length) return;
+  for (const { existing } of changes) restored.add(existing.id);
+  await commitFeishuGanttSync({ ...state, feishuGanttSync: { ...state.feishuGanttSync, restoredPublicIds: [...restored] } }, changes);
+  console.log(`已恢复 ${changes.length} 个飞书绑定旧项目的公开排期`);
 }
 
 feishuGanttSync = require('./feishu-gantt-sync')({ source: createSource(ACCESS_PASSWORD ? process.env : {}),
@@ -562,7 +586,8 @@ app.post('/api/topic/:id', async (req, res) => {
 
       ImportModel.businessFieldsValid(topic);
       ImportModel.protectedMetadata(existing, topic);
-      if (existing?.privateProject || existing?.feishuGantt || topic.privateProject === true) topic.privateProject = true;
+      if (existing?.feishuGantt) topic.privateProject = FeishuGanttProject.isPrivate(existing);
+      else if (existing?.privateProject === true || topic.privateProject === true) topic.privateProject = true;
       else delete topic.privateProject;
       const binding = topic.canboxImport;
       if (binding?.sourceUrl && Array.isArray(binding.sourceRefs) && binding.sourceRefs.length &&
@@ -1012,7 +1037,7 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
     const topicFile = path.join(TOPICS_DIR, `${req.params.id}.json`);
     const topic = await withMutationLock(async () => JSON.parse(await fs.readFile(topicFile, 'utf-8')));
     if (Workflow.isProjectDeferred(topic) || FeishuGanttProject.isPrivate(topic)) return res.status(404).json({ error: '选题不存在' });
-    res.json(Workflow.publicTopic(topic));
+    res.json(Workflow.publicTopic(publicScheduleTopic(topic)));
   } catch (err) {
     if (err.code === 'ENOENT') return res.status(404).json({ error: '选题不存在' });
     res.status(500).json({ error: err.message });
@@ -1050,7 +1075,8 @@ process.on('uncaughtException', (error) => {
 });
 
 // ── 启动 ──
-backupStore.initialize().then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey).then(() => {
+backupStore.initialize().then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey)
+  .then(restoreLegacyFeishuVisibility).then(() => {
   app.listen(PORT, () => {
     feishuGanttSync.start();
     console.log(`\n  ✨ Pocket OS v${BUILD_VERSION} 已启动`);

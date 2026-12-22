@@ -11,6 +11,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const test = require('node:test');
 const { DEFAULT_SOURCE: source } = require('../feishu-gantt-source');
 const Schedule = require('../schedule');
+const { topicsForRestore } = require('../backup-store');
 
 const root = path.resolve(__dirname, '..');
 const integration = '/api/integrations/feishu-gantt';
@@ -101,7 +102,7 @@ test('Pocket starts with Feishu sync disabled and no credentials', async t => {
   await post(integration + '/connection', {}, 503);
 });
 
-test('Feishu sync binds local projects, recovers upstream change and keeps projects private', async t => {
+test('Feishu sync binds local projects, recovers upstream change and preserves visibility', async t => {
   const { start, stop, request, json, post, setFixture, getFixture, calls } = await harness(t);
   const startUpstreamTitle = '已迁移的项目';
   const laterUpstreamTitle = '飞书改名后的项目';
@@ -161,6 +162,7 @@ test('Feishu sync binds local projects, recovers upstream change and keeps proje
   assert.equal(applied.lastResult.updated, 1);
   assert.equal(applied.lastResult.created, 1);
   const first = await current();
+  assert.equal(first.privateProject, false);
   assert.equal(first.publishDate, '2027-01-14');
   assert.equal(first.feishuGantt.location, '青岛');
   assert.deepEqual(first.feishuGantt.people, { 后期: [feishuPerson] });
@@ -176,6 +178,10 @@ test('Feishu sync binds local projects, recovers upstream change and keeps proje
   assert.equal(nodes.has('fg_legacy_shoot'), false);
   for (const stage of ['fg_stage_rough_cut', 'fg_stage_copywriting', 'acopy', 'bcopy', 'local-step']) assert(nodes.has(stage), stage);
   const created = (await topics()).find(topic => topic.feishuGantt?.recordId === 'recLegacy');
+  assert.equal(created.privateProject, true);
+  const legacyProtected = { ...first, privateProject: undefined };
+  assert.deepEqual(topicsForRestore({ topics: [first, created] }).map(topic => topic.privateProject), [false, true]);
+  assert.equal(topicsForRestore({ topics: [legacyProtected] })[0].privateProject, true);
   assert.deepEqual(new Map(schedule(created)).get('fg_legacy_shoot'), [{ start: '2027-01-03', end: '2027-01-03' }]);
 
   const beforeManualEdit = await calls();
@@ -237,7 +243,7 @@ test('Feishu sync binds local projects, recovers upstream change and keeps proje
   assert.equal(new Map(schedule(reconciled)).has('fg_scene_recUnitC'), false);
   assert((await calls()).some(call => call.pathname.endsWith('/records/batch_get')));
 
-  const privateNeedles = [first.id, created.id, laterUpstreamTitle, feishuPerson, 'Pocket 手填导演', '外景甲组'];
+  const privateNeedles = [created.id, created.title, feishuPerson, '青岛', '外景甲组'];
   const dates = '?from=2026-12-30&to=2027-01-20';
   const key = (await post('/api/settings/apikey')).apiKey;
   for (const [url, headers] of [
@@ -249,9 +255,19 @@ test('Feishu sync binds local projects, recovers upstream change and keeps proje
     const body = await response.text();
     for (const needle of privateNeedles) assert(!body.includes(needle), `${url} contains ${needle}`);
   }
-  for (const privateTopic of [first, created]) {
-    assert.equal((await request(`/api/public/topics/${privateTopic.id}`, { admin: false, headers: { 'x-api-key': key } })).status, 404);
-  }
+  const publicData = await json('/api/view/data', { admin: false });
+  const publicTopic = publicData.topics.find(topic => topic.id === first.id);
+  assert.equal(publicTopic.title, laterUpstreamTitle);
+  assert.equal(publicTopic.feishuGantt, undefined);
+  assert.equal(publicTopic.productionSteps.find(step => step.key === 'fg_scene_recUnitA').name, '拍摄');
+  const publicStaff = await json('/api/view/staff', { admin: false });
+  assert.deepEqual(publicStaff.projects[first.id].team[0].people, ['Pocket 手填导演']);
+  assert.deepEqual(publicStaff.appearanceDates[first.id], ['2026-12-31', '2027-01-01', '2027-01-04']);
+  const openApi = { admin: false, headers: { 'x-api-key': key } };
+  assert.deepEqual(await json(`/api/public/topics/${first.id}`, openApi), publicTopic);
+  assert.equal((await request(`/api/public/topics/${created.id}`, openApi)).status, 404);
+  await save({ ...created, privateProject: false });
+  assert.equal((await request(`/api/public/topics/${created.id}`, openApi)).status, 404);
   const internal = (await json('/api/admin/timeline-data')).topics.find(topic => topic.id === first.id);
   assert.deepEqual(internal.feishuGantt.people, { 后期: [feishuPerson] });
   assert(internal.appearanceDates.includes('2026-12-31'));

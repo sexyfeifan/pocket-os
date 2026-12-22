@@ -152,7 +152,7 @@ function topicsForRestore(payload) {
       const key = JSON.stringify([...Object.values(FeishuGanttProject.identity(source)), recordId]);
       if (seenGanttRecords.has(key)) invalid(label, '同一飞书甘特图记录存在多个绑定');
       seenGanttRecords.add(key);
-      topic.privateProject = true;
+      topic.privateProject = FeishuGanttProject.isPrivate(item);
     }
     if (item.scheduleHistory != null) topic.scheduleHistory = array(item.scheduleHistory, label + '排期历史').map(change => {
       record(change, label + '排期历史');

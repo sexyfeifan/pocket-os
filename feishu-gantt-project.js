@@ -7,10 +7,16 @@ const recordId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,180}$/.
 const sourceParts = ['baseId', 'projectTableId', 'sceneTableId'];
 const identity = source => Object.fromEntries(sourceParts.map(key => [key, source[key]]));
 const sameSource = (first, second) => !!first && !!second && sourceParts.every(key => first[key] === second[key]);
-const isPrivate = topic => topic.privateProject === true || Object.hasOwn(topic, 'feishuGantt');
+const isPrivate = topic => topic.privateProject === true ||
+  (topic.privateProject !== false && Object.hasOwn(topic, 'feishuGantt'));
 const sceneKey = id => 'fg_scene_' + id;
 const dateRange = ({ start, end }) => Schedule.validDate(start) && Schedule.validDate(end) && start <= end;
 const safeText = (value, max = 300) => typeof value === 'string' && value.length <= max;
+const travelKeys = new Set(['fg_stage_outbound', 'fg_stage_return', 'fg_stage_end']);
+const isImportedShoot = key => key === 'fg_legacy_shoot' || key.startsWith('fg_scene_');
+const genericSceneTitle = /^拍摄(?:\s+\d{4}-\d{2}-\d{2}(?:\s*(?:至|~|～|—)\s*\d{4}-\d{2}-\d{2})?)?$/u;
+const sceneTitle = name => genericSceneTitle.test(name.trim()) ? '拍摄' : name;
+const dateOnly = ({ start, end }) => ({ start, end });
 
 function metadataValid(value) {
   return !!value && typeof value === 'object' && recordId(value.recordId) &&
@@ -18,6 +24,9 @@ function metadataValid(value) {
     typeof value.hasUsedScenes === 'boolean' && Array.isArray(value.sceneIds) &&
     value.sceneIds.every(recordId) && new Set(value.sceneIds).size === value.sceneIds.length &&
     Array.isArray(value.stageKeys) && value.stageKeys.every(key => recordId(key) && /^(?:fg_stage_|fg_legacy_shoot|outline$|script$|acopy$|bcopy$)/.test(key)) &&
+    (value.primaryShoot === undefined || (recordId(value.primaryShoot?.key) && isImportedShoot(value.primaryShoot.key) &&
+      (value.primaryShoot.applied === null || (value.primaryShoot.applied && dateRange(value.primaryShoot.applied))) &&
+      (value.primaryShoot.previous === null || (value.primaryShoot.previous && dateRange(value.primaryShoot.previous))))) &&
     value.people && typeof value.people === 'object' && !Array.isArray(value.people) &&
     Object.entries(value.people).every(([role, names]) => safeText(role, 80) && Array.isArray(names) &&
       names.every(name => safeText(name) && name.trim())) &&
@@ -47,6 +56,46 @@ function updateStep(steps, key, name, range, color, rename = false, location = '
   return step;
 }
 
+function consolidatePrimaryShoot(topic, steps, existing, retainedScenes) {
+  const local = steps.find(step => step.key === 'shoot');
+  if (!local) return;
+  const binding = existing?.feishuGantt;
+  const prior = binding?.primaryShoot;
+  // A missing scene whose deletion could not be verified must keep its last known dates.
+  if (prior && retainedScenes.some(id => sceneKey(id) === prior.key)) return prior;
+  const imported = steps.filter(step => isImportedShoot(step.key) && Schedule.ranges(step).length);
+  const source = imported.length === 1 && imported[0].name === '拍摄' ? imported[0] : null;
+  const localRanges = Schedule.ranges(local);
+  const previousDates = localRanges[0] ? dateOnly(localRanges[0]) : null;
+  const priorUnchanged = prior && isDeepStrictEqual(previousDates, prior.applied) && localRanges.length === 1;
+  const hasST = (Array.isArray(topic.canboxImport?.syncNotices) ? topic.canboxImport.syncNotices : [])
+    .some(notice => (notice?.stepKey || 'shoot') === 'shoot' &&
+      Schedule.validDate(notice?.date) && Schedule.confirmedNotice(notice));
+  if (source && hasST && localRanges.length && local.name?.trim() === '拍摄' && !local.skipped && !local.exception) {
+    steps.splice(steps.indexOf(source), 1);
+    return { key: source.key, applied: null, previous: null };
+  }
+  if (!source || local.skipped || local.exception || localRanges.length > 1 || localRanges.some(range => range.label)) {
+    if (!source && priorUnchanged && !hasST && !local.done && !local.skipped && !local.exception) {
+      Schedule.setRanges(local, prior.previous ? [prior.previous] : []);
+    }
+    return;
+  }
+  const applied = dateOnly(Schedule.ranges(source)[0]);
+  const coveredByST = hasST && previousDates && previousDates.start <= applied.start && previousDates.end >= applied.end;
+  if (local.name?.trim() !== '拍摄' && !coveredByST) return;
+  steps.splice(steps.indexOf(source), 1);
+  // A pre-upgrade editor may already have removed an imported duplicate from this project.
+  const previouslyRemoved = !prior && previousDates &&
+    (binding?.stageKeys.includes(source.key) || binding?.sceneIds.some(id => sceneKey(id) === source.key)) &&
+    !(existing.productionSteps || []).some(step => step.key === source.key);
+  if (hasST || local.done || previouslyRemoved || (prior && !priorUnchanged)) {
+    return { key: source.key, applied: null, previous: null };
+  }
+  if (!isDeepStrictEqual(previousDates, applied)) Schedule.setRanges(local, [applied]);
+  return { key: source.key, applied, previous: prior ? prior.previous : previousDates };
+}
+
 function mergeProject(existing, project, source, id, removableScenes) {
   const prior = existing?.feishuGantt;
   const next = existing ? structuredClone(existing) : {
@@ -57,14 +106,16 @@ function mergeProject(existing, project, source, id, removableScenes) {
   const incomingScenes = new Set(project.scenes.map(scene => scene.recordId));
   const retainedScenes = (prior?.sceneIds || []).filter(id => !incomingScenes.has(id) && !removableScenes.has(id));
   const removedKeys = new Set((prior?.sceneIds || []).filter(id => !incomingScenes.has(id) && removableScenes.has(id)).map(sceneKey));
-  const managedStages = new Set(prior?.stageKeys || []);
+  const managedStages = new Set((prior?.stageKeys || []).filter(key => !travelKeys.has(key)));
   const hasUsedScenes = !!(prior?.hasUsedScenes || project.scenes.length || project.linkedSceneIds?.length);
-  const steps = next.productionSteps = (next.productionSteps || []).filter(step => !removedKeys.has(step.key));
+  const steps = next.productionSteps = (next.productionSteps || []).filter(step =>
+    !removedKeys.has(step.key) && !travelKeys.has(step.key));
   const activeStages = new Set();
   next.title = project.title;
   for (const stage of project.stages) {
     if (stage.key === 'shoot' && hasUsedScenes) continue;
     const key = stageKey(stage.key);
+    if (travelKeys.has(key)) continue;
     activeStages.add(key);
     managedStages.add(key);
     updateStep(steps, key, stage.name, { start: stage.start, end: stage.end }, '#E7CB76');
@@ -78,19 +129,21 @@ function mergeProject(existing, project, source, id, removableScenes) {
     } else if (step) updateStep(steps, key, step.name, null, step.color);
   }
   for (const scene of project.scenes) {
-    updateStep(steps, sceneKey(scene.recordId), scene.name || '拍摄场次',
+    updateStep(steps, sceneKey(scene.recordId), sceneTitle(scene.name || '拍摄场次'),
       { start: scene.start, end: scene.end }, '#A5C7DC', true, scene.location);
   }
+  const primaryShoot = consolidatePrimaryShoot(next, steps, existing, retainedScenes);
   if (project.publishDate || steps.some(step => step.key === 'publish')) {
     updateStep(steps, 'publish', '发布', project.publishDate
       ? { start: project.publishDate, end: project.publishDate } : null, '#B37D56');
     Schedule.syncPublish(next);
   }
-  next.privateProject = true;
+  next.privateProject = !existing || isPrivate(existing);
   next.feishuGantt = {
     source: identity(source), recordId: project.recordId, location: project.location,
     people: project.people, appearance: project.appearance, hasUsedScenes,
-    sceneIds: [...incomingScenes, ...retainedScenes].sort(), stageKeys: [...managedStages].sort()
+    sceneIds: [...incomingScenes, ...retainedScenes].sort(), stageKeys: [...managedStages].sort(),
+    ...(primaryShoot ? { primaryShoot } : {})
   };
   if (!metadataValid(next.feishuGantt)) throw Object.assign(new Error('飞书项目映射后包含无效字段'), { status: 422 });
   return next;

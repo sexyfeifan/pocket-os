@@ -1,0 +1,105 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { mergeProject } = require('../feishu-gantt-project');
+const { DEFAULT_SOURCE } = require('../feishu-gantt-source');
+const Schedule = require('../schedule');
+
+const shootDate = { start: '2026-12-02', end: '2026-12-04' };
+const revisedDate = { start: '2026-12-03', end: '2026-12-05' };
+const firstScene = { recordId: 'recShoot', name: '拍摄 2026-12-02 至 2026-12-04', ...shootDate };
+
+function topic(range = shootDate) {
+  return { id: 'local-project', title: '北京烤鸭探店', productionSteps: [
+    { key: 'shoot', name: '拍摄', startDate: range.start, endDate: range.end, done: false }
+  ] };
+}
+
+function project(scenes = [firstScene]) {
+  return { recordId: 'recProject', title: '北京-金星鸭', location: '', people: {}, appearance: null,
+    publishDate: '', stages: [], scenes, linkedSceneIds: scenes.map(scene => scene.recordId) };
+}
+
+function merge(stored, incoming = project(), removableScenes = new Set()) {
+  return mergeProject(stored, incoming, DEFAULT_SOURCE, stored.id, removableScenes);
+}
+
+function timeline(stored) {
+  return stored.productionSteps.map(step => [step.key, step.name, Schedule.ranges(step)]);
+}
+
+test('consolidates an identical Feishu scene into the existing confirmed ST shoot', () => {
+  const stored = topic();
+  stored.productionSteps[0].done = true;
+  stored.canboxImport = { syncNotices: [{ id: 'st-confirmed', status: '已确认', date: shootDate.start, stepKey: 'shoot' }] };
+  const synced = merge(stored);
+
+  assert.deepEqual(timeline(synced), [['shoot', '拍摄', [shootDate]]]);
+  assert.equal(synced.productionSteps[0].done, true);
+  assert.deepEqual(synced.canboxImport, stored.canboxImport);
+  assert.deepEqual(synced.feishuGantt.sceneIds, [firstScene.recordId]);
+  assert.deepEqual(merge(synced), synced);
+});
+
+test('uses updated ST dates for a confirmed shoot even when Feishu still shows the previous dates', () => {
+  const stored = topic(revisedDate);
+  stored.canboxImport = { syncNotices: [{ id: 'st-rescheduled', status: 'confirmed', date: revisedDate.start, stepKey: 'shoot' }] };
+  const synced = merge(stored);
+
+  assert.deepEqual(timeline(synced), [['shoot', '拍摄', [revisedDate]]]);
+  assert.deepEqual(synced.canboxImport, stored.canboxImport);
+  assert.deepEqual(synced.feishuGantt.sceneIds, [firstScene.recordId]);
+});
+
+test('keeps named parallel shooting units with the same dates as separate steps', () => {
+  const stored = topic();
+  stored.productionSteps[0].name = '外景拍摄';
+  const incoming = project([
+    { recordId: 'recIndoor', name: '内景一组', ...shootDate },
+    { recordId: 'recOutdoor', name: '外景二组', ...shootDate }
+  ]);
+
+  assert.deepEqual(timeline(merge(stored, incoming)), [
+    ['shoot', '外景拍摄', [shootDate]],
+    ['fg_scene_recIndoor', '内景一组', [shootDate]],
+    ['fg_scene_recOutdoor', '外景二组', [shootDate]]
+  ]);
+});
+
+test('updates a future generic plan once and restores the original range after verified deletion', () => {
+  const original = { start: '2027-01-02', end: '2027-01-03' };
+  const first = { start: '2027-01-04', end: '2027-01-05' };
+  const rescheduled = { start: '2027-01-06', end: '2027-01-08' };
+  const firstSync = merge(topic(original), project([{ ...firstScene, name: '拍摄', ...first }]));
+  const updated = merge(firstSync, project([{ ...firstScene, name: '拍摄', ...rescheduled }]));
+
+  assert.deepEqual(timeline(firstSync), [['shoot', '拍摄', [first]]]);
+  assert.deepEqual(timeline(updated), [['shoot', '拍摄', [rescheduled]]]);
+  const unverified = merge(updated, project([]));
+  assert.deepEqual(timeline(unverified), [['shoot', '拍摄', [rescheduled]]]);
+  assert.deepEqual(unverified.feishuGantt.sceneIds, [firstScene.recordId]);
+
+  const deleted = merge(unverified, project([]), new Set([firstScene.recordId]));
+  assert.deepEqual(timeline(deleted), [['shoot', '拍摄', [original]]]);
+  assert.deepEqual(deleted.feishuGantt.sceneIds, []);
+  assert.deepEqual(merge(deleted, project([])), deleted);
+});
+
+test('removes imported transit fields without changing user nodes or recreating the imports', () => {
+  const stored = merge(topic(), project([]));
+  const removed = [
+    ['fg_stage_outbound', '去程'], ['fg_stage_return', '回程'], ['fg_stage_end', '结束日期']
+  ];
+  stored.feishuGantt.stageKeys = removed.map(([key]) => key);
+  const custom = { key: 'custom_travel', name: '回程', startDate: shootDate.start, endDate: shootDate.start };
+  stored.productionSteps.push(custom, ...removed.map(([key, name]) => ({ ...custom, key, name })));
+  const incoming = { ...project([]), stages: removed.map(([key, name]) => ({
+    key: key.slice('fg_stage_'.length), name, ...shootDate
+  })) };
+  const cleaned = merge(stored, incoming);
+
+  assert.deepEqual(cleaned.feishuGantt.stageKeys, []);
+  assert.deepEqual(cleaned.productionSteps, [stored.productionSteps[0], custom]);
+  assert.deepEqual(merge(cleaned, incoming), cleaned);
+});

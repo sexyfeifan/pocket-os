@@ -322,7 +322,9 @@
 
     $('count').textContent=`${items.length} 个项目`;
     const empty = loaded ? projectScope ? '可点击“显示全部项目”返回只读看板。' : '没有符合条件的项目。可清除筛选，或在工作台创建项目。' : '尚未获取数据，请检查连接后刷新。';
-    $('content').innerHTML=items.length ? ({overview,cards,calendar,panorama}[view])(items) : `<p class="empty">${empty}</p>`;
+    const emptyState = items.length ? '' : `<p class="empty">${empty}</p>`;
+    const showCalendar = loaded && view === 'calendar' && !projectScope;
+    $('content').innerHTML = emptyState + (items.length || showCalendar ? ({overview,cards,calendar,panorama}[view])(items) : '');
     const next=document.querySelector('#content .calendar-scroll');if(next){next.scrollLeft=position[0];next.scrollTop=position[1];}
     mountTimelines($('content'));
     if(detail && $('detail').open)renderDetail();

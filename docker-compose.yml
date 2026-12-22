@@ -1,6 +1,6 @@
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.54
+    image: sexyfeifan/pocket-os:1.9.55
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -12,6 +12,7 @@ services:
       POCKET_OS_FEISHU_EVENT_TOKEN: "${POCKET_OS_FEISHU_EVENT_TOKEN:-}"
       POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY: "${POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY:-}"
       POCKET_OS_FEISHU_POLL_MINUTES: "${POCKET_OS_FEISHU_POLL_MINUTES:-10}"
+      POCKET_OS_FEISHU_RESTORE_PUBLIC_IDS: "${POCKET_OS_FEISHU_RESTORE_PUBLIC_IDS:-}"
     ports:
       - "8080:8080"
     volumes:
