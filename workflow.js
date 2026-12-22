@@ -60,6 +60,13 @@
       && typeof value.reason === 'string' && value.reason.length <= 500;
   }
   function isProjectDeferred(topic) { return projectDeferredValid(topic?.projectDeferred); }
+  // A project bound to Feishu stays inside the workbench until it is explicitly published.
+  function privateProject(topic) {
+    if (!topic || typeof topic !== 'object') return false;
+    if (topic.privateProject === true) return true;
+    if (topic.privateProject === false) return false;
+    return Object.hasOwn(topic, 'feishuGantt');
+  }
   function scheduleStatus(topic) {
     if (isProjectDeferred(topic)) return '延期中';
     if (topic.projectStatus === 'pending') return '调整中';
@@ -248,5 +255,5 @@
     return `<span class="publish-badge${variants}"><span class="publish-badge__label">发片日期</span>${value}</span>`;
   }
 
-  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, projectDeferredValid, isProjectDeferred, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons, publishBadge };
+  return { DEFAULT_ZONE, setClock, validZone, zone, day, mode, stateLabels, exceptionKinds, stepState, settled, dateText, stats, progressText, lifecycle, lifecycleLabels, projectDeferredValid, isProjectDeferred, privateProject, scheduleStatus, events, outlook, outlookText, attention, overviewPanels, snapshot, diff, confirmedDatesChanged, rangeText, plannedRangeText, publicTopic, templates, blueprint, copyStructure, businessText, platformIcons, formatIcons, publishBadge };
 });

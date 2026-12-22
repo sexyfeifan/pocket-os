@@ -304,3 +304,43 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
       /\/(?:tenant_access_token\/internal|records\/(?:search|batch_get))$/.test(pathname), `${method} ${pathname}`);
   }
 });
+
+test('the workbench publishes a Feishu-created project on request and hides it again', async t => {
+  const { start, request, json, post, setFixture } = await harness(t);
+  const project = record('recCreated', { 项目名: '飞书新建项目', 发布: '2027-02-20', 拍摄开始: '2027-02-10' });
+  await setFixture({ projects: [project], scenes: [] });
+  await start();
+  const preview = await post(integration + '/preview');
+  await post(integration + '/bindings', { token: preview.token, scope: 'selected', choices: [
+    { recordId: 'recCreated', action: 'create' } ] });
+  const created = (await json('/api/data')).topics.find(topic => topic.feishuGantt?.recordId === 'recCreated');
+  assert.equal(created.privateProject, true);
+  const key = (await post('/api/settings/apikey')).apiKey;
+  const current = async () => (await json('/api/data')).topics.find(topic => topic.id === created.id);
+  const publicStatus = async () => (await request(`/api/public/topics/${created.id}`, { headers: { 'x-api-key': key } })).status;
+  const onBoard = async () => (await json('/api/view/data', { admin: false })).topics.some(topic => topic.id === created.id);
+  assert.equal(await publicStatus(), 404);
+  assert.equal(await onBoard(), false);
+
+  // A save without an explicit request keeps the current scope.
+  await request(`/api/topic/${created.id}`, { method: 'POST', body: { ...created, privateProject: false } });
+  assert.equal((await current()).privateProject, true);
+  assert.equal(await publicStatus(), 404);
+
+  // The workbench publishes the project on purpose.
+  await request(`/api/topic/${created.id}`, { method: 'POST', headers: { 'X-Pocket-Visibility': '1' },
+    body: { ...(await current()), privateProject: false } });
+  assert.equal((await current()).privateProject, false);
+  assert.equal(await publicStatus(), 200);
+  assert.equal(await onBoard(), true);
+  const shown = (await json('/api/view/data', { admin: false })).topics.find(topic => topic.id === created.id);
+  assert.equal(shown.title, '飞书新建项目');
+  assert.equal(shown.feishuGantt, undefined);
+
+  // Hiding it again keeps it out of the board.
+  await request(`/api/topic/${created.id}`, { method: 'POST', headers: { 'X-Pocket-Visibility': '1' },
+    body: { ...(await current()), privateProject: true } });
+  assert.equal((await current()).privateProject, true);
+  assert.equal(await publicStatus(), 404);
+  assert.equal(await onBoard(), false);
+});

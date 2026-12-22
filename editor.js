@@ -252,6 +252,15 @@ function editProjectBusinessField(id, key, value) {
   saveData();
 }
 
+function editProjectVisibility(id, value) {
+  const topic = appState.topics.find(item => item.id === id);
+  if (!topic || !['public', 'private'].includes(value)) return;
+  topic.privateProject = value === 'private';
+  _visibilityChanged.add(id);
+  markUpdated(topic);
+  saveData();
+}
+
 function referenceLink(value, label = value) {
   try {
     const url = new URL(value);
@@ -304,6 +313,7 @@ function projectEditorHtml(t) {
   const platforms = Array.isArray(t.platforms) ? t.platforms.filter(value => typeof value === 'string') : [];
   const platformOptions = [...new Set([...PLATFORMS, ...platforms])];
   const deferred = W.isProjectDeferred(t);
+  const visibility = W.privateProject(t) ? 'private' : 'public';
   return `<article id="card-${t.id}" class="project-editor topic-card">
   <div class="editor-top"><span>${deferred?'项目已延期':'编辑项目'}</span><div class="editor-top-actions">
     ${deferred||!t.completed?`<button type="button" class="project-defer-button" onclick="openProjectDeferral('${t.id}')">${deferred?'恢复项目':'延期项目'}</button>`:''}
@@ -331,7 +341,16 @@ function projectEditorHtml(t) {
         <label class="editor-field form-field">广告项目<select class="form-control" aria-label="广告项目" onchange="editProjectBusinessField('${t.id}','advertising',this.value)">
           ${['', '有广告', '无广告'].map(value => `<option value="${value}" ${(t.advertising || '') === value ? 'selected' : ''}>${value || '未填写'}</option>`).join('')}
         </select></label>
+        <label class="editor-field form-field">只读看板<select class="form-control" aria-label="只读看板可见性" onchange="editProjectVisibility('${t.id}',this.value)">
+          <option value="public" ${visibility==='public'?'selected':''}>公开显示</option>
+          <option value="private" ${visibility==='private'?'selected':''}>仅工作台可见</option>
+        </select></label>
       </div>
+      <p class="workflow-help">${visibility==='private'
+        ? '隐藏后项目只出现在工作台，不进入只读看板、公开日历和 AI 排期数据。'
+        : (t.feishuGantt
+          ? '公开时飞书场次显示为「拍摄」，拍摄地和飞书人员不会出现在看板。'
+          : '公开后项目出现在只读看板、公开日历和 AI 排期数据。')}</p>
       <div class="editor-field-row" role="group" aria-labelledby="publish-platform-label">
         <span class="editor-field-label" id="publish-platform-label">发布平台</span>
         <div class="platform-selector">

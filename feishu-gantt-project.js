@@ -3,13 +3,13 @@
 const { isDeepStrictEqual } = require('node:util');
 const Schedule = require('./schedule');
 const NodeOrder = require('./node-order');
+const Workflow = require('./workflow');
 
 const recordId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(value);
 const sourceParts = ['baseId', 'projectTableId', 'sceneTableId'];
 const identity = source => Object.fromEntries(sourceParts.map(key => [key, source[key]]));
 const sameSource = (first, second) => !!first && !!second && sourceParts.every(key => first[key] === second[key]);
-const isPrivate = topic => topic.privateProject === true ||
-  (topic.privateProject !== false && Object.hasOwn(topic, 'feishuGantt'));
+const isPrivate = topic => Workflow.privateProject(topic);
 const sceneKey = id => 'fg_scene_' + id;
 const managedMilestoneKeys = topic => new Set([
   ...(topic.feishuGantt?.stageKeys || []), ...(topic.feishuGantt?.sceneIds || []).map(sceneKey)

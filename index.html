@@ -944,6 +944,8 @@
 
   // ── 多点同步：按选题分别保存 ──
   let _dirtyTopics = new Set();
+  // 只有本标签页主动改过可见性时才提交，避免旧副本把可见范围改回去。
+  let _visibilityChanged = new Set();
   let _settingsDirty = false;
   const _settingsChanges = new Map();
   let _settingsBaseline = {};
@@ -1220,9 +1222,9 @@
       _savingTopics.add(id); updateSaveStatus();
       try {
         const sent = JSON.parse(JSON.stringify(topic));
-        const res = await fetch('/api/topic/' + id, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1', 'X-Pocket-Project-Deferred': '1' }, body: JSON.stringify(sent)
-        });
+        const headers = { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1', 'X-Pocket-Project-Deferred': '1' };
+        if (_visibilityChanged.has(id)) headers['X-Pocket-Visibility'] = '1';
+        const res = await fetch('/api/topic/' + id, { method: 'POST', headers, body: JSON.stringify(sent) });
         if (res.status === 409) {
           const data = await res.json();
           if (!('serverTopic' in data)) throw new Error('Missing conflict snapshot');
@@ -1234,6 +1236,7 @@
           renderAll();
         } else if (res.ok) {
           const data = await res.json();
+          _visibilityChanged.delete(id);
           const saved = prepareSyncedTopic(data.topic || { ...sent, ...Object.fromEntries(
             ['_version', 'updatedAt', 'scheduleHistory', 'orderHistory', 'scheduleConfirmed'].filter(key => key in data).map(key => [key, data[key]])
           ) });

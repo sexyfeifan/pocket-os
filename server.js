@@ -570,6 +570,7 @@ app.post('/api/topic/:id', async (req, res) => {
     }
     const topicFile = path.join(TOPICS_DIR, `${req.params.id}.json`);
     const clientVersion = topic._version || 0;
+    const wantsVisibility = req.get('X-Pocket-Visibility') === '1';
 
     const saveResult = await withMutationLock(async () => {
       let existing = null;
@@ -585,8 +586,16 @@ app.post('/api/topic/:id', async (req, res) => {
 
       ImportModel.businessFieldsValid(topic);
       ImportModel.protectedMetadata(existing, topic);
-      if (existing?.feishuGantt) topic.privateProject = FeishuGanttProject.isPrivate(existing);
-      else if (existing?.privateProject === true || topic.privateProject === true) topic.privateProject = true;
+      // Visibility only changes when the workbench explicitly asks for it.
+      const requestedVisibility = typeof topic.privateProject === 'boolean' ? topic.privateProject : null;
+      const visibility = wantsVisibility ? requestedVisibility : null;
+      if (existing?.feishuGantt) {
+        // A bound project keeps its current scope until the workbench changes it.
+        topic.privateProject = visibility === null ? FeishuGanttProject.isPrivate(existing) : visibility;
+      } else if (visibility === null) {
+        if (requestedVisibility === true || existing?.privateProject === true) topic.privateProject = true;
+        else delete topic.privateProject;
+      } else if (visibility) topic.privateProject = true;
       else delete topic.privateProject;
       const binding = topic.canboxImport;
       if (binding?.sourceUrl && Array.isArray(binding.sourceRefs) && binding.sourceRefs.length &&
