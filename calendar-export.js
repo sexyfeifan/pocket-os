@@ -110,6 +110,7 @@ function toIcs(events, createdAt = new Date()) {
       'SUMMARY:' + escapeText(event.title),
       'DESCRIPTION:' + escapeText(event.description),
       'CATEGORIES:' + event.categories.map(escapeText).join(','),
+      // RFC 5545 allows only TENTATIVE, CONFIRMED and CANCELLED for VEVENT.
       'STATUS:CONFIRMED',
       'END:VEVENT'
     );

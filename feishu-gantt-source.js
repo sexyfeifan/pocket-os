@@ -52,6 +52,11 @@ function problem(message, status = 502, upstreamCode) {
   return Object.assign(new Error(message), { status, upstreamCode });
 }
 
+function withRecord(error, table, recordId) {
+  if (!Number.isInteger(error?.status)) return error;
+  return problem(`飞书「${table}」记录 ${recordId}：${error.message}`, error.status, error.upstreamCode);
+}
+
 function isObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -69,7 +74,7 @@ function textCell(value, field) {
 function dateCell(value, field) {
   if (value == null || value === '') return '';
   if (validDate(value)) return value;
-  if (typeof value === 'string' && /^-?\d{10,16}$/.test(value)) value = Number(value);
+  if (typeof value === 'string' && /^-?\d{13}$/.test(value)) value = Number(value);
   // Base date values are epoch milliseconds. A date-only string is already local.
   if (Number.isSafeInteger(value) && Number.isFinite(new Date(value).getTime())) {
     const { year, month, day } = Object.fromEntries(DATE_FORMAT.formatToParts(value).map(part => [part.type, part.value]));
@@ -107,7 +112,8 @@ function checkedRecords(rows, table) {
   for (const row of rows) {
     if (typeof row?.record_id !== 'string' || !RECORD_ID.test(row.record_id) ||
         !isObject(row.fields) || records.has(row.record_id)) {
-      throw problem(`飞书「${table}」有重复记录，或记录结构不完整，请重试`);
+      const id = typeof row?.record_id === 'string' ? row.record_id : '（缺少记录 ID）';
+      throw problem(`飞书「${table}」记录 ${id} 重复或结构不完整，请重试`);
     }
     records.set(row.record_id, row.fields);
   }
@@ -121,48 +127,52 @@ function normalizeSnapshot(projectRows, sceneRows) {
   const linkedScenesByProject = new Map();
   let blankProjects = 0, unlinkedScenes = 0, undatedScenes = 0;
   for (const [recordId, fields] of rawScenes) {
-    const linked = linkedRecordIds(fields.所属项目);
-    if (!linked.length) {
-      unlinkedScenes += 1;
-      continue;
-    }
-    const range = dateRange(fields, '开始日期', '结束日期');
-    if (!range) undatedScenes += 1;
-    for (const id of linked) {
-      if (!rawProjects.has(id)) throw problem('部分拍摄场次关联的项目本次不可读取，请核对两张表的权限并重试');
-      if (!linkedScenesByProject.has(id)) linkedScenesByProject.set(id, []);
-      linkedScenesByProject.get(id).push(recordId);
-      if (!range) continue;
-      if (!scenesByProject.has(id)) scenesByProject.set(id, []);
-      scenesByProject.get(id).push({ recordId, name: textCell(fields.场次名称, '场次名称') || '拍摄场次', ...range });
-    }
+    try {
+      const linked = linkedRecordIds(fields.所属项目);
+      if (!linked.length) {
+        unlinkedScenes += 1;
+        continue;
+      }
+      const range = dateRange(fields, '开始日期', '结束日期');
+      if (!range) undatedScenes += 1;
+      for (const id of linked) {
+        if (!rawProjects.has(id)) throw problem('关联的项目本次不可读取，请核对两张表的权限并重试');
+        if (!linkedScenesByProject.has(id)) linkedScenesByProject.set(id, []);
+        linkedScenesByProject.get(id).push(recordId);
+        if (!range) continue;
+        if (!scenesByProject.has(id)) scenesByProject.set(id, []);
+        scenesByProject.get(id).push({ recordId, name: (textCell(fields.场次名称, '场次名称') || '拍摄场次').slice(0, 200), ...range });
+      }
+    } catch (error) { throw withRecord(error, DEFAULT_SOURCE.sceneTableName, recordId); }
   }
 
   const projects = [];
   for (const [recordId, fields] of rawProjects) {
-    const title = textCell(fields.项目名, '项目名');
-    if (!title) {
-      // Blank draft rows aren't projects. Their omission never requests project deletion.
-      blankProjects += 1;
-      continue;
-    }
-    const stages = STAGES.flatMap(({ key, name, fields: [first, last] }) => {
-      const range = dateRange(fields, first, last);
-      return range ? [{ key, name, ...range }] : [];
-    });
-    const scenes = (scenesByProject.get(recordId) || []).sort((a, b) =>
-      a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.recordId.localeCompare(b.recordId));
-    const linkedSceneIds = (linkedScenesByProject.get(recordId) || []).sort();
-    if (!linkedSceneIds.length) {
-      const legacy = dateRange(fields, '拍摄开始', '拍摄结束');
-      if (legacy) stages.push({ key: 'shoot', name: '拍摄', ...legacy });
-    }
-    const people = Object.fromEntries(CREW.flatMap(role => {
-      const names = [...new Set(textCell(fields[role], role).split(/[，,、；;｜|／/\r\n]+/u).map(name => name.trim()).filter(Boolean))];
-      return names.length ? [[role, names]] : [];
-    }));
-    projects.push({ recordId, title, publishDate: dateCell(fields.发布, '发布'), location: textCell(fields.拍摄地, '拍摄地'),
-      stages, scenes, linkedSceneIds, appearance: dateRange(fields, '老刀出发到达时间', '老刀离开时间'), people });
+    try {
+      const title = textCell(fields.项目名, '项目名').slice(0, 200);
+      if (!title) {
+        // Blank draft rows aren't projects. Their omission never requests project deletion.
+        blankProjects += 1;
+        continue;
+      }
+      const stages = STAGES.flatMap(({ key, name, fields: [first, last] }) => {
+        const range = dateRange(fields, first, last);
+        return range ? [{ key, name, ...range }] : [];
+      });
+      const scenes = (scenesByProject.get(recordId) || []).sort((a, b) =>
+        a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.recordId.localeCompare(b.recordId));
+      const linkedSceneIds = (linkedScenesByProject.get(recordId) || []).sort();
+      if (!linkedSceneIds.length) {
+        const legacy = dateRange(fields, '拍摄开始', '拍摄结束');
+        if (legacy) stages.push({ key: 'shoot', name: '拍摄', ...legacy });
+      }
+      const people = Object.fromEntries(CREW.flatMap(role => {
+        const names = [...new Set(textCell(fields[role], role).split(/[，,、；;｜|／/\r\n]+/u).map(name => name.trim()).filter(Boolean))];
+        return names.length ? [[role, names]] : [];
+      }));
+      projects.push({ recordId, title, publishDate: dateCell(fields.发布, '发布'), location: textCell(fields.拍摄地, '拍摄地'),
+        stages, scenes, linkedSceneIds, appearance: dateRange(fields, '老刀出发到达时间', '老刀离开时间'), people });
+    } catch (error) { throw withRecord(error, DEFAULT_SOURCE.projectTableName, recordId); }
   }
   const warnings = [];
   if (blankProjects) warnings.push(`${blankProjects} 条项目记录没有项目名，已跳过`);
@@ -261,6 +271,7 @@ function createSource(env = process.env, { fetchImpl = globalThis.fetch } = {}) 
         throw problem(`${label}未返回下一页，请重新同步`);
       }
       seenCursors.add(data.page_token);
+      if (seenCursors.size > 1000) throw problem(`${label}的分页超过可读取上限，请重新同步`);
       cursor = data.page_token;
     }
     if (items.length !== total) throw problem(`${label}的分页行数与总数不符，请重新同步`);

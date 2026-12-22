@@ -409,3 +409,11 @@ test('同日通告按来源分别显示岗位和姓名，兼容手动安排、�
   assert.doesNotMatch(target.innerHTML, /data-notice="crew[ACD]"/);
   await staffUI.load();
 });
+
+test('通告岗位名单在拆分前就拒绝超大输入', () => {
+  const source = 'https://st.example.test';
+  assert.throws(() => Staff.normalizeNotice({ id: 'big', director: '甲'.repeat(5000) }, source, day), { status: 502 });
+  assert.throws(() => Staff.normalizeNotice({ id: 'many', director: Array.from({ length: 201 }, (_, index) => '人员' + index) }, source, day), { status: 502 });
+  assert.throws(() => Staff.normalizeNotice({ id: 'wide', director: Array.from({ length: 50 }, () => '甲'.repeat(200)) }, source, day), { status: 502 });
+  assert.deepEqual(Staff.normalizeNotice({ id: 'ok', director: '甲、乙、甲' }, source, day).roles.director, ['甲', '乙']);
+});

@@ -69,10 +69,22 @@ test('maps Shanghai dates, standalone stages and roles, and independently linked
 test('rejects unreadable linked projects, duplicate records and reversed ranges', () => {
   const projects = [row('recProject', { 项目名: '测试项目' })];
   assert.throws(() => normalizeSnapshot(projects, [row('recScene', { 所属项目: { link_record_ids: ['recUnknown'] } })]), /不可读取/);
-  assert.throws(() => normalizeSnapshot([...projects, ...projects], []), /重复记录/);
+  assert.throws(() => normalizeSnapshot([...projects, ...projects], []), /记录 recProject 重复/);
   assert.throws(() => normalizeSnapshot(projects, [row('recScene', {
     所属项目: { link_record_ids: ['recProject'] }, 开始日期: '2027-01-04', 结束日期: '2027-01-02'
   })]), /晚于/);
+});
+
+test('caps long names and names the offending record', () => {
+  const snapshot = normalizeSnapshot([row('recLong', { 项目名: '长'.repeat(500) })], [
+    row('recScene', { 场次名称: '场'.repeat(500), 开始日期: '2026-12-30', 所属项目: { link_record_ids: ['recLong'] } })]);
+  assert.equal(snapshot.projects[0].title.length, 200);
+  assert.equal(snapshot.projects[0].scenes[0].name.length, 200);
+  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '坏日期', 拍摄开始: '2027-02-30' })], []), /记录 recBad.*拍摄开始/);
+  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '秒级时间戳', 拍摄开始: '1700000000' })], []), /记录 recBad/);
+  assert.throws(() => normalizeSnapshot([row('recProject', { 项目名: '测试项目' })], [row('recScene', {
+    所属项目: { link_record_ids: ['recUnknown'] }
+  })]), /记录 recScene.*不可读取/);
 });
 
 test('validates real schema metadata and uses Feishu read endpoints with complete paginated data', async () => {

@@ -228,12 +228,13 @@
   };
 
   // 获取平台图标 HTML
+  const escapeAttribute = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function platformIcons(platforms, size = 16) {
     if (!Array.isArray(platforms) || !platforms.length) return '';
     return platforms.map(p => {
       const iconKey = platformIconMap[p] || platformIconMap[p.replace(/\s/g, '')];
       if (!iconKey) return '';
-      return `<img src="/icons/${iconKey}-64.png" alt="${p}" title="${p}" class="platform-icon" style="width:${size}px;height:${size}px;">`;
+      return `<img src="/icons/${iconKey}-64.png" alt="${escapeAttribute(p)}" title="${escapeAttribute(p)}" class="platform-icon" style="width:${size}px;height:${size}px;">`;
     }).filter(Boolean).join('');
   }
 
@@ -242,7 +243,7 @@
     if (!Array.isArray(formats) || !formats.length) return '';
     return formats.map(f => {
       const rotation = f === '横屏' ? 'transform:rotate(-90deg)' : '';
-      return `<img src="/icons/orientation-64.png" alt="${f}" title="${f}" class="format-icon" style="width:${size}px;height:${size}px;${rotation}">`;
+      return `<img src="/icons/orientation-64.png" alt="${escapeAttribute(f)}" title="${escapeAttribute(f)}" class="format-icon" style="width:${size}px;height:${size}px;${rotation}">`;
     }).join('');
   }
 

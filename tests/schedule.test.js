@@ -82,6 +82,63 @@ test('编辑页、侧栏和卡片使用真实渲染函数，日期入口在节�
   assert.match(a.run('renderTopicItem(appState.topics[0])'),/topic-item/);
   a.run('renderCardList(); renderTopicSummaries()');
 });
+test('侧栏和卡片转义导入的拍摄日期范围与横竖屏标记',()=>{
+  const a=app();
+  a.run(`appState.topics[0].canboxImport = {shootStart:'<img src=x onerror=alert(1)>', shootEnd:'2026-12-05'};
+    appState.topics[0].formats = ['x" onerror="alert(1)'];`);
+  const item=a.run('renderTopicItem(appState.topics[0])');
+  assert.doesNotMatch(item,/<img src=x|onerror="alert/);
+  assert.match(item,/alt="x&quot; onerror=&quot;alert\(1\)"/);
+  a.run('renderTopicSummaries()');
+  const card=a.element('topic-summaries').innerHTML;
+  assert.doesNotMatch(card,/<img src=x|onerror="alert/);
+  assert.match(card,/&lt;img src=x onerror=alert\(1\)&gt;~2026-12-05/);
+});
+test('可见性修改在保存途中不会被旧响应覆盖',async()=>{
+  const a=app();
+  const calls=[];
+  let release;
+  const inFlight=new Promise(resolve=>{release=resolve;});
+  a.context.fetch=async(url,options)=>{
+    calls.push({headers:options.headers,body:JSON.parse(options.body)});
+    if(calls.length===1)await inFlight;
+    return {ok:true,status:200,json:async()=>({_version:1,topic:{...JSON.parse(options.body),_version:1}})};
+  };
+  const first=a.run(`editProjectVisibility('test','private'); flushSave()`);
+  a.run(`editProjectVisibility('test','public')`);
+  release();
+  await first;
+  assert.equal(a.run('appState.topics[0].privateProject'),false);
+  assert.equal(a.run(`_visibilityChanged.has('test')`),true);
+  await a.run('flushSave()');
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].headers['X-Pocket-Visibility'],'1');
+  assert.equal(calls[1].headers['X-Pocket-Visibility'],'1');
+  assert.equal(calls[1].body.privateProject,false);
+});
+test('自动合并保留本机尚未提交的可见性修改',()=>{
+  const a=app();
+  a.run(`_topicBases.set('test', PocketSyncMerge.baseSnapshot(appState.topics[0])); editProjectVisibility('test','private');`);
+  a.run(`reconcileRemoteTopic('test', { ...structuredClone(appState.topics[0]), _version: 5, privateProject: false, title: '服务器版本' })`);
+  assert.equal(a.run('appState.topics[0].title'),'服务器版本');
+  assert.equal(a.run('appState.topics[0].privateProject'),true);
+  assert.equal(a.run(`_dirtyTopics.has('test')`),true);
+  assert.equal(a.run(`_visibilityChanged.has('test')`),true);
+});
+test('草稿记录尚未提交的可见性修改',()=>{
+  const a=app();
+  a.run(`editProjectVisibility('test','private')`);
+  assert.deepEqual(JSON.parse(a.run('JSON.stringify(currentPendingDraft())')).visibility,['test']);
+});
+test('保存失败后重试间隔递增',async()=>{
+  const a=app();
+  const delays=[];
+  a.context.setTimeout=(run,delay)=>{delays.push(delay);return delays.length;};
+  a.context.fetch=async()=>{throw new Error('offline');};
+  a.run(`markDirty('test')`);
+  for(let attempt=0;attempt<3;attempt++)await a.run('flushSave()');
+  assert.deepEqual(delays,[1500,3000,6000]);
+});
 test('编辑页在第一条拍摄前只读显示老刀出镜，并在名单刷新后原位更新', () => {
   const a = app();
   const editor = () => a.run('projectEditorHtml(appState.topics[0])');

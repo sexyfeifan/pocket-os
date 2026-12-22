@@ -58,6 +58,12 @@ function steps(value, label, historical = false) {
     keys.add(step.key);
     if (step.name != null && typeof step.name !== 'string') invalid(name, '节点名称应为文字');
     if (step.color != null && step.color !== '' && !safeColor(step.color)) invalid(name, '节点颜色无效');
+    for (const flag of ['cleared', 'skipped', 'done']) {
+      if (step[flag] !== undefined && typeof step[flag] !== 'boolean') invalid(name, '节点状态标记无效');
+    }
+    if (step.duration !== undefined && (typeof step.duration !== 'number' || !Number.isFinite(step.duration))) {
+      invalid(name, '节点时长无效');
+    }
     const normalized = { ...step, name: step.name || step.key, color: step.color || '#B37D56' };
     if (historical) {
       normalized.ranges = dates(step.ranges, name);
@@ -196,6 +202,10 @@ function settingsForRestore(value) {
     });
   }
   if (settings.canbox != null) record(settings.canbox, 'Canbox 设置');
+  if (settings.canbox != null && settings.canbox.allowSelfSigned !== undefined &&
+      typeof settings.canbox.allowSelfSigned !== 'boolean') {
+    invalid('Canbox 设置', '自签名证书选项无效');
+  }
   if (Object.hasOwn(settings, 'staff')) settings.staff = Staff.normalize(settings.staff);
   return settings;
 }
@@ -269,11 +279,18 @@ class BackupStore {
     return readJson(this.state, '应用设置', true);
   }
 
+  async readSnapshotMarker() {
+    // A damaged pointer cannot name a workspace, so it counts as no earlier snapshot.
+    let marker = null;
+    try { marker = await readJson(this.lastSnapshot, '恢复快照记录', true); } catch { marker = null; }
+    return marker && restoreId(marker.id) && typeof marker.createdAt === 'string' ? marker : null;
+  }
+
   async recover() {
     const pending = await readJson(this.journal, '恢复记录', true);
     if (!pending) return;
     const dirs = this.workspace(pending.id);
-    const committed = await readJson(this.lastSnapshot, '恢复快照记录', true);
+    const committed = await this.readSnapshotMarker();
     if (committed?.id === pending.id) {
       await this.finishCommit(pending);
       return;
@@ -312,7 +329,7 @@ class BackupStore {
     const { bytes, state } = await readStateFile(this.state);
     const { topics, state: nextState } = buildReplacement(state);
     const id = randomUUID(), dirs = this.workspace(id);
-    const previousSnapshot = await readJson(this.lastSnapshot, '恢复快照记录', true);
+    const previousSnapshot = await this.readSnapshotMarker();
     const journal = { id, previousId: previousSnapshot?.id, hadState: bytes !== null };
     await fs.mkdir(dirs.root, { mode: 0o700 });
     try {
@@ -342,14 +359,15 @@ class BackupStore {
   }
 
   async finishCommit({ previousId, id }) {
-    if (previousId && previousId !== id) {
-      await fs.rm(this.workspace(previousId).root, { recursive: true, force: true });
+    if (restoreId(previousId) && previousId !== id) {
+      await fs.rm(this.workspace(previousId).root, { recursive: true, force: true })
+        .catch(error => console.error('清理旧恢复暂存失败：', error.message));
     }
     await fs.unlink(this.journal);
   }
 
   async previous() {
-    const marker = await readJson(this.lastSnapshot, '恢复快照记录', true);
+    const marker = await this.readSnapshotMarker();
     if (!marker) return null;
     const dirs = this.workspace(marker.id);
     const [{ bytes, state }, topics] = await Promise.all([

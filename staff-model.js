@@ -18,6 +18,7 @@ const MAX_PEOPLE = 5000;
 const MAX_DAYS = 3660;
 const MAX_ASSIGNMENTS = 200;
 const MAX_NOTICES = 500;
+const MAX_ROLE_TEXT = 4000;
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const own = (record, key) => record && Object.hasOwn(record, key) ? record[key] : undefined;
 const unique = values => [...new Set(values)];
@@ -184,8 +185,13 @@ function setAssignments(staff, id, date, input, newPeople = [], freshId) {
 }
 
 function noticePeople(value) {
-  const candidates = (Array.isArray(value) ? value : [value]).flatMap(item =>
+  const items = Array.isArray(value) ? value : [value];
+  // Reject an oversized upstream list before splitting or indexing any names.
+  const textLength = items.reduce((total, item) => total + (typeof item === 'string' ? item.length : 0), 0);
+  if (items.length > MAX_ASSIGNMENTS || textLength > MAX_ROLE_TEXT) fail('通告中的岗位名单超出数量上限', 502);
+  const candidates = items.flatMap(item =>
     typeof item === 'string' ? item.split(/[,，、;；｜|／/]+/u) : []);
+  if (candidates.length > MAX_ASSIGNMENTS * 2) fail('通告中的岗位名单超出数量上限', 502);
   const names = candidates.map(name => short(name, 100)).filter(name => name && !/[\x00-\x1f\x7f]/.test(name));
   const normalized = new Map(names.map(name => [nameKey(name), name]));
   if (normalized.size > MAX_ASSIGNMENTS) fail('通告中的岗位名单超出数量上限', 502);

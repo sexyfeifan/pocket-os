@@ -36,6 +36,8 @@ function metadataValid(value) {
       names.every(name => safeText(name) && name.trim())) &&
     (value.appearance === null || (value.appearance && dateRange(value.appearance) &&
       Date.parse(value.appearance.end) - Date.parse(value.appearance.start) <= 3_660 * 86_400_000));
+  if (value.publishManaged !== undefined && typeof value.publishManaged !== 'boolean') return false;
+  return true;
 }
 
 const standardStageKeys = { outline: 'outline', script: 'script', aco: 'acopy', acopy: 'acopy', bco: 'bcopy', bcopy: 'bcopy' };
@@ -140,16 +142,21 @@ function mergeProject(existing, project, source, id, removableScenes) {
       { start: scene.start, end: scene.end }, '#A5C7DC', true, scene.location);
   }
   const primaryShoot = consolidatePrimaryShoot(next, steps, existing, retainedScenes);
-  if (project.publishDate || steps.some(step => step.key === 'publish')) {
+  // The publish node follows Feishu only once Feishu has provided a date. A first
+  // binding keeps a manual publish date the record does not provide.
+  const publishManaged = project.publishDate ? true : prior ? prior.publishManaged !== false : false;
+  if (project.publishDate || (publishManaged && steps.some(step => step.key === 'publish'))) {
     updateStep(steps, 'publish', '发布', project.publishDate
       ? { start: project.publishDate, end: project.publishDate } : null, '#B37D56');
     Schedule.syncPublish(next);
   }
-  next.privateProject = !existing || isPrivate(existing);
+  // A new project publishes its schedule; an existing one keeps the scope the workbench chose.
+  next.privateProject = existing ? isPrivate(existing) : false;
   next.feishuGantt = {
     source: identity(source), recordId: project.recordId, location: project.location,
     people: project.people, appearance: project.appearance, hasUsedScenes,
     sceneIds: [...incomingScenes, ...retainedScenes].sort(), stageKeys: [...managedStages].sort(),
+    publishManaged,
     ...(primaryShoot ? { primaryShoot } : {})
   };
   if (!metadataValid(next.feishuGantt)) throw Object.assign(new Error('飞书项目映射后包含无效字段'), { status: 422 });

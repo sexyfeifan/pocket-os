@@ -4,6 +4,7 @@ WORKDIR /app
 
 ARG VERSION=""
 ENV APP_VERSION=${VERSION}
+ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

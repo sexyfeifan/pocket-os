@@ -8,6 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { BackupStore, topicsForRestore, readTopicDirectory } = require('../backup-store');
+const { settingsForRestore } = require('../backup-store');
 const feishuFixture = require('./import-fixture');
 
 const postState = (name, snapshot = 0) => ({ lastModified: '2026-05-06T00:00:00.000Z', settings: { theme: name }, settingsVersion: snapshot });
@@ -165,4 +166,27 @@ test('服务器已提交但读回失败时，页面明确区分并保留原项�
   assert.deepEqual(ctx.appState.topics, [topic('local')]);
   assert.match(notices[0], /服务器已恢复备份.*刷新页面/);
   assert.equal(dialog.open, false);
+});
+
+test('恢复拒绝类型错误的节点标记和非布尔的自签名选项', () => {
+  for (const bad of [{ cleared: 'false' }, { skipped: 'no' }, { done: 'yes' }, { duration: 'abc' }]) {
+    assert.throws(() => topicsForRestore({ topics: [{ ...topic('bad'),
+      productionSteps: [{ key: 'shoot', name: '拍摄', ...bad }] }] }), { status: 400 });
+  }
+  assert.throws(() => settingsForRestore({ canbox: { url: 'https://st.example.test', allowSelfSigned: 'false' } }), { status: 400 });
+  assert.equal(settingsForRestore({ canbox: { url: 'https://st.example.test', allowSelfSigned: true } }).canbox.allowSelfSigned, true);
+});
+
+test('损坏的快照指针不会阻止恢复或启动', async t => {
+  const { store } = await testStore(t);
+  await fs.writeFile(store.lastSnapshot, JSON.stringify({ id: 'short-id' }));
+  await replace(store, [topic('first')], postState('first'));
+  assert.deepEqual(await readTopicDirectory(store.topics), [topic('first')]);
+  assert.deepEqual((await store.previous()).topics, []);
+  await fs.writeFile(store.lastSnapshot, JSON.stringify({ id: 'short-id' }));
+  assert.equal(await store.previous(), null);
+  await fs.writeFile(store.lastSnapshot, '{not json');
+  assert.equal(await store.previous(), null);
+  await new BackupStore(store.dataDir, store.atomicWrite).initialize();
+  assert.deepEqual(await readTopicDirectory(store.topics), [topic('first')]);
 });

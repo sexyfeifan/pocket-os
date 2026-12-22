@@ -899,6 +899,7 @@
       appState = latest;
       online = true;
       PocketWorkflow.setClock(appState.serverTime);
+      if (latest.settingsDamaged) showToast('设置文件已损坏，当前使用默认设置。请在「工作台工具 → 导入恢复」恢复备份，或重新配置。', 'warn', 15000);
     } catch {
       try {
         const cached = localStorage.getItem('pocket_os_backup');
@@ -914,6 +915,9 @@
       else if (formerBases.has(topic.id)) _topicBases.set(topic.id, formerBases.get(topic.id));
     }
     try {
+      for (const id of pending.visibility || []) {
+        if (appState.topics.some(topic => topic.id === id)) _visibilityChanged.add(id);
+      }
       const pendingBases = new Map((pending.bases || []).map(topic => [topic.id, topic]));
       for (const draft of pending.topics || []) {
         const index = appState.topics.findIndex(t => t.id === draft.id);
@@ -946,6 +950,9 @@
   let _dirtyTopics = new Set();
   // 只有本标签页主动改过可见性时才提交，避免旧副本把可见范围改回去。
   let _visibilityChanged = new Set();
+  const _visibilityRevision = new Map();
+  let saveFailures = 0;
+  let saveBatchFailed = false;
   let _settingsDirty = false;
   const _settingsChanges = new Map();
   let _settingsBaseline = {};
@@ -1169,6 +1176,7 @@
     return {
       topics: appState.topics.filter(t => ids.has(t.id)),
       bases: [...ids].map(id => _topicBases.get(id)).filter(Boolean),
+      visibility: [..._visibilityChanged].filter(id => ids.has(id)),
       settings: _settingsDirty ? { format: 1, changes: [..._settingsChanges] } : null
     };
   }
@@ -1202,15 +1210,21 @@
     clearTimeout(saveTimer);
     savingPromise = saveBatch();
     updateSaveStatus();
+    let failed = false;
     try { await savingPromise; }
+    catch { failed = true; }
     finally {
       savingPromise = null; persistLocalDraft(); updateSaveStatus();
+      saveFailures = failed || saveBatchFailed ? saveFailures + 1 : 0;
       if (hasWritableSettings() || [..._dirtyTopics].some(id => !_topicValidationErrors.has(id))) {
-        clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 1500);
+        clearTimeout(saveTimer);
+        // Repeated failures back off so an unreachable server is not retried every 1.5 seconds.
+        saveTimer = setTimeout(flushSave, saveFailures ? Math.min(30000, 1500 * 2 ** (saveFailures - 1)) : 1500);
       }
     }
   }
   async function saveBatch() {
+    saveBatchFailed = false;
     appState.lastModified = nowISO();
     if (hasWritableSettings()) await savePendingSettings();
     const dirtyIds = [..._dirtyTopics];
@@ -1222,6 +1236,7 @@
       _savingTopics.add(id); updateSaveStatus();
       try {
         const sent = JSON.parse(JSON.stringify(topic));
+        const visibilityRevision = _visibilityRevision.get(id) || 0;
         const headers = { 'Content-Type': 'application/json', 'X-Pocket-Node-Order': '1', 'X-Pocket-Project-Deferred': '1' };
         if (_visibilityChanged.has(id)) headers['X-Pocket-Visibility'] = '1';
         const res = await fetch('/api/topic/' + id, { method: 'POST', headers, body: JSON.stringify(sent) });
@@ -1236,7 +1251,9 @@
           renderAll();
         } else if (res.ok) {
           const data = await res.json();
-          _visibilityChanged.delete(id);
+          // A visibility toggle made while the request was in flight still has to be sent.
+          const visibilityStale = (_visibilityRevision.get(id) || 0) !== visibilityRevision;
+          if (!visibilityStale) _visibilityChanged.delete(id);
           const saved = prepareSyncedTopic(data.topic || { ...sent, ...Object.fromEntries(
             ['_version', 'updatedAt', 'scheduleHistory', 'orderHistory', 'scheduleConfirmed'].filter(key => key in data).map(key => [key, data[key]])
           ) });
@@ -1245,6 +1262,7 @@
           // New edits during the request stay in the draft and use the actual
           // committed snapshot as their base on the next save.
           for (const key of ['_version', '_syncEpoch', 'scheduleHistory', 'orderHistory', 'feishuBinding', 'feishuGantt', 'privateProject', 'integrationHistory', 'integrationReceipts']) {
+            if (key === 'privateProject' && visibilityStale) continue;
             if (key in saved) topic[key] = saved[key]; else delete topic[key];
           }
           if (!_dirtyTopics.has(id)) {
@@ -1269,8 +1287,8 @@
           if (!_dirtyTopics.has(id)) _topicValidationErrors.set(id, message);
           _dirtyTopics.add(id);
           showToast(message, 'warn');
-        } else { _dirtyTopics.add(id); }
-      } catch { _dirtyTopics.add(id); }
+        } else { _dirtyTopics.add(id); saveBatchFailed = true; }
+      } catch { _dirtyTopics.add(id); saveBatchFailed = true; }
       finally { _savingTopics.delete(id); }
     }
   }
@@ -1304,6 +1322,21 @@
     }
   }
 
+  function applyMergePlan(topicId, plan, serverTopic, batch = false) {
+    const local = appState.topics.find(t => t.id === topicId);
+    const keepVisibility = !!plan.topic && _visibilityChanged.has(topicId) && !!local;
+    // An explicit visibility change on this device survives an automatic or reviewed merge.
+    if (keepVisibility) {
+      if (local.privateProject === undefined) delete plan.topic.privateProject;
+      else plan.topic.privateProject = local.privateProject;
+    }
+    applySyncedTopic(topicId, plan.topic, serverTopic, batch);
+    if (keepVisibility) {
+      markDirty(topicId);
+      if (!batch) saveData();
+    }
+  }
+
   function reconcileRemoteTopic(topicId, serverTopic, { forceReview = '', batch = false } = {}) {
     const topic = appState.topics.find(t => t.id === topicId);
     if (!topic) return;
@@ -1313,7 +1346,7 @@
     const conflict = { serverTopic, forceReview: forceReview || existing?.forceReview };
     const plan = topicMergePlan(topic, conflict);
     if (plan.topic) {
-      applySyncedTopic(topicId, plan.topic, serverTopic, batch);
+      applyMergePlan(topicId, plan, serverTopic, batch);
       showToast('已合并两台设备的独立修改', 'success');
     } else {
       _topicConflicts.set(topicId, conflict);
@@ -1329,6 +1362,7 @@
   function resolveConflictUseServer(topicId) {
     const conflict = _topicConflicts.get(topicId);
     if (!conflict || !confirm('确定放弃这个项目的本机草稿？')) return;
+    _visibilityChanged.delete(topicId);
     applySyncedTopic(topicId, conflict.serverTopic, conflict.serverTopic);
     renderAll();
     showToast('已采用服务器版本', 'success');
@@ -1348,6 +1382,7 @@
     copy.createdAt = copy.updatedAt = nowISO();
     appState.topics.push(copy);
     markDirty(copy.id);
+    _visibilityChanged.delete(topicId);
     applySyncedTopic(topicId, conflict.serverTopic, conflict.serverTopic);
     saveData();
     selectTopic(copy.id);
@@ -2183,7 +2218,7 @@
       // ── 通告信息（紧凑一行流）──
       if (cb.shootStart || cb.location || cb.director) {
         html += `<div class="px-4 pb-3 pt-1 border-t border-beige-100 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-coffee-light">`;
-        if (cb.shootStart && cb.shootEnd) html += `<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#A5C8E1] mr-1"></span>${cb.shootStart}~${cb.shootEnd}</span>`;
+        if (cb.shootStart && cb.shootEnd) html += `<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#A5C8E1] mr-1"></span>${escapeHtml(cb.shootStart)}~${escapeHtml(cb.shootEnd)}</span>`;
         if (cb.location) html += `<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#6BA3BE] mr-1"></span>${escapeHtml(cb.location)}</span>`;
         if (cb.director) html += `<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#E8A87C] mr-1"></span>导演 ${escapeHtml(cb.director)}</span>`;
         if (cb.photographer) html += `<span><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#85CDCA] mr-1"></span>摄影 ${escapeHtml(cb.photographer)}</span>`;

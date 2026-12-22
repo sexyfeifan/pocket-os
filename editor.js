@@ -238,7 +238,7 @@ function applyTopicConflictReview() {
     [review.rows[Number(input.dataset.syncIndex)].id, input.value]));
   const plan = topicMergePlan(topic, conflict, choices);
   if (!plan.topic) { showToast('请为每一项冲突选择要保留的内容', 'warn'); return; }
-  applySyncedTopic(topic.id, plan.topic, conflict.serverTopic);
+  applyMergePlan(topic.id, plan, conflict.serverTopic);
   dialog.close();
   topicConflictReview = null;
   renderAll();
@@ -257,6 +257,7 @@ function editProjectVisibility(id, value) {
   if (!topic || !['public', 'private'].includes(value)) return;
   topic.privateProject = value === 'private';
   _visibilityChanged.add(id);
+  _visibilityRevision.set(id, (_visibilityRevision.get(id) || 0) + 1);
   markUpdated(topic);
   saveData();
 }

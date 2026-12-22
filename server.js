@@ -79,6 +79,8 @@ const apiRateMax = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
   ? Math.min(requestedLimit, 10000) : 240;
 const apiRateWindow = 60_000;
 const apiRequestCounts = new Map();
+const authFailureMax = 30;
+const authFailures = new Map();
 const securityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -102,7 +104,7 @@ app.use((req, res, next) => {
     return res.status(403).json({ error: '不接受跨站修改请求' });
   next();
 });
-app.use('/api', (req, res, next) => {
+function rateLimit(req, res, next) {
   // The Agent router already limits both failure attempts and valid Token requests.
   if (/^\/agent\/v1(?:\/|$)/i.test(req.path)) return next();
   const now = Date.now();
@@ -127,17 +129,21 @@ app.use('/api', (req, res, next) => {
     return res.status(429).json({ error: '请求过于频繁，请稍后重试', retryAfter });
   }
   next();
-});
+}
+app.use('/api', rateLimit);
+// The workbench pages answer with the password check, so they share the same budget.
+app.use(['/admin', '/index.html'], rateLimit);
 setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of apiRequestCounts) if (entry.resetAt <= now) apiRequestCounts.delete(ip);
+  for (const [ip, entry] of authFailures) if (entry.resetAt <= now) authFailures.delete(ip);
 }, apiRateWindow).unref();
 
 app.use(['/api/agent/v1', '/api/integrations/feishu'], (req, res) =>
   res.status(410).json({ error: '旧版飞书项目导入已停用。请在工作台使用飞书甘特图同步。' }));
 app.post('/api/feishu-gantt/events', express.raw({ type: 'application/json', limit: '1mb' }),
   createEventHandler({ verificationToken: ACCESS_PASSWORD ? feishuEventToken : '', encryptKey: feishuEventEncryptKey,
-    appId: process.env.POCKET_OS_FEISHU_APP_ID, source: DEFAULT_SOURCE, onEvent: event => feishuGanttSync.enqueueEvent(event) }));
+    appId: process.env.POCKET_OS_FEISHU_APP_ID?.trim(), source: DEFAULT_SOURCE, onEvent: event => feishuGanttSync.enqueueEvent(event) }));
 // Public requests can only read the board. The workbench stays locked until configured.
 app.use((req, res, next) => {
   if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Bearer 凭证不能访问此接口' });
@@ -165,6 +171,24 @@ app.use((req, res, next) => {
     req.accessRole = 'viewer';
     if (isViewPath) return next();
     return res.status(403).json({ error: '查看权限不能访问管理功能或修改项目' });
+  }
+  // Count wrong passwords separately so guessing cannot outrun the request limit.
+  const now = Date.now();
+  const ip = req.socket.remoteAddress || 'unknown';
+  let failure = authFailures.get(ip);
+  if (!failure || failure.resetAt <= now) {
+    if (!failure && authFailures.size >= 10000) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: '密码尝试过于频繁，请稍后重试', retryAfter: 60 });
+    }
+    failure = { count: 0, resetAt: now + apiRateWindow };
+    authFailures.set(ip, failure);
+  }
+  failure.count++;
+  if (failure.count > authFailureMax) {
+    const retryAfter = Math.ceil((failure.resetAt - now) / 1000);
+    res.setHeader('Retry-After', retryAfter);
+    return res.status(429).json({ error: '密码尝试过于频繁，请稍后重试', retryAfter });
   }
   res.setHeader('WWW-Authenticate', 'Basic realm="Pocket OS"');
   return res.status(401).send('需要 Pocket OS 访问密码');
@@ -243,6 +267,25 @@ async function migrateFromLegacy() {
 // ── SSE 实时推送 ──
 const sseClients = new Set();
 const viewClients = new Set();
+const MAX_SSE_CLIENTS = 500;
+const MAX_SSE_PER_SOURCE = 100;
+
+function acceptStream(clients, req, res, greeting) {
+  const source = req.socket.remoteAddress || 'unknown';
+  let fromSource = 0;
+  for (const client of clients) if (client.sourceAddress === source) fromSource++;
+  if (clients.size >= MAX_SSE_CLIENTS || fromSource >= MAX_SSE_PER_SOURCE) {
+    res.setHeader('Retry-After', '30');
+    return res.status(429).json({ error: '实时连接过多，请稍后重试', retryAfter: 30 });
+  }
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders(); res.write(greeting);
+  res.sourceAddress = source;
+  clients.add(res);
+  const cleanup = () => { clearInterval(timer); clients.delete(res); };
+  const timer = setInterval(() => { try { res.write(': heartbeat\n\n'); } catch { cleanup(); } }, 20000);
+  req.on('close', cleanup);
+}
 
 function broadcastSSE(event, data, publicChange = true) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -287,10 +330,7 @@ app.get('/api/view/staff', async (req, res) => {
   } catch { res.status(500).json({ error: '看板人员名单读取失败' }); }
 });
 app.get('/api/view/events', (req, res) => {
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
-  res.flushHeaders(); res.write('event: connected\ndata: {}\n\n'); viewClients.add(res);
-  const timer = setInterval(() => res.write(': heartbeat\n\n'), 20000);
-  req.on('close', () => { clearInterval(timer); viewClients.delete(res); });
+  acceptStream(viewClients, req, res, 'event: connected\ndata: {}\n\n');
 });
 app.get('/api/access', (req, res) => res.json({
   protected: !!ACCESS_PASSWORD,
@@ -326,29 +366,32 @@ app.get('/api/calendar/events', calendarExport({ includeNotes: true, format: 'js
 app.get('/api/calendar.ics', calendarExport({ includeNotes: true, format: 'ics' }));
 app.get('/api/view/calendar.ics', calendarExport({ includeNotes: false, format: 'ics', publicView: true }));
 app.get('/api/events', (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders();
-  res.write(`event: connected\ndata: ${JSON.stringify({ time: new Date().toISOString() })}\n\n`);
-  sseClients.add(res);
-  req.on('close', () => sseClients.delete(res));
+  acceptStream(sseClients, req, res, `event: connected\ndata: ${JSON.stringify({ time: new Date().toISOString() })}\n\n`);
 });
 
 // ── 读取辅助 ──
+function defaultAppState() {
+  return { version: BUILD_VERSION, lastModified: new Date().toISOString(), settings: { theme: 'beige-light' },
+    settingsVersion: 0, settingsEpoch: null };
+}
+function assertSettingsUsable(state) {
+  if (state?.settingsDamaged) throw Object.assign(new Error('设置文件已损坏，请先恢复备份或重新配置'), { status: 503 });
+}
 async function readAppState() {
   try {
     const state = JSON.parse(await fs.readFile(APP_STATE_FILE, 'utf-8'));
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw new SyntaxError('应用设置文件不是对象');
     state.settings = sanitizeSettings(state.settings || {});
     state.settingsVersion = settingsVersion(state);
     state.settingsEpoch = settingsEpoch(state);
     return state;
   }
   catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return { version: BUILD_VERSION, lastModified: new Date().toISOString(), settings: { theme: 'beige-light' },
-      settingsVersion: 0, settingsEpoch: null };
+    if (error.code === 'ENOENT') return defaultAppState();
+    if (!(error instanceof SyntaxError)) throw error;
+    // A damaged settings file must not keep the service down: the restore endpoint repairs it.
+    console.error('应用设置文件已损坏，请在工作台恢复备份或重新配置：', error.message);
+    return { ...defaultAppState(), settingsDamaged: true };
   }
 }
 
@@ -371,10 +414,32 @@ async function readVisibleTopics() {
   return (await readActiveTopics()).filter(topic => !FeishuGanttProject.isPrivate(topic)).map(publicScheduleTopic);
 }
 
-async function atomicWrite(filePath, data, options) {
+async function syncDirectory(directory) {
+  let handle;
+  try { handle = await fs.open(directory, 'r'); await handle.sync(); }
+  catch { /* Some platforms do not support syncing a directory. */ }
+  finally { await handle?.close().catch(() => {}); }
+}
+
+async function atomicWrite(filePath, data, options = {}) {
   const tmp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2), options);
+  // Flush the file before the rename so a power loss cannot leave a truncated record behind.
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), { ...options, flush: true });
   await fs.rename(tmp, filePath);
+  await syncDirectory(path.dirname(filePath));
+}
+
+async function removeStaleTempFiles(directory) {
+  let files;
+  try { files = await fs.readdir(directory); } catch { return; }
+  await Promise.all(files.filter(name => /\.\d+\.[0-9a-f-]{36}\.tmp$/.test(name))
+    .map(name => fs.unlink(path.join(directory, name)).catch(() => {})));
+}
+
+async function quarantineJournal(file, label) {
+  const target = `${file}.invalid-${Date.now()}`;
+  try { await fs.rename(file, target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  console.error(`${label}无效，已隔离为 ${path.basename(target)}。请核对相关项目与设置，必要时恢复备份。`);
 }
 
 // 串行化所有会改变 JSON 文件的操作，避免并发 read-modify-write 丢数据。
@@ -435,12 +500,15 @@ async function finishStSync() {
   try {
     pending = JSON.parse(await fs.readFile(ST_SYNC_JOURNAL, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    if (error instanceof SyntaxError) await quarantineJournal(ST_SYNC_JOURNAL, 'Plan B 同步恢复记录');
     stSyncPending = false;
     return;
   }
   if (!isValidTopicId(pending.topic?.id) || !pending.state?.settings?.staff) {
-    throw new Error('Plan B 同步恢复记录无效');
+    await quarantineJournal(ST_SYNC_JOURNAL, 'Plan B 同步恢复记录');
+    stSyncPending = false;
+    return;
   }
   await atomicWrite(path.join(TOPICS_DIR, pending.topic.id + '.json'), pending.topic, { flush: true });
   await atomicWrite(APP_STATE_FILE, pending.state, { flush: true });
@@ -449,6 +517,7 @@ async function finishStSync() {
 }
 
 async function commitStSync({ current, topic, state, staff, datesChanged, staffChanged, bindingChanged }) {
+  if (staffChanged) assertSettingsUsable(state);
   const topicChanged = datesChanged || bindingChanged;
   const saved = topicChanged ? prepareTopic(current, topic) : current;
   const savedStaff = staffChanged ? { ...staff, revision: staff.revision + 1 } : staff;
@@ -473,12 +542,18 @@ async function finishFeishuGanttSync() {
   let entry;
   try { entry = JSON.parse(await fs.readFile(FEISHU_GANTT_JOURNAL, 'utf8')); }
   catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    if (error instanceof SyntaxError) await quarantineJournal(FEISHU_GANTT_JOURNAL, '飞书同步恢复记录');
     feishuGanttPending = false;
     return;
   }
-  topicsForRestore({ topics: entry.topics });
-  if (!entry.state?.feishuGanttSync) throw new Error('飞书同步恢复记录无效');
+  let valid = false;
+  try { topicsForRestore({ topics: entry.topics }); valid = !!entry.state?.feishuGanttSync; } catch { valid = false; }
+  if (!valid) {
+    await quarantineJournal(FEISHU_GANTT_JOURNAL, '飞书同步恢复记录');
+    feishuGanttPending = false;
+    return;
+  }
   for (const topic of entry.topics) await atomicWrite(path.join(TOPICS_DIR, topic.id + '.json'), topic, { flush: true });
   await atomicWrite(APP_STATE_FILE, entry.state, { flush: true });
   await fs.unlink(FEISHU_GANTT_JOURNAL);
@@ -486,6 +561,7 @@ async function finishFeishuGanttSync() {
 }
 
 async function commitFeishuGanttSync(state, changes) {
+  assertSettingsUsable(state);
   if (!changes.length) return atomicWrite(APP_STATE_FILE, state);
   const topics = changes.map(({ existing, next }) => prepareTopic(existing, next, {
     preserveScheduleConfirmation: true, repositioned: FeishuGanttProject.managedMilestoneKeys(next)
@@ -532,6 +608,7 @@ app.use('/api/integrations/feishu-gantt', feishuGanttSync.router);
 app.use('/api/staff', require('./staff-server')({
   readState: readAppState,
   async writeState(state) {
+    assertSettingsUsable(state);
     await atomicWrite(APP_STATE_FILE, state);
     broadcastSSE('staff-update', {});
   },
@@ -573,6 +650,10 @@ app.post('/api/topic/:id', async (req, res) => {
     const wantsVisibility = req.get('X-Pocket-Visibility') === '1';
 
     const saveResult = await withMutationLock(async () => {
+      // Two IDs that differ only by case would share one file on case-insensitive volumes.
+      const clash = (await fs.readdir(TOPICS_DIR)).find(name => name !== `${req.params.id}.json` &&
+        name.toLowerCase() === `${req.params.id}.json`.toLowerCase());
+      if (clash) return { idClash: true };
       let existing = null;
       if (fsSync.existsSync(topicFile)) {
         existing = JSON.parse(await fs.readFile(topicFile, 'utf-8'));
@@ -617,6 +698,9 @@ app.post('/api/topic/:id', async (req, res) => {
       return { saved };
     });
 
+    if (saveResult.idClash) {
+      return res.status(400).json({ success: false, error: '选题 ID 与已有项目仅大小写不同，请更换 ID' });
+    }
     if (saveResult.duplicateCanbox) {
       return res.status(409).json({ success: false, error: 'canbox-already-bound',
         message: '通告已关联到「' + saveResult.bound.title + '」', serverTopic: saveResult.existing });
@@ -729,6 +813,7 @@ app.post('/api/settings', async (req, res) => {
     }
     const result = await withMutationLock(async () => {
       const state = await readAppState();
+      if (state.settingsDamaged) return { state, damaged: true };
       const staleEpoch = epoch !== state.settingsEpoch || version > state.settingsVersion;
       const conflicts = entries.filter(([key, { before, value }]) =>
         staleEpoch || (!sameSetting(state.settings[key], before) && !sameSetting(state.settings[key], value))
@@ -745,6 +830,7 @@ app.post('/api/settings', async (req, res) => {
     });
     const { settings, settingsVersion, settingsEpoch, lastModified } = result.state;
     const snapshot = { settings: workbenchSettings(settings), settingsVersion, settingsEpoch };
+    if (result.damaged) return res.status(503).json({ error: '设置文件已损坏，请先恢复备份或重新配置' });
     if (result.conflicts) return res.status(409).json({ ...snapshot, conflicts: result.conflicts, error: '设置已在其他页面修改，请核对' });
     if (result.changed) broadcastSSE('settings-update', { lastModified, settingsVersion, settingsEpoch });
     res.json({ success: true, ...snapshot });
@@ -849,6 +935,16 @@ function getLogFilePath(date) {
   return path.join(LOG_DIR, `activity_log_${date}.json`);
 }
 
+const MAX_LOG_ENTRY_BYTES = 8 * 1024;
+const MAX_LOG_ENTRIES = 10000;
+// Activity logs live outside the topic files, so they queue among themselves only.
+let logQueue = Promise.resolve();
+function withLogLock(task) {
+  const result = logQueue.then(task);
+  logQueue = result.catch(() => {});
+  return result;
+}
+
 app.post('/api/log', async (req, res) => {
   try {
     const entry = req.body && typeof req.body === 'object' ? { ...req.body } : {};
@@ -865,10 +961,15 @@ app.post('/api/log', async (req, res) => {
     entry.device = { browser: browser.trim(), os: os.trim(), mobile };
     const date = entry.timestamp.slice(0, 10);
     const logFile = getLogFilePath(date);
-    await withMutationLock(async () => {
+    if (Buffer.byteLength(JSON.stringify(entry)) > MAX_LOG_ENTRY_BYTES) {
+      return res.status(413).json({ error: '日志条目过大' });
+    }
+    await withLogLock(async () => {
       let logs = [];
       try { logs = JSON.parse(await fs.readFile(logFile, 'utf-8')); } catch {}
+      if (!Array.isArray(logs)) logs = [];
       logs.push(entry);
+      if (logs.length > MAX_LOG_ENTRIES) logs = logs.slice(-MAX_LOG_ENTRIES);
       await atomicWrite(logFile, logs);
     });
     try {
@@ -929,35 +1030,45 @@ app.post('/api/canbox/proxy', async (req, res) => {
   const allowed = await getAllowedCanboxHosts();
   if (!allowed.includes(parsed.host)) return res.status(403).json({ error: 'target host not in allowlist', detail: `allowed: ${allowed.join(', ') || '(none)'}` });
   const headers = { 'Accept': 'application/json' };
-  if (req.body?.password) headers['X-Admin-Password'] = req.body.password;
-  if (req.body?.token) headers['Authorization'] = `Bearer ${req.body.token}`;
+  for (const [name, value] of [['X-Admin-Password', req.body?.password], ['Authorization', req.body?.token ? `Bearer ${req.body.token}` : '']]) {
+    if (!value) continue;
+    if (typeof value !== 'string' || value.length > 512 || /[\x00-\x1f\x7f]/.test(value)) {
+      return res.status(400).json({ error: '通告系统凭证格式无效' });
+    }
+    headers[name] = value;
+  }
   const appState = await readAppState();
-  const allowSelfSigned = appState?.settings?.canbox?.allowSelfSigned || false;
+  const allowSelfSigned = appState?.settings?.canbox?.allowSelfSigned === true;
   const transport = parsed.protocol === 'https:' ? https : http;
-  let replied = false;
-  const proxyReq = transport.get(targetUrl, { headers, rejectUnauthorized: !allowSelfSigned }, proxyRes => {
-    let body = '';
-    proxyRes.on('data', chunk => {
-      body += chunk;
-      if (body.length > 10 * 1024 * 1024) proxyReq.destroy(new Error('response too large'));
-    });
-    proxyRes.on('end', () => {
-      if (replied) return;
-      replied = true;
-      res.status(proxyRes.statusCode).setHeader('Content-Type', proxyRes.headers['content-type'] || 'application/json').send(body);
-    });
-  });
-  proxyReq.on('error', err => {
+  let replied = false, timer, proxyReq;
+  const reply = (status, body, type = 'application/json') => {
     if (replied) return;
     replied = true;
-    res.status(502).json({ error: 'proxy error', detail: err.message });
-  });
-  proxyReq.setTimeout(10000, () => {
-    if (replied) return;
-    replied = true;
-    proxyReq.destroy();
-    res.status(504).json({ error: 'timeout' });
-  });
+    clearTimeout(timer);
+    res.status(status).setHeader('Content-Type', type).send(body);
+  };
+  // Bound the whole exchange, not only an idle socket.
+  timer = setTimeout(() => { proxyReq?.destroy(new Error('timeout')); reply(504, { error: 'timeout' }); }, 10000);
+  try {
+    proxyReq = transport.get(targetUrl, { headers, rejectUnauthorized: !allowSelfSigned }, proxyRes => {
+      // Collect buffers so a character split across chunks is not decoded twice.
+      const chunks = [];
+      let size = 0;
+      proxyRes.on('data', chunk => {
+        size += chunk.length;
+        if (size > 10 * 1024 * 1024) {
+          proxyReq.destroy(new Error('response too large'));
+          reply(502, { error: 'response too large' });
+        } else chunks.push(chunk);
+      });
+      proxyRes.on('end', () => reply(proxyRes.statusCode, Buffer.concat(chunks), proxyRes.headers['content-type'] || 'application/json'));
+      proxyRes.on('error', () => reply(502, { error: 'proxy error', detail: '通告系统响应中断' }));
+      proxyRes.on('aborted', () => reply(502, { error: 'proxy error', detail: '通告系统响应中断' }));
+    });
+  } catch (error) {
+    return reply(400, { error: 'invalid request', detail: error.message });
+  }
+  proxyReq.on('error', err => reply(502, { error: 'proxy error', detail: err.message }));
 });
 
 // ── 系统状态 ──
@@ -1034,7 +1145,7 @@ app.get('/api/public/topics', checkApiKey, async (req, res) => {
     });
     res.json({ page, limit, total: topics.length, topics: items });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: '选题列表读取失败' });
   }
 });
 
@@ -1047,8 +1158,8 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
     if (Workflow.isProjectDeferred(topic) || FeishuGanttProject.isPrivate(topic)) return res.status(404).json({ error: '选题不存在' });
     res.json(Workflow.publicTopic(publicScheduleTopic(topic)));
   } catch (err) {
-    if (err.code === 'ENOENT') return res.status(404).json({ error: '选题不存在' });
-    res.status(500).json({ error: err.message });
+    // A missing, unreadable or damaged record is indistinguishable from a hidden one.
+    return res.status(404).json({ error: '选题不存在' });
   }
 });
 
@@ -1067,11 +1178,20 @@ app.get('/api/public/calendar', checkApiKey, async (req, res) => {
     }));
     res.json({ from, to, events });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: '排期读取失败' });
   }
 });
 
 // ── 全局错误处理 ──
+// Never return a stack trace or an internal message to the browser.
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = Number.isInteger(error.status) ? error.status : Number.isInteger(error.statusCode) ? error.statusCode : 500;
+  if (status >= 500) console.error('[ERROR]', req.method, req.originalUrl, error);
+  const message = status === 413 ? '请求内容过大' : status === 400 ? '请求格式无效' : status >= 500 ? '服务器处理失败，请稍后重试' : '请求无法处理';
+  res.status(status).json({ error: message });
+});
+
 process.on('unhandledRejection', (reason, promise) => {
   console.error('[ERROR] Unhandled Rejection at:', promise, 'reason:', reason);
   // 不退出进程，继续运行
@@ -1083,7 +1203,8 @@ process.on('uncaughtException', (error) => {
 });
 
 // ── 启动 ──
-backupStore.initialize().then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey)
+removeStaleTempFiles(DATA_DIR).then(() => removeStaleTempFiles(TOPICS_DIR))
+  .then(() => backupStore.initialize()).then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey)
   .then(repairExistingFeishuProjects).then(() => {
   app.listen(PORT, () => {
     feishuGanttSync.start();

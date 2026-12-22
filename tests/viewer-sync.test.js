@@ -413,3 +413,15 @@ test('不可见项目的直达范围不会展开所有项目，未知视图回�
   assert.match(fallback.element('content').innerHTML, /class="cards"/);
   assert.equal(fallback.element('project-scope').hidden, true);
 });
+
+test('项目状态选为已完成时，复选框同步勾选并锁定', async () => {
+  const board = viewer([{ topics: [fixture('已完成项目')] }], { initialPrefs: { view: 'overview' } });
+  await settle();
+  assert.equal(board.element('completed').checked, false);
+  board.input('phase', 'completed');
+  assert.equal(board.element('completed').checked, true);
+  assert.equal(board.element('completed').disabled, true);
+  board.input('phase', '');
+  assert.equal(board.element('completed').checked, false);
+  assert.equal(board.element('completed').disabled, false);
+});

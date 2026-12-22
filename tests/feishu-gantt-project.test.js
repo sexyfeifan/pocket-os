@@ -135,3 +135,26 @@ test('repositions existing and newly imported milestones between the five fixed 
     { key: 'script', name: '脚本', ...shootDate }, { key: 'acopy', name: 'ACO', ...shootDate }] });
   assert.deepEqual(NodeOrder.keys(filled.productionSteps).filter(key => fixed.includes(key)), fixed);
 });
+
+test('keeps a manual publish date until Feishu provides one', () => {
+  const publish = { key: 'publish', name: '发布', startDate: '2027-03-01', endDate: '2027-03-01' };
+  const stored = { ...topic(), publishDate: '2027-03-01', productionSteps: [...topic().productionSteps, publish] };
+  const first = merge(stored);
+  assert.deepEqual(timeline(first).find(([key]) => key === 'publish'), ['publish', '发布', [{ start: '2027-03-01', end: '2027-03-01' }]]);
+  assert.equal(first.publishDate, '2027-03-01');
+  assert.equal(first.feishuGantt.publishManaged, false);
+  assert.deepEqual(merge(first), first);
+
+  const dated = merge(first, { ...project(), publishDate: '2027-03-05' });
+  assert.equal(dated.publishDate, '2027-03-05');
+  assert.equal(dated.feishuGantt.publishManaged, true);
+  const cleared = merge(dated, project());
+  assert.deepEqual(timeline(cleared).find(([key]) => key === 'publish'), ['publish', '发布', []]);
+  assert.equal(cleared.publishDate, '');
+
+  // A binding made before the flag existed stays managed by Feishu.
+  const legacy = { ...stored, feishuGantt: { ...first.feishuGantt, publishManaged: undefined } };
+  const legacyCleared = merge(legacy);
+  assert.deepEqual(timeline(legacyCleared).find(([key]) => key === 'publish'), ['publish', '发布', []]);
+  assert.equal(legacyCleared.publishDate, '');
+});

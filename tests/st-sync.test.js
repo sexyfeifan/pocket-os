@@ -26,7 +26,7 @@ async function listen(server) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function setup(t, { recoverPending = false, extraSteps = [] } = {}) {
+async function setup(t, { recoverPending = false, extraSteps = [], bulk = false } = {}) {
   const rows = {
     [firstDay]: [
       { id: 'notice_main', name: '拍摄主组', status: '已确认', advertiserNo: 'B-101', location: '一号摄影棚',
@@ -37,6 +37,7 @@ async function setup(t, { recoverPending = false, extraSteps = [] } = {}) {
     [gapDay]: [{ id: 'notice_pending', name: '待确认通告', status: '待确认' }],
     [lastDay]: [{ id: 'notice_last', name: '后续通告', status: '已确认', photographer: '摄影丁' }]
   };
+  let fullScans = 0;
   const source = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname !== '/api/schedules' || request.headers['x-admin-password'] !== sourcePassword) {
@@ -45,6 +46,11 @@ async function setup(t, { recoverPending = false, extraSteps = [] } = {}) {
     }
     const from = url.searchParams.get('startDate'), to = url.searchParams.get('endDate');
     response.setHeader('Content-Type', 'application/json');
+    if (bulk && !from && !to) {
+      fullScans += 1;
+      // The complete history no longer fits the readable size.
+      return response.end(JSON.stringify({ '2000-01-01': [{ id: 'padding', name: 'x'.repeat(2 * 1024 * 1024 + 1024), status: '已确认' }] }));
+    }
     response.end(JSON.stringify(Object.fromEntries(Object.entries(rows)
       .filter(([date]) => (!from || from <= date) && (!to || date <= to)))));
   });
@@ -120,7 +126,8 @@ async function setup(t, { recoverPending = false, extraSteps = [] } = {}) {
   const sync = (action, body, id = 'alpha', password) => request(
     '/api/staff/projects/' + id + '/st-sync/' + action, 'POST', { password: sourcePassword, ...body }, password);
   const savedTopic = async () => JSON.parse(await fs.readFile(topicPath('alpha'), 'utf8'));
-  return { rows, sync, request, savedTopic, originalSteps, sourceUrl, journalPath };
+  return { rows, sync, request, savedTopic, originalSteps, sourceUrl, journalPath,
+    fullScans: () => fullScans, setBulk: value => { bulk = value; } };
 }
 
 const ok = result => {
@@ -328,4 +335,25 @@ test('中断后启动会补齐尚未写入的人员和关联，沿用已保存�
   assert.equal(staff.projects.alpha.bindings[0].noticeId, 'notice_last');
   assert.deepEqual(staff.projects.alpha.days[firstDay].manual, { production: ['hand-written'] });
   await assert.rejects(fs.access(journalPath), { code: 'ENOENT' });
+});
+
+test('已有绑定时只读取相关日期范围，通告改到范围外才回退全量', async t => {
+  const { rows, sync, fullScans, setBulk } = await setup(t);
+  const preview = ok(await sync('preview', { noticeIds: selected }));
+  ok(await sync('apply', { token: preview.token, mappings }));
+  setBulk(true);
+  const listing = ok(await sync('notices', wholeRange));
+  assert.deepEqual([...listing.selectedIds].sort(), [...selected].sort());
+  const again = ok(await sync('preview', { noticeIds: selected }));
+  ok(await sync('apply', { token: again.token, mappings }));
+  assert.equal(fullScans(), 0);
+  const moved = rows[firstDay].shift();
+  rows['2028-01-05'] = [moved];
+  const failed = await sync('notices', wholeRange);
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /超出可读取大小/);
+  assert.equal(fullScans(), 1);
+  setBulk(false);
+  const found = ok(await sync('notices', wholeRange));
+  assert.equal(found.notices.find(notice => notice.id === moved.id).date, '2028-01-05');
 });

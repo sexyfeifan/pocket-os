@@ -139,7 +139,7 @@ var PocketFeishuGantt = (() => {
         <dt>断线补查</dt><dd>每 ${Number(status.intervalMinutes)} 分钟</dd>
       </dl>
       ${!status.configured ? '<p class="gantt-sync-error">飞书应用凭证尚未配置。配置 Docker 环境后重启 Pocket OS。</p>' : ''}
-      <p class="workflow-help">同步只读取飞书。飞书新建项目、岗位姓名和拍摄地仅在授权工作台可见。绑定已有项目时沿用原有可见范围。</p>
+      <p class="workflow-help">同步只读取飞书。飞书新建项目的排期默认公开，岗位姓名和拍摄地仅在授权工作台可见。绑定已有项目时沿用原有可见范围。</p>
       <div class="gantt-sync-actions">
         ${button('preview', status.initialized ? '预览及管理同步范围' : '首次同步预览', { primary: true, disabled: !status.configured || status.running })}
         ${button(status.enabled ? 'disable' : 'enable', status.enabled ? '关闭自动同步' : '启用自动同步', { disabled: !status.enabled && !ready })}
@@ -210,7 +210,7 @@ var PocketFeishuGantt = (() => {
         </article>`;
       }).join('')}</div>
       ${preview.projects.length ? '' : '<p class="workflow-help">当前来源中没有项目。</p>'}
-      <p class="workflow-help">确认后会同步飞书排期和人员。已有项目沿用原有可见范围，Pocket 备注、状态、手工班底与 ST 通告继续独立保存。</p>
+      <p class="workflow-help">确认后会同步飞书排期和人员。新建项目的排期默认公开，可在「项目设置 → 只读看板」改为仅工作台可见；已有项目沿用原有可见范围。Pocket 备注、状态、手工班底与 ST 通告继续独立保存。</p>
       <div class="form-actions">${button('back', '返回设置')}${button('apply', '确认范围并同步', { primary: true })}</div>
     </section>`;
     updateCount();

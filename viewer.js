@@ -51,7 +51,9 @@
     return (internal ? '/admin/timeline?' : '/view?') + query;
   }
   function refreshCompletedFilter() {
-    $('completed').checked = completedByView[view] ?? (view === 'cards' || Boolean($('search').value.trim()));
+    const completedPhase = $('phase').value === 'completed';
+    $('completed').checked = completedPhase || (completedByView[view] ?? (view === 'cards' || Boolean($('search').value.trim())));
+    $('completed').disabled = completedPhase;
   }
   function savePrefs() {
     prefs = { view: projectScope ? prefs.view : view, completedByView, timelineRevision:198, panoramaSort };
@@ -492,7 +494,7 @@
   document.addEventListener('change',e=>{if(e.target.matches('[data-timeline-date]'))jumpTimeline(e.target.closest('.timeline-panel').querySelector('[data-timeline-key]'),e.target.value);});
   $('close-detail').onclick=()=>$('detail').close();
   $('detail').addEventListener('close',()=>detail=null);
-  ['phase','category','calendar-mode','zoom'].forEach(id=>$(id).addEventListener('change',()=>{savePrefs();render();}));
+  ['phase','category','calendar-mode','zoom'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='phase')refreshCompletedFilter();savePrefs();render();}));
   $('search').addEventListener('input', () => { refreshCompletedFilter(); savePrefs(); render(); });
   $('completed').addEventListener('change', () => { completedByView[view] = $('completed').checked; savePrefs(); render(); });
   $('reset').onclick = () => {

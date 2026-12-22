@@ -12,8 +12,10 @@ const { recommendNotices } = require('./st-notice-recommendations');
 
 const PREVIEW_EXPIRY = 10 * 60 * 1000;
 const MAX_PREVIEWS = 256;
+const MAX_PREVIEW_BYTES = 32 * 1024 * 1024;
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
 const MAX_SYNC_SELECTION = 500;
+const SELECTION_MARGIN_DAYS = 90;
 const personId = () => 'person_' + randomUUID();
 const stateEpoch = state => state.settingsEpoch ?? null;
 const isGeneratedRole = key => typeof key === 'string' && /^custom_\d+_\d+$/.test(key);
@@ -29,7 +31,7 @@ function canboxJson(config, target, password, timeout = 10000) {
   const client = target.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const failure = (message, status = 502) => reject(Object.assign(new Error(message), { status }));
-    const request = client.get(target, { headers, rejectUnauthorized: !config.allowSelfSigned, signal: AbortSignal.timeout(timeout) }, response => {
+    const request = client.get(target, { headers, rejectUnauthorized: config.allowSelfSigned !== true, signal: AbortSignal.timeout(timeout) }, response => {
       if (response.statusCode !== 200) {
         response.resume();
         return failure(response.statusCode === 401 || response.statusCode === 403
@@ -87,30 +89,48 @@ async function canboxDate(config, date, password) {
   return { source, items, extraRoles };
 }
 
-async function canboxSelection(config, password, { from, to, ids }) {
-  // ST can move a notice to a different day without changing its ID. Read the
-  // full source when resolving IDs so a moved notice can still be found.
-  const { source, payload } = ids.size ? await canboxSchedule(config, password) :
-    await canboxSchedule(config, password, from, to);
-  const entries = [];
-  for (const [date, rows] of Object.entries(payload)) {
-    const withinRange = from && date >= from && date <= to;
-    if (withinRange && rows.length > 500) Staff.fail('通告系统返回的日程过多', 502);
-    for (const row of rows) {
-      if (withinRange || ids.has(row?.id)) entries.push({ date, row });
+function selectionWindow(from, to, dates) {
+  const known = [from, to, ...dates].filter(Schedule.validDate).sort();
+  if (!known.length) return null;
+  const start = Schedule.addDays(known[0], -SELECTION_MARGIN_DAYS);
+  const end = Schedule.addDays(known.at(-1), SELECTION_MARGIN_DAYS);
+  return Schedule.validDate(start) && Schedule.validDate(end) && start <= end ? { from: start, to: end } : null;
+}
+
+async function canboxSelection(config, password, { from, to, ids, dates = [] }) {
+  const scan = async (start, end) => {
+    const { source, payload } = await canboxSchedule(config, password, start, end);
+    const entries = [];
+    for (const [date, rows] of Object.entries(payload)) {
+      const withinRange = from && date >= from && date <= to;
+      if (withinRange && rows.length > 500) Staff.fail('通告系统返回的日程过多', 502);
+      for (const row of rows) {
+        if (withinRange || ids.has(row?.id)) entries.push({ date, row });
+      }
     }
+    return { source, entries, found: new Set(entries.map(entry => entry.row?.id)) };
+  };
+  // ST can move a notice to a different day without changing its ID. Read the
+  // requested range plus the days around known bindings first, and only scan the
+  // full source when a bound notice is no longer inside that window.
+  let result = null;
+  if (!ids.size) result = await scan(from, to);
+  else {
+    const window = selectionWindow(from, to, dates);
+    if (window) result = await scan(window.from, window.to);
+    if (!result || [...ids].some(id => !result.found.has(id))) result = await scan();
   }
-  const extraRoles = await resolveExtraRoles(config, source, entries.map(entry => entry.row), password);
+  const extraRoles = await resolveExtraRoles(config, result.source, result.entries.map(entry => entry.row), password);
   const notices = new Map();
-  for (const { date, row } of entries) {
-    const normalized = Staff.normalizeNotice(row, source, date, hasGeneratedRoles(row) ? extraRoles : undefined);
+  for (const { date, row } of result.entries) {
+    const normalized = Staff.normalizeNotice(row, result.source, date, hasGeneratedRoles(row) ? extraRoles : undefined);
     if (!normalized) continue;
     if (notices.has(normalized.id)) Staff.fail('通告系统存在重复的通告编号，请先核对来源', 409);
     notices.set(normalized.id, {
       ...normalized, location: noticeText(row.location), endTime: noticeText(row.endTime, 30)
     });
   }
-  return { source, notices };
+  return { source: result.source, notices };
 }
 
 function noticeText(value, length = 300) {
@@ -136,9 +156,18 @@ function readStepTargets(value, ids) {
 function makePreview(cache, entry) {
   const now = Date.now();
   for (const [token, item] of cache) if (item.expires <= now) cache.delete(token);
-  if (cache.size >= MAX_PREVIEWS) cache.delete(cache.keys().next().value);
+  // Bound both the entry count and the memory the cached previews hold.
+  let bytes = 0;
+  for (const item of cache.values()) bytes += item.bytes;
+  while (cache.size && (cache.size >= MAX_PREVIEWS || bytes > MAX_PREVIEW_BYTES)) {
+    const oldest = cache.keys().next().value;
+    bytes -= cache.get(oldest).bytes;
+    cache.delete(oldest);
+  }
   const token = randomUUID();
-  cache.set(token, { ...entry, expires: now + PREVIEW_EXPIRY });
+  let size = 0;
+  try { size = Buffer.byteLength(JSON.stringify(entry)); } catch { size = 0; }
+  cache.set(token, { ...entry, bytes: size, expires: now + PREVIEW_EXPIRY });
   return token;
 }
 
@@ -281,8 +310,8 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     }
   }
 
-  async function selectedNotices(config, password, ids, clearing = false) {
-    const { source, notices } = await canboxSelection(config, password, { ids });
+  async function selectedNotices(config, password, ids, clearing = false, dates = []) {
+    const { source, notices } = await canboxSelection(config, password, { ids, dates });
     const selected = [...ids].map(id => notices.get(id));
     if (clearing) {
       if (!selected.length || selected.some(notice => notice?.status !== 'cancelled')) {
@@ -395,7 +424,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     const bindings = StSync.listBindings(context.topic, source);
     const boundById = new Map(bindings.map(binding => [binding.id, binding]));
     const ids = new Set(bindings.map(item => item.id));
-    const { notices } = await canboxSelection(config, password, { from, to, ids });
+    const { notices } = await canboxSelection(config, password, { from, to, ids, dates: bindings.map(item => item.date) });
     const claimed = noticeClaims(context, source);
     const available = [...notices.values()].map(notice => ({
       ...notice, match: ids.has(notice.id) ? 'bound' : noticeMatch(context.project, context.topic, notice),
@@ -436,12 +465,14 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
     if (clearing && !StSync.canClearBindings(context.topic, bindingSource)) {
       Staff.fail('项目没有可完整核对取消状态的 ST 通告绑定', 409);
     }
-    const verifyIds = clearing ? new Set(StSync.listBindings(context.topic, bindingSource).map(notice => notice.id)) : ids;
-    const { source, notices, cancelled } = await selectedNotices(config, req.body?.password, verifyIds, clearing);
+    const boundNotices = StSync.listBindings(context.topic, bindingSource);
+    const verifyIds = clearing ? new Set(boundNotices.map(notice => notice.id)) : ids;
+    const dates = boundNotices.map(notice => notice.date);
+    const { source, notices, cancelled } = await selectedNotices(config, req.body?.password, verifyIds, clearing, dates);
     checkNoticeClaims(context, source, notices);
     const { topic: _topic, staff: _staff, ...preview } = StSync.buildPlan(context.topic, context.staff, source, notices,
       { stepTargets, cancelledIds: clearing ? verifyIds : undefined });
-    const token = makePreview(syncPreviews, { id: req.params.id, config, notices, cancelled, clearing, stepTargets, verifyIds,
+    const token = makePreview(syncPreviews, { id: req.params.id, config, notices, cancelled, clearing, stepTargets, verifyIds, dates,
       revision: context.staff.revision, epoch: stateEpoch(context.state), topicVersion: topicVersion(context.topic) });
     res.json({ ...preview, title: context.topic.title, token, notices, clearCancelled: clearing });
   }));
@@ -453,7 +484,7 @@ module.exports = function createStaff({ readState, writeState, readTopics, lock,
       Staff.fail('同步预览已失效，请重新预览', 409);
     }
     assertSyncFresh(entry, await lock(() => projectContext(req.params.id)));
-    const { source, notices, cancelled } = await selectedNotices(entry.config, password, entry.verifyIds, entry.clearing);
+    const { source, notices, cancelled } = await selectedNotices(entry.config, password, entry.verifyIds, entry.clearing, entry.dates || []);
     if (!isDeepStrictEqual(entry.notices, notices) || !isDeepStrictEqual(entry.cancelled, cancelled)) {
       Staff.fail('Plan B 通告已更新，请重新预览', 409);
     }
