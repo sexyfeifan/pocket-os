@@ -128,6 +128,7 @@
   </style>
 <link rel="stylesheet" href="/workbench.css">
 <link rel="stylesheet" href="/imports.css">
+<link rel="stylesheet" href="/feishu-gantt-ui.css">
 <link rel="stylesheet" href="/forms.css">
 <link rel="stylesheet" href="/publish-badge.css">
 <link rel="stylesheet" href="/staff-ui.css">
@@ -188,6 +189,7 @@
           <button type="button" data-drawer-action data-st-sync-open="settings" aria-haspopup="dialog">ST 服务设置</button>
           <button type="button" data-drawer-action onclick="openCanboxImport()">从拍摄通告导入</button>
           <button type="button" data-drawer-action onclick="PocketImports.open()">从飞书项目导入</button>
+          <button type="button" data-drawer-action onclick="PocketFeishuGantt.open()" aria-haspopup="dialog" aria-controls="feishu-gantt-dialog">飞书甘特图同步</button>
         </div>
       </details>
       <details name="workbench-tool-group">
@@ -503,6 +505,7 @@
   <script src="/workbench.js"></script>
   <script src="/editor.js"></script>
   <script src="/imports.js"></script>
+  <script src="/feishu-gantt-ui.js"></script>
   <script>
   const CATEGORIES = ['内容', '广告'];
   const PLATFORMS = ['哔哩哔哩', '抖音', '小红书', '视频号', '微博'];
@@ -1238,7 +1241,7 @@
           _topicCommits++;
           // New edits during the request stay in the draft and use the actual
           // committed snapshot as their base on the next save.
-          for (const key of ['_version', '_syncEpoch', 'scheduleHistory', 'orderHistory', 'feishuBinding', 'integrationHistory', 'integrationReceipts']) {
+          for (const key of ['_version', '_syncEpoch', 'scheduleHistory', 'orderHistory', 'feishuBinding', 'feishuGantt', 'privateProject', 'integrationHistory', 'integrationReceipts']) {
             if (key in saved) topic[key] = saved[key]; else delete topic[key];
           }
           if (!_dirtyTopics.has(id)) {
@@ -1333,7 +1336,8 @@
     const local = appState.topics.find(t => t.id === topicId);
     if (!conflict || !local) return;
     const copy = structuredClone(local);
-    for (const key of ['_syncEpoch', 'scheduleHistory', 'feishuBinding', 'integrationHistory',
+    if (copy.feishuGantt || conflict.serverTopic?.feishuGantt || conflict.serverTopic?.privateProject) copy.privateProject = true;
+    for (const key of ['_syncEpoch', 'scheduleHistory', 'feishuBinding', 'feishuGantt', 'integrationHistory',
       'integrationReceipts', 'canboxImport', 'canboxLink']) delete copy[key];
     copy.id = genId();
     copy._version = 0;

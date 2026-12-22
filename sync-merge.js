@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (schedule, order) {
   const metadataKeys = [
     'id', '_version', '_syncEpoch', 'createdAt', 'updatedAt', 'scheduleHistory', 'orderHistory',
-    'feishuBinding', 'integrationHistory', 'integrationReceipts'
+    'feishuBinding', 'feishuGantt', 'privateProject', 'integrationHistory', 'integrationReceipts'
   ];
   const fieldLabels = {
     title: '项目名称',

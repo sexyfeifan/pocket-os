@@ -79,7 +79,7 @@ const PocketScheduleImageExport = (() => {
     function inRange(date) { return date >= from && date <= to; }
     return {
       keyNodes, appearanceDates: summary.appearanceDates.filter(inRange),
-      personnel: { team: summary.team, days: summary.days.filter(day => inRange(day.date)) }
+      personnel: { team: summary.team, feishuTeam: summary.feishuTeam, days: summary.days.filter(day => inRange(day.date)) }
     };
   }
 
@@ -173,7 +173,7 @@ const PocketScheduleImageExport = (() => {
         const appearances = (appearanceDates(topic) || []).filter(S.validDate);
         const days = (roster?.days || []).filter(day => S.validDate(day.date));
         const extraDates = [...appearances, ...days.map(day => day.date)];
-        const result = { team: roster?.team || [], days, appearanceDates: appearances, extraDates };
+        const result = { team: roster?.team || [], feishuTeam: roster?.feishuTeam || [], days, appearanceDates: appearances, extraDates };
         if (dialog.open && request === opening) {
           if (!presetDates && start.value === defaults[0] && end.value === defaults[1]) {
             defaults = fullDates(currentProjects(), extraDates);

@@ -141,6 +141,7 @@
   }
 
   if (internal) {
+    PocketStaffUI.init({ getProject: id => topics.find(topic => topic.id === id) });
     document.title = '内部连续时间轴 · Pocket OS';
     document.querySelector('.brand .badge').textContent = '内部';
     document.querySelector('.viewer-login').textContent = '返回工作台';
@@ -492,10 +493,12 @@
   function connect() {
     disconnect();
     if (typeof EventSource === 'undefined') return;
-    const stream = new EventSource('/api/view/events');
+    const stream = new EventSource(internal ? '/api/events' : '/api/view/events');
     source = stream;
     stream.addEventListener('connected', () => { if (source === stream) { live = true; load(); } });
-    stream.addEventListener('changed', () => { if (source === stream) load(); });
+    for (const event of internal ? ['topic-update', 'topic-delete', 'staff-update', 'full-sync'] : ['changed']) {
+      stream.addEventListener(event, () => { if (source === stream) load(); });
+    }
     stream.onerror = () => { if (source === stream) { live = false; status(); } };
   }
   let dataTimer, dateTimer;
@@ -528,7 +531,7 @@
   });
   let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});});});
 
-  PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), '/api/view/calendar.ics');
+  PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), internal ? '/api/calendar.ics' : '/api/view/calendar.ics');
   PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope),
     projectById: id => topics.find(topic => topic.id === id), staff: internal ? async (projects, from, to) => {
       const snapshot = await loadStaff();

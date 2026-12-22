@@ -124,6 +124,9 @@
     }
     const team = normalizedStaff(roster?.team);
     const sections = team.length ? [{ title: '项目班底', rows: staffRows(team) }] : [];
+    const feishuTeam = normalizedStaff(roster?.feishuTeam);
+    if (feishuTeam.length) sections.push({ title: '飞书项目人员', rows: staffRows(feishuTeam) });
+    const firstShootDay = sections.length;
     const dates = new Map();
     for (const day of (roster?.days || []).filter(item => Schedule.validDate(item.date) && item.date >= start && item.date <= end)) {
       const groups = (day.groups || []).flatMap(group => {
@@ -146,7 +149,7 @@
     for (const [date, rows] of [...dates].sort(([a], [b]) => a.localeCompare(b))) {
       sections.push({ title: date, secondary: true, rows });
     }
-    if (dates.size) sections[team.length ? 1 : 0].lead = '拍摄人员';
+    if (dates.size) sections[firstShootDay].lead = '拍摄人员';
     return sections;
   }
 

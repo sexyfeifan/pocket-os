@@ -33,6 +33,7 @@
       }
     }
     add(roster?.team);
+    add(roster?.feishuTeam);
     for (const day of roster?.days || []) {
       if ((!from || day.date >= from) && (!to || day.date <= to)) add(day.roles);
     }

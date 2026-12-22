@@ -29,7 +29,7 @@ function canClearBindings(topic, source) {
 function shootTargets(topic, bindings) {
   const saved = new Set(bindings.map(notice => notice.stepKey));
   const available = (topic.productionSteps || []).filter(step => step.key === 'shoot' ||
-    (!['outline', 'script', 'acopy', 'bcopy', 'publish'].includes(step.key) &&
+    (!step.key.startsWith('fg_') && !['outline', 'script', 'acopy', 'bcopy', 'publish'].includes(step.key) &&
       (saved.has(step.key) || /拍摄|摄制|摄像|棚拍|内景|外景|shoot|filming/i.test(step.name || ''))));
   if (!available.some(step => step.key === 'shoot')) available.push({ key: 'shoot', name: '拍摄' });
   return available.map(({ key, name }) => ({ key, name: name || key }));

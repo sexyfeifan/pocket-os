@@ -16,7 +16,7 @@ const steps = {
   outline: ['大纲提交', '#C2B4DB'], script: ['脚本', '#A3D9A5'], shoot: ['拍摄', '#A5C8E1'],
   acopy: ['ACO', '#F2D98B'], bcopy: ['BCO', '#E8C97A'], publish: ['发布', '#B37D56']
 };
-const protectedKeys = ['feishuBinding', 'integrationHistory', 'integrationReceipts'];
+const protectedKeys = ['feishuBinding', 'feishuGantt', 'integrationHistory', 'integrationReceipts'];
 function fail(message, status = 400) { const e = new Error(message); e.status = status; throw e; }
 function object(value, label, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(label + ' 必须是对象');

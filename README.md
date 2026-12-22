@@ -15,13 +15,13 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.53**。ST 通告可分别同步到多个拍摄节点，按日保留各组名单。项目编辑页右上角可将完整的单项目周历、月历导出为一张 PNG。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.54**。新增飞书甘特图单向同步。管理员可以测试连接、预览项目和场次，并确认旧项目的绑定与同步范围。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.53 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.53) |
-| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.53`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
-| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.53` 标签 | 通过团队的 Forgejo 仓库访问。 |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.54 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.54) |
+| Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.54`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
+| Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.54` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
 ## 功能特性
 
@@ -29,6 +29,7 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 - **工作人员**。按岗位维护候选名录，为项目设置班底，也可按日期手填名单或同步 ST 通告人员。只需补录名单时，从 ST 弹窗的「更多通告操作」进入。
 - **看板与导出**。用全景时间轴、周／月日历或项目卡片查看安排。项目编辑页右上角可导出单项目日历 PNG，拍摄人员按天、按通告分组。全局导出工具支持按筛选导出 PNG 或制作日历 `.ics`。
 - **导入**。通告按实际拍摄段导入。TML 保留跨年日期、多段拍摄和日期备注。飞书候选由编辑者逐项确认字段和日期后应用。[飞书接入说明](docs/FEISHU_IMPORT.md)
+- **飞书甘特图同步**。在「工具 → 导入与集成」预览飞书项目与拍摄场次，确认已有项目的绑定后开启单向自动同步。新同步项目和确认绑定的旧项目仅工作台可见。[配置与首次启用](docs/FEISHU_GANTT_SYNC.md)
 - **撤销与恢复**。当前页面可撤销最近 30 次排期操作，服务器保留最近 30 次已保存的排期变更，可逐节点预览恢复。完整迁移可备份 Docker 持久化目录。
 
 ## 快速开始
@@ -38,23 +39,23 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 在项目目录构建本地镜像，再使用独立数据卷试用。
 
 ```bash
-docker build -t pocket-os:1.9.53 .
+docker build -t pocket-os:1.9.54 .
 docker run -d -p 127.0.0.1:18080:8080 --name pocket-os-test \
   -e POCKET_OS_PASSWORD=local-test-password \
   -v pocket-os-test-data:/app/data \
-  pocket-os:1.9.53
+  pocket-os:1.9.54
 ```
 
 访问 `http://127.0.0.1:18080` 查看看板，点击「登录编辑」进入工作台。测试使用 `pocket-os-test-data` 卷。
 
 ### 使用公开镜像部署（Docker Compose）
 
-仓库中的 `docker-compose.yml` 固定到 `1.9.53`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
+仓库中的 `docker-compose.yml` 固定到 `1.9.54`。在 Compose 目录的 `.env` 中设置 `POCKET_OS_PASSWORD`，然后启动服务。
 
 ```yaml
 services:
   pocket-os:
-    image: sexyfeifan/pocket-os:1.9.53
+    image: sexyfeifan/pocket-os:1.9.54
     environment:
       POCKET_OS_PASSWORD: ${POCKET_OS_PASSWORD:-}
       POCKET_OS_VIEW_PASSWORD: ${POCKET_OS_VIEW_PASSWORD:-}
@@ -88,13 +89,13 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v pocket-os-data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.53
+  sexyfeifan/pocket-os:1.9.54
 ```
 
 ### 本地开发
 
 ```bash
-git clone --branch v1.9.53 https://github.com/sexyfeifan/pocket-os.git
+git clone --branch v1.9.54 https://github.com/sexyfeifan/pocket-os.git
 cd pocket-os
 npm ci
 POCKET_OS_PASSWORD=local-test-password npm start
@@ -112,7 +113,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /volume1/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.53
+  sexyfeifan/pocket-os:1.9.54
 ```
 
 ### 威联通 QTS
@@ -122,7 +123,7 @@ docker run -d -p 8080:8080 --name pocket-os \
   --env-file .env \
   -v /share/CACHEDEV1_DATA/docker/pocket-os/data:/app/data \
   --restart always \
-  sexyfeifan/pocket-os:1.9.53
+  sexyfeifan/pocket-os:1.9.54
 ```
 
 ## Plan B 通告集成
@@ -273,6 +274,9 @@ docker compose up -d pocket-os
 | `POCKET_OS_PUBLIC_VIEW` | `true` | 查看密码留空时允许匿名查看；设为 `false` 使用管理密码保护看板 |
 | `POCKET_OS_PUBLIC_ORIGIN` | 空 | 浏览器访问来源，含协议、主机和端口。用于反向代理改写 `Host` 的部署 |
 | `POCKET_OS_API_RATE_LIMIT` | `240` | 常规 API 每个连接来源每分钟的请求数上限。反向代理后可能共享配额；飞书 Agent 接口仍使用独立限流 |
+| `POCKET_OS_FEISHU_APP_ID` / `POCKET_OS_FEISHU_APP_SECRET` | 空 | 飞书自建应用凭证，从 Docker 环境注入 |
+| `POCKET_OS_FEISHU_EVENT_TOKEN` / `POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY` | 空 | 飞书事件验证 Token 和 Encrypt Key。启用事件推送时按飞书应用配置填写 |
+| `POCKET_OS_FEISHU_POLL_MINUTES` | `10` | 自动同步的补查周期，支持 1–1440 分钟 |
 
 ## 浏览排期与导出看板图片
 
@@ -317,8 +321,8 @@ docker compose up -d pocket-os
 
 ## 版本规则
 
-- 当前版本：`1.9.53`
-- 后续修复版本每次增加 `0.0.1`，例如 `1.9.51 → 1.9.52 → 1.9.53`
+- 当前版本：`1.9.54`
+- 后续修复版本每次增加 `0.0.1`，例如 `1.9.52 → 1.9.53 → 1.9.54`
 
 ## 检查与发布
 

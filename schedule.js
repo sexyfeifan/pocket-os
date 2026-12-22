@@ -112,6 +112,13 @@
         record.noticeId === item.noticeId && record.laodao === true);
       if (imported) dates.add(item.date);
     }
+    const { start, end } = topic?.feishuGantt?.appearance || {};
+    if (validDate(start) && validDate(end) && start <= end && Date.parse(end) - Date.parse(start) <= 3660 * 86400000) {
+      for (let day = start; ; day = addDays(day, 1)) {
+        dates.add(day);
+        if (day === end) break;
+      }
+    }
     return [...dates].sort();
   }
   return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish, confirmedNotice, appearanceDates };

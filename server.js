@@ -13,8 +13,12 @@ const ImportModel = require('./import-model');
 const CalendarExport = require('./calendar-export');
 const Canbox = require('./canbox-model');
 const Staff = require('./staff-model');
+const FeishuGanttProject = require('./feishu-gantt-project');
+const { DEFAULT_SOURCE, createSource } = require('./feishu-gantt-source');
+const { createEventHandler } = require('./feishu-gantt-events');
 const { BackupStore, readTopicDirectory, topicsForRestore, settingsForRestore } = require('./backup-store');
 let importService;
+let feishuGanttSync;
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -24,6 +28,7 @@ const DATA_DIR = process.env.POCKET_OS_DATA_DIR
 const TOPICS_DIR = path.join(DATA_DIR, 'topics');
 const APP_STATE_FILE = path.join(DATA_DIR, 'app_state.json');
 const ST_SYNC_JOURNAL = path.join(DATA_DIR, '.st-sync-pending.json');
+const FEISHU_GANTT_JOURNAL = path.join(DATA_DIR, '.feishu-gantt-pending.json');
 const PUBLIC_API_KEY_FILE = path.join(DATA_DIR, 'public-api-key.json');
 const LEGACY_DATA_FILE = path.join(DATA_DIR, 'schedule_data.json');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
@@ -34,6 +39,9 @@ const STARTUP_TIME = new Date().toISOString();
 const BUILD_VERSION = process.env.APP_VERSION || (() => { try { return JSON.parse(fsSync.readFileSync(path.join(__dirname, 'package.json'), 'utf-8')).version; } catch { return 'dev'; } })();
 const ACCESS_PASSWORD = process.env.POCKET_OS_PASSWORD || '';
 const VIEW_PASSWORD = process.env.POCKET_OS_VIEW_PASSWORD || '';
+const feishuEventToken = process.env.POCKET_OS_FEISHU_EVENT_TOKEN || '';
+const feishuEventEncryptKey = process.env.POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY || '';
+const feishuInterval = Number(process.env.POCKET_OS_FEISHU_POLL_MINUTES);
 if (VIEW_PASSWORD && (!ACCESS_PASSWORD || VIEW_PASSWORD === ACCESS_PASSWORD)) {
   throw new Error('查看密码要求同时设置不同的管理密码 POCKET_OS_PASSWORD');
 }
@@ -128,6 +136,9 @@ setInterval(() => {
 
 // An Agent credential is valid only for this restricted router, never for the editor.
 app.use('/api/agent/v1', express.json({ limit: '64kb' }), (req, res, next) => importService.agent(req, res, next));
+app.post('/api/feishu-gantt/events', express.raw({ type: 'application/json', limit: '1mb' }),
+  createEventHandler({ verificationToken: ACCESS_PASSWORD ? feishuEventToken : '', encryptKey: feishuEventEncryptKey,
+    appId: process.env.POCKET_OS_FEISHU_APP_ID, source: DEFAULT_SOURCE, onEvent: event => feishuGanttSync.enqueueEvent(event) }));
 // Public requests can only read the board. The workbench stays locked until configured.
 app.use((req, res, next) => {
   if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Agent 凭证不能访问管理接口' });
@@ -188,7 +199,7 @@ app.get('/ai', (req, res) => {
 for (const file of ['ai-guide.css','ai-guide.js'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/view.webmanifest', (req, res) => res.json({ name:'Pocket OS 只读看板', short_name:'排期看板', start_url:'/view', scope:'/view', display:'standalone', theme_color:'#FAF7F2', background_color:'#FAF7F2', icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}] }));
-for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','st-sync-ui.js','st-sync-ui.css','tool-drawer.js'])
+for (const file of ['workflow.js','timeline.js','viewer.js','viewer.css','viewer-export.js','schedule-image.js','schedule-panorama.js','schedule-calendar.js','schedule-preview.js','schedule-preview.css','forms.css','publish-badge.css','workbench.js','workbench.css','editor.js','imports.js','imports.css','calendar-download.js','node-order.js','sync-merge.js','draft-store.js','canbox-model.js','staff-display.js','staff-ui.js','staff-ui.css','st-sync-ui.js','st-sync-ui.css','tool-drawer.js','feishu-gantt-ui.js','feishu-gantt-ui.css'])
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/manifest.json', (req, res) => res.sendFile(path.join(__dirname, 'manifest.json')));
 app.get('/icon-192.png', (req, res) => res.sendFile(path.join(__dirname, 'icon-192.png')));
@@ -239,12 +250,12 @@ async function migrateFromLegacy() {
 const sseClients = new Set();
 const viewClients = new Set();
 
-function broadcastSSE(event, data) {
+function broadcastSSE(event, data, publicChange = true) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients) {
     try { res.write(msg); } catch { sseClients.delete(res); }
   }
-  for (const res of viewClients) { try { res.write('event: changed\ndata: {}\n\n'); } catch { viewClients.delete(res); } }
+  if (publicChange) for (const res of viewClients) { try { res.write('event: changed\ndata: {}\n\n'); } catch { viewClients.delete(res); } }
 }
 
 app.get('/api/view/data', async (req, res) => {
@@ -258,9 +269,10 @@ app.get('/api/view/data', async (req, res) => {
 app.get('/api/admin/timeline-data', async (req, res) => {
   try {
     const topics = await withMutationLock(async () => {
-      const [state, visible] = await Promise.all([readAppState(), readVisibleTopics()]);
+      const [state, visible] = await Promise.all([readAppState(), readActiveTopics()]);
       const staff = Staff.normalize(state.settings?.staff);
       return visible.map(topic => ({ ...Workflow.publicTopic(topic),
+        ...(topic.feishuGantt ? { feishuGantt: { people: topic.feishuGantt.people, location: topic.feishuGantt.location } } : {}),
         appearanceDates: Staff.appearanceDates(topic, Staff.own(staff.projects, topic.id)) }));
     });
     res.json({ version: BUILD_VERSION, serverTime: new Date().toISOString(), topics });
@@ -292,12 +304,12 @@ app.get('/api/access', (req, res) => res.json({
   publicView: PUBLIC_VIEW_ENABLED
 }));
 
-function calendarExport({ includeNotes, format }) {
+function calendarExport({ includeNotes, format, publicView = false }) {
   return async (req, res) => {
     const range = CalendarExport.dateRange(req.query);
     if (!range) return res.status(400).json({ error: '请选择有效日期，结束日期不能早于开始日期' });
     try {
-      const topics = await withMutationLock(readAllTopics);
+      const topics = await withMutationLock(publicView ? readVisibleTopics : readAllTopics);
       const events = CalendarExport.eventsForExport(topics, range, { includeNotes });
       if (format === 'json') {
         return res.json({ version: BUILD_VERSION, exportedAt: new Date().toISOString(), ...range, total: events.length, events });
@@ -318,7 +330,7 @@ function calendarExport({ includeNotes, format }) {
 
 app.get('/api/calendar/events', calendarExport({ includeNotes: true, format: 'json' }));
 app.get('/api/calendar.ics', calendarExport({ includeNotes: true, format: 'ics' }));
-app.get('/api/view/calendar.ics', calendarExport({ includeNotes: false, format: 'ics' }));
+app.get('/api/view/calendar.ics', calendarExport({ includeNotes: false, format: 'ics', publicView: true }));
 app.get('/api/events', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -350,8 +362,12 @@ async function readAllTopics() {
   return readTopicDirectory(TOPICS_DIR);
 }
 
-async function readVisibleTopics() {
+async function readActiveTopics() {
   return (await readAllTopics()).filter(topic => !Workflow.isProjectDeferred(topic));
+}
+
+async function readVisibleTopics() {
+  return (await readActiveTopics()).filter(topic => !FeishuGanttProject.isPrivate(topic));
 }
 
 async function atomicWrite(filePath, data, options) {
@@ -363,9 +379,11 @@ async function atomicWrite(filePath, data, options) {
 // 串行化所有会改变 JSON 文件的操作，避免并发 read-modify-write 丢数据。
 let mutationQueue = Promise.resolve();
 let stSyncPending = false;
+let feishuGanttPending = false;
 function withMutationLock(task) {
   const result = mutationQueue.then(async () => {
     if (stSyncPending) await finishStSync();
+    if (feishuGanttPending) await finishFeishuGanttSync();
     return task();
   });
   mutationQueue = result.catch(() => {});
@@ -373,7 +391,7 @@ function withMutationLock(task) {
 }
 
 // Both human edits and confirmed imports share the same commit/version/history path.
-function prepareTopic(existing, topic, { updateProjectDeferred = false, ...orderOptions } = {}) {
+function prepareTopic(existing, topic, { updateProjectDeferred = false, preserveScheduleConfirmation = false, ...orderOptions } = {}) {
   const existingSteps = existing ? existing.productionSteps || [] : null;
   const incoming = topic.productionSteps === undefined ? existingSteps || [] : topic.productionSteps;
   const order = NodeOrder.checkedSteps(existingSteps, incoming, orderOptions);
@@ -399,7 +417,7 @@ function prepareTopic(existing, topic, { updateProjectDeferred = false, ...order
     saved.scheduleHistory.push({ id: crypto.randomUUID(), at: saved.updatedAt, before, after, changes });
     saved.scheduleHistory = saved.scheduleHistory.slice(-30);
   }
-  if (existing?.scheduleConfirmed && Workflow.confirmedDatesChanged(before, after)) saved.scheduleConfirmed = false;
+  if (!preserveScheduleConfirmation && existing?.scheduleConfirmed && Workflow.confirmedDatesChanged(before, after)) saved.scheduleConfirmed = false;
   // Validate the final record without filling in defaults on existing nodes.
   topicsForRestore({ topics: [saved] });
   return saved;
@@ -453,6 +471,41 @@ async function commitStSync({ current, topic, state, staff, datesChanged, staffC
 importService = require('./imports-server')({ dataDir: DATA_DIR, passwordEnabled: !!ACCESS_PASSWORD,
   lock: withMutationLock, atomicWrite, readTopics: readAllTopics, saveTopic: persistTopic, broadcast: broadcastSSE });
 app.use('/api/integrations/feishu', importService.admin);
+
+async function finishFeishuGanttSync() {
+  let entry;
+  try { entry = JSON.parse(await fs.readFile(FEISHU_GANTT_JOURNAL, 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    feishuGanttPending = false;
+    return;
+  }
+  topicsForRestore({ topics: entry.topics });
+  if (!entry.state?.feishuGanttSync) throw new Error('飞书同步恢复记录无效');
+  for (const topic of entry.topics) await atomicWrite(path.join(TOPICS_DIR, topic.id + '.json'), topic, { flush: true });
+  await atomicWrite(APP_STATE_FILE, entry.state, { flush: true });
+  await fs.unlink(FEISHU_GANTT_JOURNAL);
+  feishuGanttPending = false;
+}
+
+async function commitFeishuGanttSync(state, changes) {
+  if (!changes.length) return atomicWrite(APP_STATE_FILE, state);
+  const topics = changes.map(({ existing, next }) => prepareTopic(existing, next, { preserveScheduleConfirmation: true }));
+  await atomicWrite(FEISHU_GANTT_JOURNAL, { topics, state }, { mode: 0o600, flush: true });
+  feishuGanttPending = true;
+  await finishFeishuGanttSync();
+  for (const [index, topic] of topics.entries()) {
+    const existing = changes[index].existing;
+    broadcastSSE('topic-update', { id: topic.id, _version: topic._version, updatedAt: topic.updatedAt, title: topic.title },
+      !!existing && !FeishuGanttProject.isPrivate(existing));
+  }
+}
+
+feishuGanttSync = require('./feishu-gantt-sync')({ source: createSource(ACCESS_PASSWORD ? process.env : {}),
+  sourceInfo: DEFAULT_SOURCE, readState: readAppState, readTopics: readAllTopics, lock: withMutationLock,
+  commit: commitFeishuGanttSync, eventConfigured: !!feishuEventToken,
+  intervalMinutes: Number.isSafeInteger(feishuInterval) && feishuInterval >= 1 && feishuInterval <= 1440 ? feishuInterval : 10 });
+app.use('/api/integrations/feishu-gantt', feishuGanttSync.router);
 app.use('/api/staff', require('./staff-server')({
   readState: readAppState,
   async writeState(state) {
@@ -509,6 +562,8 @@ app.post('/api/topic/:id', async (req, res) => {
 
       ImportModel.businessFieldsValid(topic);
       ImportModel.protectedMetadata(existing, topic);
+      if (existing?.privateProject || existing?.feishuGantt || topic.privateProject === true) topic.privateProject = true;
+      else delete topic.privateProject;
       const binding = topic.canboxImport;
       if (binding?.sourceUrl && Array.isArray(binding.sourceRefs) && binding.sourceRefs.length &&
           !isDeepStrictEqual(binding, existing?.canboxImport)) {
@@ -956,7 +1011,7 @@ app.get('/api/public/topics/:id', checkApiKey, async (req, res) => {
   try {
     const topicFile = path.join(TOPICS_DIR, `${req.params.id}.json`);
     const topic = await withMutationLock(async () => JSON.parse(await fs.readFile(topicFile, 'utf-8')));
-    if (Workflow.isProjectDeferred(topic)) return res.status(404).json({ error: '选题不存在' });
+    if (Workflow.isProjectDeferred(topic) || FeishuGanttProject.isPrivate(topic)) return res.status(404).json({ error: '选题不存在' });
     res.json(Workflow.publicTopic(topic));
   } catch (err) {
     if (err.code === 'ENOENT') return res.status(404).json({ error: '选题不存在' });
@@ -995,8 +1050,9 @@ process.on('uncaughtException', (error) => {
 });
 
 // ── 启动 ──
-backupStore.initialize().then(finishStSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey).then(() => {
+backupStore.initialize().then(finishStSync).then(finishFeishuGanttSync).then(migrateFromLegacy).then(migrateLegacyPublicApiKey).then(() => {
   app.listen(PORT, () => {
+    feishuGanttSync.start();
     console.log(`\n  ✨ Pocket OS v${BUILD_VERSION} 已启动`);
     console.log(`  ➜ 本地访问: http://localhost:${PORT}`);
     console.log(`  ➜ 数据目录: ${DATA_DIR}`);

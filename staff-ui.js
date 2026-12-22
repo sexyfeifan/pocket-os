@@ -73,7 +73,8 @@ globalThis.PocketStaffUI = (() => {
 
   function projectStaff(id, from = '', to = '', data = snapshot) {
     const project = assignmentsFor(data, id);
-    const binding = lookupProject(id)?.canboxImport;
+    const topic = lookupProject(id);
+    const binding = topic?.canboxImport;
     const syncedNotices = new Map(ids(binding?.syncNotices).map(notice => [notice.id, notice]));
     const { byId } = directoryIndex(data);
     const summarize = inputs => displayRoles(data).flatMap(({ key, label }) => {
@@ -108,7 +109,10 @@ globalThis.PocketStaffUI = (() => {
       if (manual.length) groups.push({ kind: 'manual', label: '手动安排', roles: manual });
       return [{ date, roles: rows, groups }];
     });
-    return { team: summarize([project.team]), days };
+    const feishuTeam = Object.entries(topic?.feishuGantt?.people || {})
+      .filter(([, people]) => people.length)
+      .map(([label, people]) => ({ role: 'feishu-' + label, label, people }));
+    return { team: summarize([project.team]), feishuTeam, days };
   }
 
   function staffRows(rows, separatePeople = false) {
@@ -135,6 +139,7 @@ globalThis.PocketStaffUI = (() => {
     return `<section id="project-staff" class="editor-section staff-project" aria-labelledby="project-staff-heading" tabindex="-1">
       <div class="editor-section__header"><h3 class="editor-section__title" id="project-staff-heading">项目实施人员</h3></div>
       <div class="editor-section__content">
+        ${project.feishuGantt ? `<p class="workflow-help">飞书甘特图 · 仅工作台可见${project.feishuGantt.location ? ' · 拍摄地 ' + esc(project.feishuGantt.location) : ''}</p>` : ''}
         <div class="staff-actions">
           <button type="button" class="editor-button" data-staff="edit-team" data-project="${esc(project.id)}">编辑项目班底</button>
         </div>
@@ -147,13 +152,15 @@ globalThis.PocketStaffUI = (() => {
   function paintProject(id) {
     const target = document.getElementById('project-staff-summary');
     if (target?.dataset.staffProject !== id || !snapshot) return;
-    const { team, days } = projectStaff(id);
+    const { team, feishuTeam, days } = projectStaff(id);
     const project = assignmentsFor(snapshot, id);
     const topic = lookupProject(id);
     const bindings = legacyBindings(id);
     const appearanceDays = new Set(appearanceDates(topic, snapshot));
     const teamHtml = team.length ? `<section class="staff-rosters" aria-labelledby="staff-team-heading">
       <h4 id="staff-team-heading">项目班底</h4>${staffRows(team)}</section>` : '';
+    const feishuHtml = feishuTeam.length ? `<section class="staff-rosters" aria-labelledby="staff-feishu-heading">
+      <h4 id="staff-feishu-heading">飞书项目人员</h4>${staffRows(feishuTeam)}</section>` : '';
     const daysHtml = days.length ? `<section class="staff-rosters" aria-labelledby="staff-dates-heading">
       <h4 id="staff-dates-heading">按日人员名单 <small>${days.length} 天</small></h4>
       <div class="staff-day-grid">${days.map(day => `<article class="staff-day" tabindex="-1" data-staff-day="${esc(day.date)}">
@@ -175,7 +182,7 @@ globalThis.PocketStaffUI = (() => {
             data-source="${esc(item.source)}" data-date="${esc(item.date)}" data-notice="${esc(item.noticeId)}">解除关联</button></div></div>`;
       }).join('')}
     </details>` : '';
-    target.innerHTML = (teamHtml || daysHtml ? teamHtml + daysHtml : '<p class="workflow-help staff-empty">还没有保存的项目人员。可编辑项目班底，或在项目日历中安排当天人员。</p>') + linked;
+    target.innerHTML = (teamHtml + feishuHtml + daysHtml || '<p class="workflow-help staff-empty">还没有保存的项目人员。可编辑项目班底，或在项目日历中安排当天人员。</p>') + linked;
   }
 
   function bindingImport(project, { date, noticeId, source }) {

@@ -120,6 +120,7 @@ function editorStepHtml(t,s) {
     <div class="node-actions">${s.skipped?'':`<button class="editor-button primary-action" onclick="toggleStepByKey('${t.id}','${key}')">${s.done?'撤回确认':'确认完成'}</button><button class="editor-button" onclick="openNodeException('${t.id}','${key}')">延期 / 暂停</button>${s.exception?`<button class="editor-button" onclick="resumeNode('${t.id}','${key}')">恢复推进</button>`:''}`}
       <button type="button" id="node-more-${key}" class="editor-button" data-node-actions-toggle aria-label="${escapeHtml(s.name)}的更多操作" aria-expanded="false" aria-controls="node-actions-${key}" onclick="toggleNodeActions(this)">更多</button>
     </div>
+    ${s.feishuLocation ? `<p class="workflow-help">飞书场次地点 · ${escapeHtml(s.feishuLocation)}</p>` : ''}
     <div id="node-actions-${key}" class="node-more-actions" hidden>
       ${movable?`<button class="editor-button" onclick="openMoveNode('${t.id}','${key}')">移动到…</button>`:role==='legacy'?`<button class="editor-button" onclick="classifyLegacyStep('${t.id}','${key}')">标记为我添加的节点</button>`:''}
       <button class="editor-button" onclick="setNodeSkipped('${t.id}','${key}')">${s.skipped?'恢复适用':'标为不适用'}</button>

@@ -8,6 +8,7 @@ const Workflow = require('./workflow');
 const ImportModel = require('./import-model');
 const NodeOrder = require('./node-order');
 const Staff = require('./staff-model');
+const FeishuGanttProject = require('./feishu-gantt-project');
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
@@ -95,7 +96,7 @@ function binding(value, label) {
 function topicsForRestore(payload) {
   record(payload, '备份');
   if (!Array.isArray(payload.topics)) invalid('备份', '缺少选题数组');
-  const seenIds = new Set(), seenSources = new Set();
+  const seenIds = new Set(), seenSources = new Set(), seenGanttRecords = new Set();
   return payload.topics.map((item, index) => {
     let label = '第 ' + (index + 1) + ' 个选题';
     record(item, label);
@@ -143,6 +144,15 @@ function topicsForRestore(payload) {
       const sourceKey = ImportModel.sourceKey(item.feishuBinding.source);
       if (seenSources.has(sourceKey)) invalid(label, '同一飞书项目存在多个绑定');
       seenSources.add(sourceKey);
+    }
+    if (item.privateProject !== undefined && typeof item.privateProject !== 'boolean') invalid(label, '工作台可见范围无效');
+    if (item.feishuGantt !== undefined) {
+      if (!FeishuGanttProject.metadataValid(item.feishuGantt)) invalid(label, '飞书甘特图绑定无效');
+      const { source, recordId } = item.feishuGantt;
+      const key = JSON.stringify([...Object.values(FeishuGanttProject.identity(source)), recordId]);
+      if (seenGanttRecords.has(key)) invalid(label, '同一飞书甘特图记录存在多个绑定');
+      seenGanttRecords.add(key);
+      topic.privateProject = true;
     }
     if (item.scheduleHistory != null) topic.scheduleHistory = array(item.scheduleHistory, label + '排期历史').map(change => {
       record(change, label + '排期历史');
