@@ -20,7 +20,7 @@ const travelKeys = new Set(['fg_stage_outbound', 'fg_stage_return', 'fg_stage_en
 // Feishu removed these node types; imports that still carry them must be dropped.
 const retiredStageKeys = new Set(['fg_stage_cooking', 'fg_stage_scout_list']);
 const isImportedShoot = key => key === 'fg_legacy_shoot' || key.startsWith('fg_scene_');
-const genericSceneTitle = /^拍摄(?:\s+\d{4}-\d{2}-\d{2}(?:\s*(?:至|~|～|—)\s*\d{4}-\d{2}-\d{2})?)?$/u;
+const genericSceneTitle = /^(?:补充)?拍摄(?:\s+\d{4}-\d{2}-\d{2}(?:\s*(?:至|~|～|—)\s*\d{4}-\d{2}-\d{2})?)?$/u;
 const sceneTitle = name => genericSceneTitle.test(name.trim()) ? '拍摄' : name;
 const dateOnly = ({ start, end }) => ({ start, end });
 

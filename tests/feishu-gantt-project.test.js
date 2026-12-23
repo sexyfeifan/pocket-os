@@ -172,12 +172,12 @@ test('retires the cooking and scout node types Feishu no longer provides', () =>
   assert.deepEqual(synced.feishuGantt.stageKeys, []);
 });
 
-test('corrects a completed main shoot from the scene table and pairs multiple scenes', () => {
+test('corrects a completed main shoot and shows 补充拍摄 scenes under the 拍摄 name', () => {
   const stored = topic();
   stored.productionSteps[0].done = true;
   const incoming = project([
     { ...firstScene, name: '拍摄 2026-12-02 至 2026-12-04' },
-    { recordId: 'recExtra', name: '拍摄 2026-12-21 至 2026-12-22',
+    { recordId: 'recExtra', name: '补充拍摄 2026-12-21 至 2026-12-22',
       start: '2026-12-21', end: '2026-12-22' }
   ]);
   const synced = merge(stored, incoming);
