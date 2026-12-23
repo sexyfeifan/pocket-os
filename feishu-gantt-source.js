@@ -23,6 +23,7 @@ const STAGES = [
   { key: 'trial', name: '试做', fields: ['试做'] },
   { key: 'rough_cut', name: '粗剪', fields: ['粗剪'] },
   { key: 'copywriting', name: '文案', fields: ['文案'] },
+  { key: 'graphic', name: '图文', fields: ['图文'] },
   { key: 'acopy', name: 'ACO', fields: ['ACO'] },
   { key: 'bcopy', name: 'BCO', fields: ['BCO'] }
 ];
@@ -33,18 +34,12 @@ const PROJECT_FIELDS = {
   探店清单: ['fld9FhmRve', 'datetime'],
   菜谱: ['fldWCLvSQv', 'datetime'], 试做: ['fld80HMDBC', 'datetime'],
   粗剪: ['fldg4AUYu7', 'datetime'], 文案: ['fldrty6guw', 'datetime'],
+  图文: ['flddloURmf', 'datetime'],
   ACO: ['fld4uqKBER', 'datetime'], BCO: ['fldDSPA5BE', 'datetime'],
   老刀出发到达时间: ['flddrS1E0U', 'datetime'], 老刀离开时间: ['fldCts7Kl1', 'datetime'],
   导演: ['fld0JWniMf', 'text'], 制片: ['fldmdtZ3N2', 'text'], 摄影: ['fldx7upMdh', 'text'],
   录音: ['fldiASypM7', 'text'], 后期: ['fldiL14NP2', 'text'], 研发: ['fldiE1Jkcm', 'text'],
   运营: ['fldWpGWZyN', 'text'], 商务: ['fldfSZPK5R', 'text']
-};
-// Fallback only: when a project has no scene rows, the master table's
-// 拍摄开始/拍摄结束 pair is still the shooting range. These two fields are
-// allowed to be absent (Muse may convert or delete them), and Feishu may
-// return either a datetime or a formula field for them.
-const OPTIONAL_PROJECT_FIELDS = {
-  拍摄开始: ['datetime', 'formula'], 拍摄结束: ['datetime', 'formula']
 };
 const SCENE_FIELDS = {
   场次名称: ['fldNBI1sq9', 'text'], 开始日期: ['fldrUBooqx', 'datetime'], 结束日期: ['fldUfNhii6', 'datetime'],
@@ -169,14 +164,12 @@ function normalizeSnapshot(projectRows, sceneRows) {
       const scenes = (scenesByProject.get(recordId) || []).sort((a, b) =>
         a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.recordId.localeCompare(b.recordId));
       const linkedSceneIds = (linkedScenesByProject.get(recordId) || []).sort();
-      const shootFallback = !linkedSceneIds.length ? dateRange(fields, '拍摄开始', '拍摄结束') : null;
       const people = Object.fromEntries(CREW.flatMap(role => {
         const names = [...new Set(textCell(fields[role], role).split(/[，,、；;｜|／/\r\n]+/u).map(name => name.trim()).filter(Boolean))];
         return names.length ? [[role, names]] : [];
       }));
       projects.push({ recordId, title, publishDate: dateCell(fields.发布, '发布'), location: textCell(fields.拍摄地, '拍摄地'),
-        stages, scenes, linkedSceneIds, appearance: dateRange(fields, '老刀出发到达时间', '老刀离开时间'), people,
-        ...(shootFallback ? { shootFallback } : {}) });
+        stages, scenes, linkedSceneIds, appearance: dateRange(fields, '老刀出发到达时间', '老刀离开时间'), people });
     } catch (error) { broken.push(withRecord(error, DEFAULT_SOURCE.projectTableName, recordId)); }
   }
   if (broken.length) {
@@ -297,15 +290,12 @@ function createSource(env = process.env, { fetchImpl = globalThis.fetch } = {}) 
     if (scenes.find(field => field.name === '所属项目').linkTableId !== DEFAULT_SOURCE.projectTableId) {
       throw problem('飞书「拍摄场次」的「所属项目」未关联到预设的项目总表');
     }
-    const fallbackFields = Object.entries(OPTIONAL_PROJECT_FIELDS)
-      .filter(([name, types]) => projects.some(field => field.name === name && types.includes(field.type)))
-      .map(([name]) => name);
-    return { source: DEFAULT_SOURCE, fields: { projects, scenes }, fallbackFields };
+    return { source: DEFAULT_SOURCE, fields: { projects, scenes } };
   }
 
   async function readSnapshot() {
     const inspection = await inspect();
-    const projectFieldNames = [...Object.keys(PROJECT_FIELDS), ...inspection.fallbackFields];
+    const projectFieldNames = Object.keys(PROJECT_FIELDS);
     const [projects, scenes] = await Promise.all([
       pages(`${tablePath(DEFAULT_SOURCE.projectTableId)}/records/search`, '读取飞书项目总表', projectFieldNames),
       pages(`${tablePath(DEFAULT_SOURCE.sceneTableId)}/records/search`, '读取飞书拍摄场次', Object.keys(SCENE_FIELDS))

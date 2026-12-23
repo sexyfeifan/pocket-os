@@ -138,15 +138,9 @@ function mergeProject(existing, project, source, id, removableScenes) {
     updateStep(steps, sceneKey(scene.recordId), sceneTitle(scene.name || '拍摄场次'),
       { start: scene.start, end: scene.end }, '#A5C7DC', true, scene.location);
   }
-  // A project without any scene rows can still have a shooting range in the
-  // master table's 拍摄开始/拍摄结束 fields. Use that only as a fallback; when
-  // scenes exist they stay authoritative and the old fields are ignored.
-  let primaryShoot;
-  if (project.shootFallback && !project.scenes.length && !project.linkedSceneIds?.length) {
-    updateStep(steps, 'shoot', '拍摄', project.shootFallback, '#A5C8E1');
-  } else {
-    primaryShoot = consolidatePrimaryShoot(next, steps, existing, retainedScenes);
-  }
+  // The scene table is the sole source for shooting dates. The old
+  // 拍摄开始/拍摄结束 master-table fields are not read or used as a fallback.
+  const primaryShoot = consolidatePrimaryShoot(next, steps, existing, retainedScenes);
   // The publish node follows Feishu only once Feishu has provided a date. A first
   // binding keeps a manual publish date the record does not provide.
   const publishManaged = project.publishDate ? true : prior ? prior.publishManaged !== false : false;

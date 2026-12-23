@@ -10,7 +10,7 @@
     ['fg_stage_scout_list', 'fg_stage_visit_list', '探点清单', '探店清单'], ['outline', '大纲'],
     ['fg_stage_recipe', '菜谱'], ['script', '脚本'], ['fg_stage_trial', 'fg_stage_cooking', '试做', '做菜'],
     ['老刀出镜'], ['shoot', 'fg_legacy_shoot', '拍摄'], ['fg_stage_rough_cut', '粗剪'],
-    ['fg_stage_copywriting', '文案'], ['acopy', 'ACO'], ['bcopy', 'BCO'], ['publish', '发布']
+    ['fg_stage_copywriting', '文案'], ['fg_stage_graphic', '图文'], ['acopy', 'ACO'], ['bcopy', 'BCO'], ['publish', '发布']
   ].flatMap((group, rank) => group.map(key => [key, rank])));
   const appearanceMilestoneRank = milestoneRanks.get('老刀出镜');
   const fixedMilestones = new Set(['script', 'shoot', 'acopy', 'bcopy', 'publish']);
