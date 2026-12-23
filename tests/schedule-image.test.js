@@ -137,7 +137,7 @@ test('PNG fits a year on one canvas and prints exact event dates under coarser c
   assert(bars[0].width >= 2);
 });
 
-test('PNG bars cover exactly one date width per day on the compact weekly axis', async () => {
+test('PNG bars cover exactly one date width per day on the daily axis', async () => {
   const { bars } = await renderToRecordingCanvas({
     start: '2026-11-02', end: '2027-02-01',
     topics: [{ id: 'a', title: '宽度核对' }],
@@ -148,11 +148,24 @@ test('PNG bars cover exactly one date width per day on the compact weekly axis',
     ]
   });
   const dayWidth = canvas.dateAxis('2026-11-02', '2027-02-01').dayWidth;
+  assert.equal(dayWidth, 38);
   const byColor = new Map(bars.map(bar => [bar.color, bar]));
   for (const [color, days] of [['#111111', 1], ['#222222', 2], ['#333333', 9]]) {
     assert.ok(Math.abs(byColor.get(color).width - days * dayWidth) < 1e-9, `${days} 天`);
   }
   assert.ok(Math.abs(byColor.get('#222222').x - byColor.get('#111111').x - 6 * dayWidth) < 1e-9);
+});
+
+test('longer ranges still switch to weekly columns and a two-week bar stays two weeks wide', async () => {
+  const axis = canvas.dateAxis('2026-01-01', '2026-07-19');
+  assert.equal(axis.dayWidth, 8.6);
+  assert.equal(axis.columns[1].length, 7);
+  const { bars } = await renderToRecordingCanvas({
+    start: '2026-01-01', end: '2026-07-19',
+    topics: [{ id: 'a', title: '周粒度' }],
+    events: [{ topicId: 'a', name: '两周', start: '2026-03-02', end: '2026-03-15', color: '#444444' }]
+  });
+  assert.ok(Math.abs(bars.find(bar => bar.color === '#444444').width - 14 * 8.6) < 1e-9);
 });
 
 test('invalid or reversed dates are rejected before generating a canvas', async () => {

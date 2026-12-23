@@ -39,7 +39,10 @@
     const count = dateNumber(end) - dateNumber(start) + 1;
     if (count < 1) throw new Error('结束日期不能早于开始日期。');
 
-    if (count <= 90) return { count, dayWidth: 38, columns: Array.from({ length: count }, (_, index) => {
+    // Up to four months (120 days) keep one column per day. The default
+    // current-project export is 92 days; it must not silently switch to
+    // seven-day columns and make a one-day bar look like a week-column unit.
+    if (count <= 120) return { count, dayWidth: 38, columns: Array.from({ length: count }, (_, index) => {
       const date = Schedule.addDays(start, index);
       const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
       return { offset: index, length: 1, label: date.slice(5).replace('-', '/'), sublabel: Schedule.weekdayLabel(date),
