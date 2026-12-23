@@ -17,8 +17,10 @@
   function layout(events, start, count, cell, labelWidth = 220) {
     const lanes = [], end = add(start,count-1);
     const blocks = events.filter(e=>e.start<=end&&e.end>=start).sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end)).map(e=>{
-      const left = Math.max(0, number(e.start)-number(start))*cell + 2;
-      const width = (Math.min(count-1,number(e.end)-number(start))-Math.max(0,number(e.start)-number(start))+1)*cell-4;
+      // The bar is the date range itself: one day is exactly one date cell
+      // wide, with no fixed inset that would make short nodes look shorter.
+      const left = Math.max(0, number(e.start)-number(start))*cell;
+      const width = (Math.min(count-1,number(e.end)-number(start))-Math.max(0,number(e.start)-number(start))+1)*cell;
       let lane=lanes.findIndex(right=>right+10<=left);if(lane<0)lane=lanes.length;
       lanes[lane]=left+Math.max(width,labelWidth);
       return {...e,left,width,labelWidth,lane,clippedStart:e.start<start,clippedEnd:e.end>end};

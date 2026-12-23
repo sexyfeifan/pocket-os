@@ -63,7 +63,7 @@ test('只有手动待反馈或调整中才进入该面板，日期逾期单独�
 test('短节点完整标签单独占位，实际色条仍严格为单日或含首尾的天数',()=>{
   const events=[{name:'很长的客户确认节点',start:'2026-09-01',end:'2026-09-01'},{name:'精剪',start:'2026-09-02',end:'2026-09-03'}];
   const before=JSON.stringify(events),out=T.layout(events,'2026-09-01',14,72);
-  assert.equal(out.blocks[0].width,68);assert.equal(out.blocks[1].width,140);
+  assert.equal(out.blocks[0].width,72);assert.equal(out.blocks[1].width,144);
   assert.equal(out.blocks[0].labelWidth,220);assert.equal(out.lanes,2);
   assert.equal(JSON.stringify(events),before);
   assert.equal(T.layout(events,'2026-09-01',14,72,150).blocks[0].labelWidth,150);
@@ -71,8 +71,8 @@ test('短节点完整标签单独占位，实际色条仍严格为单日或含�
 test('窗口裁剪、拍摄段间隔和跨年视野不改变原日期',()=>{
   const events=[{start:'2026-12-28',end:'2027-01-02'},{start:'2027-01-08',end:'2027-01-08'}];
   const out=T.layout(events,'2027-01-01',14,72);
-  assert.equal(out.blocks[0].clippedStart,true);assert.equal(out.blocks[0].width,140);
-  assert.equal(out.blocks[1].left,506);
+  assert.equal(out.blocks[0].clippedStart,true);assert.equal(out.blocks[0].width,144);
+  assert.equal(out.blocks[1].left,504);
   assert.deepEqual(T.bounds(events),{first:'2026-12-28',last:'2027-01-08'});
   assert.equal(T.add('2027-01-01',-1),'2026-12-31');
 });
