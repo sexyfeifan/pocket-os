@@ -86,12 +86,27 @@ const securityPolicy = [
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com",
-  "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com",
+  // No eval and no third-party script origin: the stylesheet engine ships with the app.
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "connect-src 'self'"
 ].join('; ');
+
+// The reverse proxy rewrites X-Forwarded-For with the real client address, so the
+// first entry identifies the client and is not a value the client can choose.
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const first = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '';
+  return first || req.socket.remoteAddress || 'unknown';
+}
+
+// HSTS only travels over HTTPS, so the plain-HTTP port on the LAN stays unaffected.
+function isSecureRequest(req) {
+  return Boolean(req.secure)
+    || req.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase() === 'https';
+}
 
 // Common browser protections apply to both credential domains.
 app.use((req, res, next) => {
@@ -99,6 +114,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
+  if (isSecureRequest(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   if (!['GET','HEAD','OPTIONS'].includes(req.method) && !allowsWriteOrigin(req))
     return res.status(403).json({ error: '不接受跨站修改请求' });
@@ -108,7 +124,9 @@ function rateLimit(req, res, next) {
   // The Agent router already limits both failure attempts and valid Token requests.
   if (/^\/agent\/v1(?:\/|$)/i.test(req.path)) return next();
   const now = Date.now();
-  const ip = req.socket.remoteAddress || 'unknown';
+  // Behind the reverse proxy every client shares one socket address, so the
+  // quota has to follow the real client instead of the shared connection.
+  const ip = clientIp(req);
   let entry = apiRequestCounts.get(ip);
   if (!entry || entry.resetAt <= now) {
     if (!entry && apiRequestCounts.size >= 10000) {
@@ -149,7 +167,9 @@ app.use((req, res, next) => {
   if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Bearer 凭证不能访问此接口' });
   const isRead = ['GET','HEAD'].includes(req.method);
   const isPublicApi = /^\/api\/public\/(?:topics(?:\/[^/]+)?|calendar)\/?$/i.test(req.path);
-  if (isRead && isPublicApi && (req.get('x-api-key') !== undefined || req.query.key !== undefined)) return next();
+  // The public API only accepts the key in a header. A key in the query string ends
+  // up in proxy logs, browser history and referrers.
+  if (isRead && isPublicApi && req.get('x-api-key') !== undefined) return next();
   const isViewPath = isRead && viewPaths.has(req.path);
   if (PUBLIC_VIEW_ENABLED && isViewPath) { req.accessRole = 'viewer'; return next(); }
   if (!ACCESS_PASSWORD) {
@@ -230,6 +250,7 @@ platformIcons.forEach(icon => {
 app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dirname, 'apple-touch-icon.png')));
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'favicon.ico')));
 app.get('/html2canvas.min.js', (req, res) => res.sendFile(path.join(__dirname, 'html2canvas.min.js')));
+app.get('/vendor/tailwind-play.min.js', (req, res) => res.sendFile(path.join(__dirname, 'vendor', 'tailwind-play.min.js')));
 app.get('/schedule.js', (req, res) => res.sendFile(path.join(__dirname, 'schedule.js')));
 
 // ── 初始化目录结构 ──
@@ -953,7 +974,7 @@ app.post('/api/log', async (req, res) => {
       return res.status(400).json({ error: '日志时间无效' });
     }
     entry.timestamp = new Date(timestamp).toISOString();
-    entry.ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+    entry.ip = clientIp(req);
     const ua = typeof entry.userAgent === 'string' ? entry.userAgent : '';
     const browser = ua.match(/(Chrome|Firefox|Safari|Edge|Opera)\/?[\d.]+/i)?.[0] || ua.match(/(Mozilla\/[\d.]+)/)?.[0] || '未知';
     const os = ua.match(/(Mac OS X|Windows|Linux|Android|iOS)[^;)]*/i)?.[0] || ua.match(/\(([^)]+)\)/)?.[1] || '未知';
@@ -1105,7 +1126,7 @@ async function migrateLegacyPublicApiKey() {
 }
 async function checkApiKey(req, res, next) {
   try {
-    const key = req.get('x-api-key') ?? req.query.key ?? '';
+    const key = req.get('x-api-key') ?? '';
     const digest = await readPublicKeyDigest();
     if (!digest) return res.status(403).json({ error: 'API Key 未设置，请在 Pocket OS 设置中生成' });
     if (typeof key !== 'string' || !crypto.timingSafeEqual(Buffer.from(publicKeyDigest(key), 'hex'), Buffer.from(digest, 'hex'))) {

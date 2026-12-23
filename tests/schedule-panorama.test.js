@@ -82,6 +82,24 @@ test('continuous PNG can show a year without losing the last day and keeps edge 
   assert(width <= 8192);
 });
 
+test('continuous PNG never turns a date note into a lane label or a bar', async () => {
+  const { labels, bars } = await recordRender({
+    start: '2026-12-01', end: '2026-12-14',
+    topics: [{ id: 'a', title: '含日期说明的项目' }],
+    events: [
+      { topicId: 'a', name: '大纲', start: '2026-12-03', end: '2026-12-03', color: '#E7CB76' },
+      { topicId: 'a', name: '备注 · 菜谱', start: '2026-12-03', end: '2026-12-03', note: true },
+      { topicId: 'a', name: '现场提醒', start: '2026-12-09', end: '2026-12-09', note: true }
+    ]
+  });
+  const text = labels.map(label => label.value).join('|');
+  assert(!text.includes('备注'), text);
+  assert(!text.includes('菜谱'), text);
+  assert(!text.includes('现场提醒'), text);
+  assert(text.includes('大纲'));
+  assert.equal(bars.length, 1);
+});
+
 test('continuous PNG uses a denser date grid for many overlapping project rows without dropping events', async () => {
   const topics = Array.from({ length: 36 }, (_, index) => ({ id: String(index), title: `项目 ${index + 1}` }));
   const events = topics.flatMap(topic => ['脚本', '内景', '外景'].map(name => ({

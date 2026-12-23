@@ -142,6 +142,26 @@ test('没有符合筛选的公开项目时，月历和手机周历仍显示日�
   assert.equal(client.element('export-current-view').hidden, true);
 });
 
+test('日期备注只作为日期标注，不会被画成制作节点或节点色条', async () => {
+  const topic = { ...fixture('带日期说明的项目'), notes: { '2026-12-31': '现场提醒' } };
+
+  const calendar = viewer([{ topics: [topic] }], { initialPrefs: { view: 'calendar', 'calendar-mode': 'month' } });
+  await settle();
+  const calendarHtml = calendar.element('content').innerHTML;
+  assert.equal(markers(calendarHtml, 'day-note').length, 1);
+  assert.match(calendarHtml, /现场提醒/);
+  // 只有真实的「拍摄」节点占一个色块，备注不占节点位。
+  assert.equal(markers(calendarHtml, 'event').length, 1);
+
+  const timeline = viewer([{ topics: [topic] }], { pathname: '/', initialPrefs: { view: 'panorama' } });
+  await settle();
+  const timelineHtml = timeline.panorama.innerHTML;
+  assert.equal(markers(timelineHtml, 'time-note').length, 1);
+  assert.match(timelineHtml, /现场提醒/);
+  // 备注没有自己的色条，整个项目只有「拍摄」一根色条。
+  assert.equal(markers(timelineHtml, 'time-bar').length, 1);
+});
+
 test('项目卡片默认显示归档，完成筛选按视图保存并可重置', async () => {
   const archived = { ...fixture('以前的项目'), id: 'archived', completed: true };
   const client = viewer([{ topics: [fixture('在做项目'), archived] }], { initialPrefs: { view: 'cards', completed: false } });

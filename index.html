@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <title>Pocket OS — 智能自媒体操作系统</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/vendor/tailwind-play.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -27,8 +27,10 @@
       }
     }
   </script>
+  <!-- The webfont is optional: load it without blocking the first paint. -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" onload="this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"></noscript>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
     * { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     body { background: #FAF7F2; color: #4A3C31; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }

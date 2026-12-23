@@ -22,10 +22,17 @@
     background: '#FAF7F2', paper: '#FFFFFF', alternate: '#FDFBF8', project: '#F8F3EA',
     header: '#F0E8DB', weekend: '#F3EEE8', line: '#E6DED4', monthLine: '#BBA896',
     ink: '#382F27', muted: '#65584C', publishBackground: '#392B21',
-    publishLabel: '#E6D6C0', publishValue: '#FFE197', note: '#DFBD6A', fallback: '#A3BCC5'
+    publishLabel: '#E6D6C0', publishValue: '#FFE197', fallback: '#A3BCC5'
   };
 
   const dateNumber = date => Date.parse(date + 'T00:00:00Z') / millisecondsPerDay;
+
+  // Every exported layout draws production nodes only. A note is not a node, so it
+  // never becomes its own row and never gets a bar of its own; otherwise a note
+  // duplicates the node of the same day and the extra bar reads as a wrong bar.
+  function productionNodes(events) {
+    return (events || []).filter(event => event && !event.note);
+  }
 
   function dateAxis(start, end) {
     if (!Schedule.validDate(start) || !Schedule.validDate(end)) throw new Error('请选择有效的开始和结束日期。');
@@ -124,12 +131,13 @@
   }
 
   function eventRows(ctx, events, start, end) {
-    const scheduled = events.filter(event => !event.undated && Schedule.validDate(event.start) && Schedule.validDate(event.end)
+    const nodes = productionNodes(events);
+    const scheduled = nodes.filter(event => !event.undated && Schedule.validDate(event.start) && Schedule.validDate(event.end)
         && event.start <= event.end && event.start <= end && event.end >= start)
       .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-    const unscheduled = events.filter(event => event.undated);
+    const unscheduled = nodes.filter(event => event.undated);
     return [...scheduled, ...unscheduled].map(event => {
-      const name = event.note ? `备注 · ${event.name}` : event.name;
+      const name = event.name;
       const labelLines = wrap(ctx, name || '制作节点', nodeWidth - 24, fonts.label);
       const metaLines = wrap(ctx, eventDetails(event), nodeWidth - 24, fonts.small);
       const row = { event, labelLines, metaLines, height: 14 + labelLines.length * 17 + metaLines.length * 14 };
@@ -200,8 +208,7 @@
     const width = Math.max(2, end - start - inset * 2);
     const x = Math.max(timelineX, Math.min(right - width, (start + end - width) / 2));
     const y = top + Math.floor(row.height / 2);
-    const color = event.note ? colors.note
-      : /^(#[\da-f]{3}|#[\da-f]{6})$/i.test(event.color) ? event.color : colors.fallback;
+    const color = /^(#[\da-f]{3}|#[\da-f]{6})$/i.test(event.color) ? event.color : colors.fallback;
     rounded(ctx, color, x, y - 5, width, 10, Math.min(4, width / 2));
     if (row.continuesBefore) continuation(ctx, x + 3, y, 1);
     if (row.continuesAfter) continuation(ctx, x + width - 3, y, -1);
@@ -317,6 +324,7 @@
     render,
     canvas: {
       dateAxis, wrap, fill, text, drawLines, rounded, drawPublishBadge, continuation, eventDetails, fonts, colors,
+      productionNodes,
       projectWidth, projectPadding, projectLineHeight, margin, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight
     }
   };

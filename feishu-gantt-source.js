@@ -126,6 +126,9 @@ function normalizeSnapshot(projectRows, sceneRows) {
   const scenesByProject = new Map();
   const linkedScenesByProject = new Map();
   let blankProjects = 0, unlinkedScenes = 0, undatedScenes = 0;
+  // A broken record must not be applied half-way, but the reader deserves every
+  // broken record at once instead of one per round trip.
+  const broken = [];
   for (const [recordId, fields] of rawScenes) {
     try {
       const linked = linkedRecordIds(fields.所属项目);
@@ -143,7 +146,7 @@ function normalizeSnapshot(projectRows, sceneRows) {
         if (!scenesByProject.has(id)) scenesByProject.set(id, []);
         scenesByProject.get(id).push({ recordId, name: (textCell(fields.场次名称, '场次名称') || '拍摄场次').slice(0, 200), ...range });
       }
-    } catch (error) { throw withRecord(error, DEFAULT_SOURCE.sceneTableName, recordId); }
+    } catch (error) { broken.push(withRecord(error, DEFAULT_SOURCE.sceneTableName, recordId)); }
   }
 
   const projects = [];
@@ -172,7 +175,11 @@ function normalizeSnapshot(projectRows, sceneRows) {
       }));
       projects.push({ recordId, title, publishDate: dateCell(fields.发布, '发布'), location: textCell(fields.拍摄地, '拍摄地'),
         stages, scenes, linkedSceneIds, appearance: dateRange(fields, '老刀出发到达时间', '老刀离开时间'), people });
-    } catch (error) { throw withRecord(error, DEFAULT_SOURCE.projectTableName, recordId); }
+    } catch (error) { broken.push(withRecord(error, DEFAULT_SOURCE.projectTableName, recordId)); }
+  }
+  if (broken.length) {
+    const detail = broken.map(error => '· ' + error.message).join('\n');
+    throw problem(`飞书有 ${broken.length} 条记录无法读取，本次未做任何修改：\n${detail}`, broken[0].status);
   }
   const warnings = [];
   if (blankProjects) warnings.push(`${blankProjects} 条项目记录没有项目名，已跳过`);

@@ -171,3 +171,31 @@ footer{padding-bottom:60px}
   background-color: var(--staff-dot);
 }
 .timeline-staff-project.timeline-staff-project { width: 100%; padding: 0; border: 0; background: transparent; text-align: start; }
+
+/* ===== 日期备注：日期标注，不是制作节点 ===== */
+.day-note {
+  margin: 4px 0 0;
+  padding: 2px 5px;
+  border: 1px solid #f0e6d0;
+  border-radius: 4px;
+  background: #fff3cd;
+  color: #7b6b5a;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week-agenda .day-note { margin: 5px 0 0; }
+.time-item.time-note {
+  padding: 1px 4px;
+  border: 1px solid #f0e6d0;
+  border-radius: 3px;
+  background: #fff3cd;
+  color: #7b6b5a;
+  font-size: 11px;
+  line-height: 16px;
+  overflow: hidden;
+}
+.time-note-label { position: static; color: inherit; font-size: 11px; }
+.time-note-label .time-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -86,13 +86,15 @@ test('complete PNG keeps undated and skipped nodes with text but no timeline bar
   for (const date of ['2026-12-04 至 2026-12-05', '2026-12-20 至 2026-12-21']) {
     assert(text.join('').includes(`${date} · 已确认完成`), date);
   }
-  for (const label of ['备注 · 发布前提醒', '大纲', '未排期', '跳过节点', '不适用', '审片', '未排期 · 等待反馈']) {
+  for (const label of ['大纲', '未排期', '跳过节点', '不适用', '审片', '未排期 · 等待反馈']) {
     assert(text.includes(label), label);
   }
+  // A note is not a node: it gets neither a row nor a bar of its own.
+  assert(!text.some(label => label.includes('发布前提醒')), text.join(''));
   assert.equal(text.filter(label => label === '拍摄').length, 2);
   assert(!text.includes('所选日期内暂无安排'));
   assert(!text.includes('未排期 · 未设置日期'));
-  assert.equal(bars.length, 3);
+  assert.equal(bars.length, 2);
   const pending = labels.find(label => label.value === '未排期 · 等待反馈');
   assert(pending.y > rowDividers[0] && pending.y + 12 < rowDividers[1]);
 });
@@ -138,4 +140,23 @@ test('PNG fits a year on one canvas and prints exact event dates under coarser c
 test('invalid or reversed dates are rejected before generating a canvas', async () => {
   await assert.rejects(render({ start: '2026-02-31', end: '2026-03-03' }), /有效的开始和结束日期/);
   await assert.rejects(render({ start: '2027-01-01', end: '2026-12-31' }), /不能早于/);
+});
+
+test('PNG never turns a date note into a node row or a timeline bar', async () => {
+  const { text, bars } = await renderToRecordingCanvas({
+    start: '2026-12-01', end: '2026-12-14',
+    topics: [{ id: 'a', title: '含日期说明的项目' }],
+    events: [
+      { topicId: 'a', key: 'outline', name: '大纲', start: '2026-12-03', end: '2026-12-03', color: '#E7CB76' },
+      { topicId: 'a', key: 'note', name: '备注 · 菜谱', start: '2026-12-03', end: '2026-12-03', note: true },
+      { topicId: 'a', key: 'note', name: '现场提醒', start: '2026-12-09', end: '2026-12-09', note: true }
+    ]
+  });
+  const printed = text.join('');
+  assert(!printed.includes('备注'), printed);
+  assert(!printed.includes('菜谱'), printed);
+  assert(!printed.includes('现场提醒'), printed);
+  assert(text.includes('大纲'));
+  // Only the real node keeps a bar, so a note can never double up on its own day.
+  assert.equal(bars.length, 1);
 });

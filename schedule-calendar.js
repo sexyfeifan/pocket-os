@@ -161,8 +161,8 @@
     text(ctx, '今天', x + 110, y, fonts.small, colors.muted);
   }
 
-  function eventColor(value, note, colors) {
-    const color = /^#[0-9a-f]{6}$/i.test(value) ? value : note ? colors.note : colors.fallback;
+  function eventColor(value, colors) {
+    const color = /^#[0-9a-f]{6}$/i.test(value) ? value : colors.fallback;
     const tint = [1, 3, 5].map(index => Math.round(0.23 * parseInt(color.slice(index, index + 2), 16) + 0.77 * 255));
     return 'rgb(' + tint.join(',') + ')';
   }
@@ -196,10 +196,10 @@
     const byId = new Map(topics.map(topic => [topic.id, topic]));
     const scheduled = [];
     const undated = [];
-    for (const event of events) {
+    for (const event of helpers.productionNodes(events)) {
       const topic = byId.get(event.topicId);
       if (!topic) continue;
-      const name = (summary ? '' : topic.title + ' · ') + (event.note ? '备注 · ' : '') + (event.name || '制作节点');
+      const name = (summary ? '' : topic.title + ' · ') + (event.name || '制作节点');
       const { colors } = helpers;
       if (event.undated) {
         undated.push(...cardParts(ctx, name, helpers.eventDetails(event), gridWidth - 14, colors.alternate, helpers, lineHeight));
@@ -207,7 +207,7 @@
       }
       if (!Schedule.validDate(event.start) || !Schedule.validDate(event.end) || event.start > event.end || event.start > end || event.end < start) continue;
       const status = [event.original ? '原计划' : '', event.statusLabel].filter(Boolean).join(' · ');
-      const items = cardParts(ctx, name, status, dayWidth - 14, eventColor(event.color, event.note, colors), helpers, lineHeight);
+      const items = cardParts(ctx, name, status, dayWidth - 14, eventColor(event.color, colors), helpers, lineHeight);
       scheduled.push({ from: Timeline.number(event.start), to: Timeline.number(event.end), items });
     }
     scheduled.sort((a, b) => a.from - b.from);

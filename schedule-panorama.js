@@ -22,6 +22,7 @@
     const blocks = [];
 
     for (const event of events) {
+      if (event.note) continue;
       if (event.undated || !Schedule.validDate(event.start) || !Schedule.validDate(event.end)
         || event.start > event.end || event.start > end || event.end < start) continue;
 
@@ -30,7 +31,7 @@
       const barInset = Math.min(3, (endOffset - startOffset) * axis.dayWidth / 5);
       const barWidth = Math.max(2, (endOffset - startOffset) * axis.dayWidth - 2 * barInset);
       const barX = Math.min(timelineWidth - barWidth, startOffset * axis.dayWidth + barInset);
-      const name = event.note ? `备注 · ${event.name}` : event.name || '制作节点';
+      const name = event.name || '制作节点';
       const labels = wrap(ctx, name, labelWidth, fonts.label);
       const dates = event.start === event.end ? event.start : `${event.start} 至 ${event.end}`;
       const details = wrap(ctx, (event.original ? '原计划 ' : '') + dates, labelWidth, fonts.small);
@@ -97,7 +98,7 @@
     const { topics, events, start, end, personnel } = input;
     const { wrap, eventDetails, fonts, projectWidth, projectPadding, projectLineHeight, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight } = helpers;
     const grouped = new Map(topics.map(topic => [topic.id, []]));
-    for (const event of events) grouped.get(event.topicId)?.push(event);
+    for (const event of helpers.productionNodes(events)) grouped.get(event.topicId)?.push(event);
 
     return topics.map(topic => {
       const topicEvents = grouped.get(topic.id);
@@ -174,8 +175,7 @@
         drawLines(ctx, details, x, detailTop + statuses.length * detailsLineHeight, fonts.small, colors.muted, detailsLineHeight);
         const barX = gridX + block.barX;
         const barY = laneTop + block.height - barHeight;
-        const barColor = event.note ? colors.note
-          : /^(#[\da-f]{3}|#[\da-f]{6})$/i.test(event.color) ? event.color : colors.fallback;
+        const barColor = /^(#[\da-f]{3}|#[\da-f]{6})$/i.test(event.color) ? event.color : colors.fallback;
         rounded(ctx, barColor, barX, barY, barWidth, barHeight, Math.min(4, barWidth / 2));
         if (event.start < start) continuation(ctx, barX + 3, barY + barHeight / 2, 1);
         if (event.end > end) continuation(ctx, barX + barWidth - 3, barY + barHeight / 2, -1);

@@ -103,7 +103,7 @@ test('开放 API Key 可独立读取允许公开的字段，管理、写入和�
   assert.equal(list.status, 200);
   assert((await list.json()).topics.some(topic => topic.id === project.id));
   const url = '/api/public/topics/' + project.id;
-  const detail = await request(url + '?key=' + encodeURIComponent(apiKey), { editor: false });
+  const detail = await request(url, keyed);
   assert.equal(detail.status, 200);
   const data = await detail.json();
   assert.equal(data.title, project.title);
@@ -118,6 +118,8 @@ test('开放 API Key 可独立读取允许公开的字段，管理、写入和�
   assert.equal((await request('/api/public/calendar?from=invalid', keyed)).status, 400);
   assert.equal((await request(url, { ...keyed, method: 'HEAD' })).status, 200);
   assert.equal((await request(url, { editor: false })).status, 401);
+  // A key in the query string is refused: it would end up in proxy logs and history.
+  assert.equal((await request(url + '?key=' + encodeURIComponent(apiKey), { editor: false })).status, 401);
   assert.equal((await request(url, { editor: false, headers: { 'x-api-key': 'incorrect' } })).status, 401);
   for (const route of ['/view', '/api/view/data', '/api/data', '/api/staff', '/api/export', '/api/settings/apikey']) {
     assert.equal((await request(route, keyed)).status, 401, route);

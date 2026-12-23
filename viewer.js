@@ -111,13 +111,17 @@
     const help = appearances.size ? `<div class="timeline-hints">${instructions}${appearanceLegend}</div>` : instructions;
     if (week && innerWidth <= 640) return `${help}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
       const day=S.addDays(start,i),rows=events.filter(e=>e.start<=day&&e.end>=day);
+      // A date note annotates that day; it is never drawn as a production node.
+      const nodes=rows.filter(e=>!e.note),notes=rows.filter(e=>e.note);
       const dayLabel = `${day} · ${S.weekdayLabel(day)}${day===today()?' · 今天':''}`;
-      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${rows.length?rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}</section>`;
+      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${nodes.length?nodes.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}${notes.map(e=>`<p class="day-note" title="${esc(e.title+' · '+e.name)}">${esc(e.title)} · ${esc(e.name)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
     return `${help}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
+      // A date note annotates that day; it is never drawn as a production node.
+      const nodes = rows.filter(e => !e.note), notes = rows.filter(e => e.note);
       const dayLabel = `${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}`;
-      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${rows.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${rows.length>4 ? `<button class="event" data-day="${day}">另有 ${rows.length-4} 项，展开全部</button>` : ''}</div>`;
+      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${nodes.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${nodes.length>4 ? `<button class="event" data-day="${day}">另有 ${nodes.length-4} 项，展开全部</button>` : ''}${notes.map(e => `<div class="day-note" title="${esc(e.title+' · '+e.name)}">${esc(e.name)}</div>`).join('')}</div>`;
     }).join('')}</div></div>`;
   }
   function timelinePanel(items, key, single = false) {
@@ -228,7 +232,7 @@
         : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
-      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px"><span class="time-title">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}</span>${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
+      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>e.note?`<button type="button" class="time-item time-note" data-lane="${e.lane}" data-topic="${esc(e.topicId)}" title="${esc(e.title+' · '+e.name)}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label time-note-label" style="width:${e.labelWidth}px"><span class="time-title">${esc(e.name)}</span></span></button>`:`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px"><span class="time-title">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}</span>${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
     }).join('')}</div>`;
     // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
@@ -236,7 +240,7 @@
       const markerCenters = [...track.querySelectorAll('.timeline-appearance-marker')].map(marker => parseFloat(marker.style.left)).sort((a,b)=>a-b);
       blocks.forEach(b=>{
         const i=Number(b.dataset.lane);
-        if (i === 0 && markerCenters.length) fitTimelineTitle(b, markerCenters);
+        if (i === 0 && markerCenters.length && !b.classList.contains('time-note')) fitTimelineTitle(b, markerCenters);
         heights[i]=Math.max(heights[i]||0,b.offsetHeight+14);
       });
       const offsets=[];let height=timelineLaneTop;heights.forEach((h,i)=>{offsets[i]=height;height+=h;});
@@ -355,8 +359,10 @@
       const rows=W.events(items,detail.id,detail.id,true);
       const appearances = items.filter(topic => appearanceDates(topic).includes(detail.id));
       const appearanceRows = appearances.map(topic => `<button class="attention-row" data-topic="${esc(topic.id)}"><span class="timeline-appearance-dot" aria-hidden="true"></span> ${esc(topic.title)} · 老刀出镜</button>`).join('');
-      const eventRows = rows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${esc(e.title)} · ${esc(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
-      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${appearanceRows || eventRows ? appearanceRows + eventRows : '<p class="empty">当天暂无安排</p>'}`;
+      const nodeRows = rows.filter(e=>!e.note),noteRows = rows.filter(e=>e.note);
+      const eventRows = nodeRows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${esc(e.title)} · ${esc(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
+      const noteHtml = noteRows.length?`<section><h3>日期备注</h3>${noteRows.map(e=>`<p class="day-note">${esc(e.title)} · ${esc(e.name)}</p>`).join('')}</section>`:'';
+      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${appearanceRows || eventRows || noteRows.length ? appearanceRows + eventRows + noteHtml : '<p class="empty">当天暂无安排</p>'}`;
     }
     mountTimelines($('detail-content'));
     $('detail').scrollTop=y;

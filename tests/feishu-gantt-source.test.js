@@ -87,6 +87,20 @@ test('caps long names and names the offending record', () => {
   })]), /记录 recScene.*不可读取/);
 });
 
+test('一次列出所有无法读取的记录，并且不改动任何排期', () => {
+  let failure;
+  try {
+    normalizeSnapshot([
+      row('recBadOne', { 项目名: '坏日期一', 拍摄开始: '2027-02-30' }),
+      row('recBadTwo', { 项目名: '坏日期二', 拍摄开始: '2027-13-01' })
+    ], []);
+  } catch (error) { failure = error; }
+  assert(failure, '应当报告无法读取的记录');
+  assert.match(failure.message, /2 条记录无法读取/);
+  assert.match(failure.message, /记录 recBadOne/);
+  assert.match(failure.message, /记录 recBadTwo/);
+});
+
 test('validates real schema metadata and uses Feishu read endpoints with complete paginated data', async () => {
   const calls = [];
   const source = createSource(env, { fetchImpl: async (url, options) => {

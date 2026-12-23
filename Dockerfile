@@ -22,6 +22,7 @@ COPY feishu-gantt-source.js feishu-gantt-project.js feishu-gantt-sync.js feishu-
 COPY feishu-gantt-ui.js feishu-gantt-ui.css ./
 COPY icon-192.png icon-512.png apple-touch-icon.png favicon.ico ./
 COPY icons ./icons
+COPY vendor ./vendor
 COPY tests ./tests
 RUN npm run check
 RUN mkdir -p /app/data/topics

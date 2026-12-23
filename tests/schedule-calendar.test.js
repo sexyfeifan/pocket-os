@@ -46,7 +46,7 @@ test('calendar shortcuts use Monday-based weeks and actual month boundaries', ()
   assert.equal(periodBounds('2027-02-29', 'month'), null);
 });
 
-test('month PNG draws selected dates once across years and preserves separated shoots, status, notes and unscheduled nodes', async () => {
+test('month PNG draws selected dates once across years and preserves separated shoots, status and unscheduled nodes', async () => {
   const pages = await record({
     start: '2026-12-30', end: '2027-01-04', mode: 'month', topics: [topic],
     events: [
@@ -63,7 +63,9 @@ test('month PNG draws selected dates once across years and preserves separated s
   assert.equal(pages.length, 1);
   const labels = labelsOf(pages);
   for (const date of ['12/30', '12/31', '01/01', '01/02', '01/03', '01/04']) assert.equal(labels.filter(value => value === date).length, 1, date);
-  for (const expected of ['2026 年 12 月', '2027 年 1 月', '周一', '周日', '制作项目 · 备注 · 现场提醒', '制作项目 · 等待大纲', '未排期节点', '未排期', '不适用']) assert(labels.includes(expected), expected);
+  for (const expected of ['2026 年 12 月', '2027 年 1 月', '周一', '周日', '制作项目 · 等待大纲', '未排期节点', '未排期', '不适用']) assert(labels.includes(expected), expected);
+  // A date note is not a card of its own in any exported calendar.
+  assert(!labels.some(value => value.includes('现场提醒')), labels.join('|'));
   assert.equal(labels.filter(value => value === '制作项目 · 拍摄').length, 2);
   assert.equal(labels.filter(value => value === '制作项目 · 跨年并行').length, 2);
   assert.equal(labels.filter(value => value === '原计划 · 等待反馈').length, 2);
