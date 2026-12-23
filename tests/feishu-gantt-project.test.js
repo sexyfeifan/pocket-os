@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { mergeProject } = require('../feishu-gantt-project');
+const { mergeProject, unmanagedShootSteps } = require('../feishu-gantt-project');
 const { DEFAULT_SOURCE } = require('../feishu-gantt-source');
 const Schedule = require('../schedule');
 const NodeOrder = require('../node-order');
@@ -43,12 +43,12 @@ test('consolidates an identical Feishu scene into the existing confirmed ST shoo
   assert.deepEqual(merge(synced), synced);
 });
 
-test('uses updated ST dates for a confirmed shoot even when Feishu still shows the previous dates', () => {
+test('uses the Feishu scene date for a confirmed shoot even when Pocket has a different ST date', () => {
   const stored = topic(revisedDate);
   stored.canboxImport = { syncNotices: [{ id: 'st-rescheduled', status: 'confirmed', date: revisedDate.start, stepKey: 'shoot' }] };
   const synced = merge(stored);
 
-  assert.deepEqual(timeline(synced), [['shoot', '拍摄', [revisedDate]]]);
+  assert.deepEqual(timeline(synced), [['shoot', '拍摄', [shootDate]]]);
   assert.deepEqual(synced.canboxImport, stored.canboxImport);
   assert.deepEqual(synced.feishuGantt.sceneIds, [firstScene.recordId]);
 });
@@ -157,4 +157,51 @@ test('keeps a manual publish date until Feishu provides one', () => {
   const legacyCleared = merge(legacy);
   assert.deepEqual(timeline(legacyCleared).find(([key]) => key === 'publish'), ['publish', '发布', []]);
   assert.equal(legacyCleared.publishDate, '');
+});
+
+test('retires the cooking and scout node types Feishu no longer provides', () => {
+  const stored = merge(topic(), project([]));
+  stored.productionSteps.push(
+    { key: 'fg_stage_cooking', name: '做菜', startDate: '2026-12-07', endDate: '2026-12-09' },
+    { key: 'fg_stage_scout_list', name: '探点清单', startDate: '2026-12-01', endDate: '2026-12-01' }
+  );
+  stored.feishuGantt.stageKeys.push('fg_stage_cooking', 'fg_stage_scout_list');
+  const synced = merge(stored, project([]));
+
+  assert.deepEqual(synced.productionSteps.map(step => step.key), ['shoot']);
+  assert.deepEqual(synced.feishuGantt.stageKeys, []);
+});
+
+test('corrects a completed main shoot from the scene table and pairs multiple scenes', () => {
+  const stored = topic();
+  stored.productionSteps[0].done = true;
+  const incoming = project([
+    { ...firstScene, name: '拍摄 2026-12-02 至 2026-12-04' },
+    { recordId: 'recExtra', name: '拍摄 2026-12-21 至 2026-12-22',
+      start: '2026-12-21', end: '2026-12-22' }
+  ]);
+  const synced = merge(stored, incoming);
+  const dates = new Map(timeline(synced).map(([key, name, ranges]) => [key, { name, ranges }]));
+
+  assert.deepEqual(dates.get('shoot'), { name: '拍摄', ranges: [shootDate] });
+  assert.deepEqual(dates.get('fg_scene_recExtra'), { name: '拍摄',
+    ranges: [{ start: '2026-12-21', end: '2026-12-22' }] });
+  assert.equal(dates.has('fg_scene_recShoot'), false);
+  assert.equal(synced.productionSteps.find(step => step.key === 'shoot').done, true);
+});
+
+test('corrects a renamed main shoot and reports manual shoot nodes the scene table cannot replace', () => {
+  const stored = topic();
+  stored.productionSteps[0].name = '外景拍摄';
+  stored.productionSteps.push(
+    { key: 'custom_indoor', name: '内景拍摄', startDate: '2026-12-14', endDate: '2026-12-18' }
+  );
+  const incoming = project([{ ...firstScene, name: '拍摄 2026-12-13 至 2026-12-17',
+    start: '2026-12-13', end: '2026-12-17' }]);
+  const synced = merge(stored, incoming);
+
+  assert.deepEqual(timeline(synced).find(([key]) => key === 'shoot'),
+    ['shoot', '拍摄', [{ start: '2026-12-13', end: '2026-12-17' }]]);
+  assert.equal(synced.productionSteps.some(step => step.key.startsWith('fg_scene_')), false);
+  assert.deepEqual(unmanagedShootSteps(synced).map(step => step.key), ['custom_indoor']);
 });

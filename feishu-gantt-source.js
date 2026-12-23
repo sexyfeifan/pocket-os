@@ -18,11 +18,9 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
 const STAGES = [
   { key: 'outline', name: '大纲', fields: ['大纲'] },
   { key: 'script', name: '脚本', fields: ['脚本'] },
-  { key: 'scout_list', name: '探点清单', fields: ['探点清单'] },
   { key: 'visit_list', name: '探店清单', fields: ['探店清单'] },
   { key: 'recipe', name: '菜谱', fields: ['菜谱'] },
   { key: 'trial', name: '试做', fields: ['试做'] },
-  { key: 'cooking', name: '做菜', fields: ['做菜起始时间', '做菜结束时间'] },
   { key: 'rough_cut', name: '粗剪', fields: ['粗剪'] },
   { key: 'copywriting', name: '文案', fields: ['文案'] },
   { key: 'acopy', name: 'ACO', fields: ['ACO'] },
@@ -32,10 +30,8 @@ const CREW = ['导演', '制片', '摄影', '录音', '后期', '研发', '运�
 const PROJECT_FIELDS = {
   项目名: ['fldyCFeoeG', 'text'], 发布: ['fldSRNP4wL', 'datetime'], 拍摄地: ['fld99btWUW', 'text'],
   大纲: ['fldXEMrP0a', 'datetime'], 脚本: ['fldGS28lxL', 'datetime'],
-  探点清单: ['fldzzHMDNz', 'datetime'], 探店清单: ['fld9FhmRve', 'datetime'],
+  探店清单: ['fld9FhmRve', 'datetime'],
   菜谱: ['fldWCLvSQv', 'datetime'], 试做: ['fld80HMDBC', 'datetime'],
-  做菜起始时间: ['fldYgD1Bsf', 'datetime'], 做菜结束时间: ['fldmOnls4b', 'datetime'],
-  拍摄开始: ['fldrQ63O8R', 'datetime'], 拍摄结束: ['fldYK6thmM', 'datetime'],
   粗剪: ['fldg4AUYu7', 'datetime'], 文案: ['fldrty6guw', 'datetime'],
   ACO: ['fld4uqKBER', 'datetime'], BCO: ['fldDSPA5BE', 'datetime'],
   老刀出发到达时间: ['flddrS1E0U', 'datetime'], 老刀离开时间: ['fldCts7Kl1', 'datetime'],
@@ -165,10 +161,6 @@ function normalizeSnapshot(projectRows, sceneRows) {
       const scenes = (scenesByProject.get(recordId) || []).sort((a, b) =>
         a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.recordId.localeCompare(b.recordId));
       const linkedSceneIds = (linkedScenesByProject.get(recordId) || []).sort();
-      if (!linkedSceneIds.length) {
-        const legacy = dateRange(fields, '拍摄开始', '拍摄结束');
-        if (legacy) stages.push({ key: 'shoot', name: '拍摄', ...legacy });
-      }
       const people = Object.fromEntries(CREW.flatMap(role => {
         const names = [...new Set(textCell(fields[role], role).split(/[，,、；;｜|／/\r\n]+/u).map(name => name.trim()).filter(Boolean))];
         return names.length ? [[role, names]] : [];

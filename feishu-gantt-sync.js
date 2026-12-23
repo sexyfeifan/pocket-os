@@ -124,9 +124,10 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
     const changes = [];
     const incoming = new Set(snapshot.projects.map(item => item.recordId));
     const seen = new Set(current.settings.seenIds);
+    const warningSet = new Set(snapshot.warnings || []);
     const result = { at: dateNow(), trigger, ok: true, created: 0, updated: 0, unchanged: 0,
       missing: [...current.bindings.keys()].filter(id => inScope(settings, id) && !incoming.has(id)).length,
-      warnings: snapshot.warnings || [] };
+      warnings: [] };
     const topics = new Map(current.topics.map(topic => [topic.id, topic]));
     for (const project of snapshot.projects) {
       const id = project.recordId;
@@ -136,6 +137,8 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
       // Deleting a Pocket project does not recreate an already seen record on the next scan.
       if (!existing && !choice && seen.has(id)) { result.missing++; continue; }
       const next = Project.mergeProject(existing, project, snapshot.source, existing?.id || 'fg_' + randomUUID(), removable);
+      const leftovers = Project.unmanagedShootSteps(next);
+      if (leftovers.length) warningSet.add(`「${next.title}」有未被飞书场次表管理的手工拍摄节点：${leftovers.map(step => step.name).join('、')}。请在项目编辑页的节点「更多 → 删除节点」核对后删除，或标为不适用。`);
       if (!existing || !isDeepStrictEqual(existing, next)) {
         changes.push({ existing, next });
         if (existing) result.updated++;
@@ -144,6 +147,7 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
       seen.add(id);
     }
     if (selection) snapshot.projects.forEach(item => seen.add(item.recordId));
+    result.warnings = [...warningSet];
     return { state: { ...current.state, feishuGanttSync: { ...settings, seenIds: [...seen],
       revision: selection ? randomUUID() : settings.revision, lastResult: result, lastSuccess: result } }, changes };
   }

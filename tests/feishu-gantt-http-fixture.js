@@ -6,9 +6,8 @@ const { DEFAULT_SOURCE: source } = require('../feishu-gantt-source');
 
 const projects = {
   项目名: ['fldyCFeoeG', 1], 发布: ['fldSRNP4wL', 5], 拍摄地: ['fld99btWUW', 1],
-  大纲: ['fldXEMrP0a', 5], 脚本: ['fldGS28lxL', 5], 探点清单: ['fldzzHMDNz', 5], 探店清单: ['fld9FhmRve', 5],
-  菜谱: ['fldWCLvSQv', 5], 试做: ['fld80HMDBC', 5], 做菜起始时间: ['fldYgD1Bsf', 5], 做菜结束时间: ['fldmOnls4b', 5],
-  去程日期: ['fldNNE9lFg', 5], 结束日期: ['fld3yl63co', 5], 拍摄开始: ['fldrQ63O8R', 5], 拍摄结束: ['fldYK6thmM', 5],
+  大纲: ['fldXEMrP0a', 5], 脚本: ['fldGS28lxL', 5], 探店清单: ['fld9FhmRve', 5],
+  菜谱: ['fldWCLvSQv', 5], 试做: ['fld80HMDBC', 5],
   粗剪: ['fldg4AUYu7', 5], 文案: ['fldrty6guw', 5], ACO: ['fld4uqKBER', 5], BCO: ['fldDSPA5BE', 5],
   老刀出发到达时间: ['flddrS1E0U', 5], 老刀离开时间: ['fldCts7Kl1', 5],
   导演: ['fld0JWniMf', 1], 制片: ['fldmdtZ3N2', 1], 摄影: ['fldx7upMdh', 1], 录音: ['fldiASypM7', 1],

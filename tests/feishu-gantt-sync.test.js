@@ -19,8 +19,8 @@ const appId = 'cli_fixture_gantt';
 const eventToken = 'local-fixture-event-token';
 const password = 'isolated-gantt-editor';
 const record = (record_id, fields) => ({ record_id, fields });
-const scene = (id, name, start, end = start) => record(id, {
-  场次名称: name, 开始日期: start, 结束日期: end, 所属项目: { link_record_ids: ['recPrimary'] }
+const scene = (id, name, start, end = start, projectId = 'recPrimary') => record(id, {
+  场次名称: name, 开始日期: start, 结束日期: end, 所属项目: { link_record_ids: [projectId] }
 });
 
 async function until(check, label) {
@@ -135,14 +135,15 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
   const laterUpstreamTitle = '飞书改名后的项目';
   const feishuPerson = '飞书后期示例';
   const project = record('recPrimary', { 项目名: startUpstreamTitle, 发布: '2027-01-14', 拍摄地: '青岛',
-    拍摄开始: '2026-12-30', 拍摄结束: '2027-01-04', 粗剪: '2027-01-07', 文案: '2027-01-07',
-    ACO: '2027-01-08', BCO: '2027-01-11', 老刀出发到达时间: '2026-12-31', 老刀离开时间: '2027-01-01',
+    粗剪: '2027-01-07', 文案: '2027-01-07', ACO: '2027-01-08', BCO: '2027-01-11',
+    老刀出发到达时间: '2026-12-31', 老刀离开时间: '2027-01-01',
     后期: feishuPerson });
-  const legacy = record('recLegacy', { 项目名: '飞书单日旧拍摄', 拍摄开始: '2027-01-03' });
+  const legacy = record('recLegacy', { 项目名: '飞书单日旧拍摄' });
   const firstScene = scene('recUnitA', '外景甲组', Date.parse('2026-12-30T16:00:00Z'), Date.parse('2026-12-31T16:00:00Z'));
   const secondScene = scene('recUnitB', '内景乙组', '2027-01-04');
   const thirdScene = scene('recUnitC', '并行丙组', '2027-01-04');
-  const data = { projects: [project, legacy], scenes: [firstScene, secondScene, thirdScene] };
+  const legacyScene = scene('recLegacyScene', '拍摄', '2027-01-03', '2027-01-03', 'recLegacy');
+  const data = { projects: [project, legacy], scenes: [firstScene, secondScene, thirdScene, legacyScene] };
   const config = () => json(integration + '/status');
   const topics = async () => (await json('/api/data')).topics;
   const current = async () => (await topics()).find(topic => topic.id === 'bound-topic');
@@ -209,7 +210,7 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
   const legacyProtected = { ...first, privateProject: undefined };
   assert.deepEqual(topicsForRestore({ topics: [first, created] }).map(topic => topic.privateProject), [false, false]);
   assert.equal(topicsForRestore({ topics: [legacyProtected] })[0].privateProject, true);
-  assert.deepEqual(new Map(schedule(created)).get('fg_legacy_shoot'), [{ start: '2027-01-03', end: '2027-01-03' }]);
+  assert.deepEqual(new Map(schedule(created)).get('fg_scene_recLegacyScene'), [{ start: '2027-01-03', end: '2027-01-03' }]);
 
   const beforeManualEdit = await calls();
   await save({ ...first, notes: { ...first.notes, '2027-01-03': '人工新备注' } });
@@ -235,7 +236,7 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
   assert.equal(renamed.notes['2027-01-03'], '人工新备注');
   assert.deepEqual(renamed.canboxImport, notice);
 
-  data.scenes = [firstScene, thirdScene];
+  data.scenes = [firstScene, thirdScene, legacyScene];
   data.scenesForbidden = true;
   await setFixture(data);
   await post(integration + '/sync', {}, 502);
@@ -259,7 +260,7 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
   assert.equal(new Map(schedule(await current())).has('fg_scene_recUnitB'), false);
 
   await stop();
-  data.scenes = [firstScene];
+  data.scenes = [firstScene, legacyScene];
   await setFixture(data);
   await start();
   await until(async () => (await config()).lastResult.trigger === 'poll', 'startup gap reconciliation');
@@ -312,7 +313,7 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
 
 test('a new Feishu project is public and the workbench can hide and republish it', async t => {
   const { start, request, json, post, setFixture } = await harness(t);
-  const project = record('recCreated', { 项目名: '飞书新建项目', 发布: '2027-02-20', 拍摄开始: '2027-02-10' });
+  const project = record('recCreated', { 项目名: '飞书新建项目', 发布: '2027-02-20' });
   await setFixture({ projects: [project], scenes: [] });
   await start();
   const preview = await post(integration + '/preview');
@@ -355,4 +356,29 @@ test('a new Feishu project is public and the workbench can hide and republish it
   const shown = (await json('/api/view/data', { admin: false })).topics.find(topic => topic.id === created.id);
   assert.equal(shown.title, '飞书新建项目');
   assert.equal(shown.feishuGantt, undefined);
+});
+
+test('a new Feishu record is created and bound on the next sync when the scope is all', async t => {
+  const { start, json, post, setFixture } = await harness(t);
+  const first = record('recFirst', { 项目名: '已绑定项目' });
+  const added = record('recAdded', { 项目名: '影视飓风-户外挑战直播', 发布: '2027-01-31',
+    老刀出发到达时间: '2027-01-28', 老刀离开时间: '2027-01-30' });
+  const addedScene = scene('recAddedScene', '拍摄 2027-01-28 至 2027-01-30',
+    '2027-01-28', '2027-01-30', 'recAdded');
+  await setFixture({ projects: [first], scenes: [] });
+  await start();
+  const preview = await post(integration + '/preview');
+  const applied = await post(integration + '/bindings', { token: preview.token, scope: 'all',
+    choices: [{ recordId: 'recFirst', action: 'create' }] });
+  assert.equal(applied.bindings.length, 1);
+
+  await setFixture({ projects: [first, added], scenes: [addedScene] });
+  const result = await post(integration + '/sync');
+  assert.equal(result.lastResult.created, 1);
+  const created = (await json('/api/data')).topics.find(topic => topic.feishuGantt?.recordId === 'recAdded');
+  assert(created);
+  assert.equal(created.privateProject, false);
+  assert.deepEqual(created.feishuGantt.appearance, { start: '2027-01-28', end: '2027-01-30' });
+  const shoot = created.productionSteps.find(step => step.key === 'fg_scene_recAddedScene');
+  assert.deepEqual(Schedule.ranges(shoot), [{ start: '2027-01-28', end: '2027-01-30' }]);
 });

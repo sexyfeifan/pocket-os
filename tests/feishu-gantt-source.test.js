@@ -13,9 +13,8 @@ const row = (record_id, fields = {}) => ({ record_id, fields });
 
 const projectFields = {
   项目名: ['fldyCFeoeG', 1], 发布: ['fldSRNP4wL', 5], 拍摄地: ['fld99btWUW', 1],
-  大纲: ['fldXEMrP0a', 5], 脚本: ['fldGS28lxL', 5], 探点清单: ['fldzzHMDNz', 5], 探店清单: ['fld9FhmRve', 5],
-  菜谱: ['fldWCLvSQv', 5], 试做: ['fld80HMDBC', 5], 做菜起始时间: ['fldYgD1Bsf', 5], 做菜结束时间: ['fldmOnls4b', 5],
-  去程日期: ['fldNNE9lFg', 5], 结束日期: ['fld3yl63co', 5], 拍摄开始: ['fldrQ63O8R', 5], 拍摄结束: ['fldYK6thmM', 5],
+  大纲: ['fldXEMrP0a', 5], 脚本: ['fldGS28lxL', 5], 探店清单: ['fld9FhmRve', 5],
+  菜谱: ['fldWCLvSQv', 5], 试做: ['fld80HMDBC', 5],
   粗剪: ['fldg4AUYu7', 5], 文案: ['fldrty6guw', 5], ACO: ['fld4uqKBER', 5], BCO: ['fldDSPA5BE', 5],
   老刀出发到达时间: ['flddrS1E0U', 5], 老刀离开时间: ['fldCts7Kl1', 5],
   导演: ['fld0JWniMf', 1], 制片: ['fldmdtZ3N2', 1], 摄影: ['fldx7upMdh', 1], 录音: ['fldiASypM7', 1],
@@ -59,7 +58,7 @@ test('maps Shanghai dates, standalone stages and roles, and independently linked
     { recordId: 'recSecondUnit', name: '二组', start: '2027-01-03', end: '2027-01-03' }
   ]);
   assert.deepEqual(project.linkedSceneIds, ['recIndoor', 'recOutdoor', 'recSecondUnit', 'recUndated']);
-  assert.deepEqual(legacy.stages, [{ key: 'shoot', name: '拍摄', start: '2026-12-31', end: '2026-12-31' }]);
+  assert.deepEqual(legacy.stages, []);
   assert.deepEqual(legacy.appearance, { start: '2027-01-02', end: '2027-01-02' });
   assert.deepEqual(undated.stages, []);
   assert.deepEqual(snapshot.sceneRecordIds, ['recIndoor', 'recOutdoor', 'recSecondUnit', 'recUndated', 'recUnlinked']);
@@ -80,8 +79,8 @@ test('caps long names and names the offending record', () => {
     row('recScene', { 场次名称: '场'.repeat(500), 开始日期: '2026-12-30', 所属项目: { link_record_ids: ['recLong'] } })]);
   assert.equal(snapshot.projects[0].title.length, 200);
   assert.equal(snapshot.projects[0].scenes[0].name.length, 200);
-  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '坏日期', 拍摄开始: '2027-02-30' })], []), /记录 recBad.*拍摄开始/);
-  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '秒级时间戳', 拍摄开始: '1700000000' })], []), /记录 recBad/);
+  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '坏日期', 粗剪: '2027-02-30' })], []), /记录 recBad.*粗剪/);
+  assert.throws(() => normalizeSnapshot([row('recBad', { 项目名: '秒级时间戳', 粗剪: '1700000000' })], []), /记录 recBad/);
   assert.throws(() => normalizeSnapshot([row('recProject', { 项目名: '测试项目' })], [row('recScene', {
     所属项目: { link_record_ids: ['recUnknown'] }
   })]), /记录 recScene.*不可读取/);
@@ -91,8 +90,8 @@ test('一次列出所有无法读取的记录，并且不改动任何排期', ()
   let failure;
   try {
     normalizeSnapshot([
-      row('recBadOne', { 项目名: '坏日期一', 拍摄开始: '2027-02-30' }),
-      row('recBadTwo', { 项目名: '坏日期二', 拍摄开始: '2027-13-01' })
+      row('recBadOne', { 项目名: '坏日期一', 粗剪: '2027-02-30' }),
+      row('recBadTwo', { 项目名: '坏日期二', 粗剪: '2027-13-01' })
     ], []);
   } catch (error) { failure = error; }
   assert(failure, '应当报告无法读取的记录');
@@ -114,8 +113,7 @@ test('validates real schema metadata and uses Feishu read endpoints with complet
       assert.ok(Number(searchParams.get('page_size')) <= 100);
       return page(metadata(isProjectTable ? projectFields : sceneFields));
     }
-    const expectedFields = isProjectTable
-      ? Object.keys(projectFields).filter(field => !['去程日期', '结束日期'].includes(field)) : Object.keys(sceneFields);
+    const expectedFields = isProjectTable ? Object.keys(projectFields) : Object.keys(sceneFields);
     assert.deepEqual(body.field_names, expectedFields);
     if (!isProjectTable) return ok({ total: 0, has_more: false });
     return searchParams.has('page_token')
@@ -134,6 +132,38 @@ test('validates real schema metadata and uses Feishu read endpoints with complet
   assert.equal(calls.filter(call => call.method === 'GET' && call.pathname.endsWith('/fields')).length, 4);
   assert.equal(calls.filter(call => call.method === 'POST' && call.pathname.endsWith('/records/search')).length, 3);
   assert.equal(calls.length, 8);
+});
+
+test('accepts the retired Feishu fields being gone and ignores any leftover values', async () => {
+  const retired = {
+    探点清单: ['fldcHYFSQa', 5], 去程日期: ['fldV2dk6nW', 5], 结束日期: ['fld7Ddk95f', 5],
+    做菜起始时间: ['fld0JzePEL', 5], 做菜结束时间: ['fldfMvGmz6', 5],
+    拍摄开始: ['fldrQ63O8R', 5], 拍摄结束: ['fldYK6thmM', 5]
+  };
+  const requested = [];
+  const source = createSource(env, { fetchImpl: async (url, options) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith('/tenant_access_token/internal')) return tenantToken();
+    const isProjectTable = pathname.includes(`/${DEFAULT_SOURCE.projectTableId}/`);
+    if (pathname.endsWith('/fields')) {
+      return page(metadata(isProjectTable ? { ...projectFields, ...retired } : sceneFields));
+    }
+    requested.push(JSON.parse(options.body).field_names);
+    return page([]);
+  } });
+  await source.inspect();
+  const snapshot = await source.readSnapshot();
+  assert.deepEqual(requested[0], Object.keys(projectFields));
+  assert.deepEqual(snapshot.projects, []);
+
+  // Old values may still sit in the table; they must not create stages or dates.
+  const [project] = normalizeSnapshot([row('recOld', {
+    项目名: '只读新字段', 探点清单: '2026-12-01', 去程日期: '2026-11-01', 结束日期: '2026-11-05',
+    做菜起始时间: '2026-12-01', 做菜结束时间: '2026-12-02', 拍摄开始: '2026-11-01', 拍摄结束: '2026-11-05',
+    老刀出发到达时间: '2026-12-03'
+  })], []).projects;
+  assert.deepEqual(project.stages, []);
+  assert.deepEqual(project.appearance, { start: '2026-12-03', end: '2026-12-03' });
 });
 
 test('fails protected reads without credentials, when the schema drifts, or on an incomplete page', async () => {
