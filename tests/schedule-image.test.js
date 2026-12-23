@@ -47,6 +47,16 @@ async function renderToRecordingCanvas(input) {
   }
 }
 
+// The legend sits in its own row above the table; the labels on that row name
+// the bar colours.
+function legendNames(labels, name) {
+  const anchor = labels.find(label => label.value === '图例');
+  if (!anchor) return [];
+  return labels
+    .filter(label => label.value === name && label.y === anchor.y && label.x > anchor.x)
+    .map(label => label.value);
+}
+
 test('PNG renders all passed projects and inclusive dates, independently of any viewer DOM', async () => {
   const { blob, text, bars } = await renderToRecordingCanvas({
     start: '2026-12-31', end: '2027-01-02',
@@ -91,7 +101,10 @@ test('complete PNG keeps undated and skipped nodes with text but no timeline bar
   }
   // A note is not a node: it gets neither a row nor a bar of its own.
   assert(!text.some(label => label.includes('发布前提醒')), text.join(''));
-  assert.equal(text.filter(label => label === '拍摄').length, 2);
+  // The sheet names its colours in a legend above the table, so "拍摄"
+  // appears once in the legend and once per scheduled range in the rows.
+  assert.equal(legendNames(labels, '拍摄').length, 1);
+  assert.equal(labels.filter(label => label.value === '拍摄' && label.x === 20 + 210 + 12).length, 2);
   assert(!text.includes('所选日期内暂无安排'));
   assert(!text.includes('未排期 · 未设置日期'));
   assert.equal(bars.length, 2);
@@ -190,4 +203,32 @@ test('PNG never turns a date note into a node row or a timeline bar', async () =
   assert(text.includes('大纲'));
   // Only the real node keeps a bar, so a note can never double up on its own day.
   assert.equal(bars.length, 1);
+});
+
+test('PNG names its bar colours in a legend so the sheet explains itself', async () => {
+  const { text, labels } = await renderToRecordingCanvas({
+    start: '2026-12-01', end: '2026-12-14',
+    topics: [{ id: 'a', title: '带图例的项目' }],
+    events: [
+      { topicId: 'a', name: '拍摄', start: '2026-12-03', end: '2026-12-04', color: '#A5C8E1' },
+      { topicId: 'a', name: '发布', start: '2026-12-08', end: '2026-12-08', color: '#B37D56' }
+    ]
+  });
+  assert(text.includes('图例'), text.join(''));
+  // Each bar colour is named exactly once, next to its swatch.
+  assert.deepEqual(legendNames(labels, '拍摄'), ['拍摄']);
+  assert.deepEqual(legendNames(labels, '发布'), ['发布']);
+});
+
+test('PNG legend lists only the colours the sheet actually draws', async () => {
+  const { text } = await renderToRecordingCanvas({
+    start: '2026-12-01', end: '2026-12-14',
+    topics: [{ id: 'a', title: '项目' }],
+    events: [
+      { topicId: 'a', name: '拍摄', start: '2026-12-03', end: '2026-12-04', color: '#A5C8E1' },
+      { topicId: 'a', name: '范围之外', start: '2026-12-20', end: '2026-12-21', color: '#123456' }
+    ]
+  });
+  assert(text.includes('拍摄'));
+  assert(!text.includes('范围之外'), text.join(''));
 });

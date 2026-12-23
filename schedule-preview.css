@@ -14,7 +14,7 @@ body {
   margin: 0;
   background: var(--preview-bg);
   color: var(--preview-ink);
-  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 14px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
 }
 
 .schedule-preview { padding: clamp(12px, 2.5vw, 32px); }
@@ -78,7 +78,7 @@ h1 {
 .preview-image-frame {
   overflow: auto;
   border: 1px solid var(--preview-line);
-  border-radius: 10px;
+  border-radius:12px;
   background: var(--preview-paper);
 }
 

@@ -71,6 +71,7 @@ const viewPaths = new Set([
   '/schedule.js', '/workflow.js', '/timeline.js', '/viewer.js', '/viewer.css', '/forms.css', '/publish-badge.css', '/calendar-download.js',
   '/viewer-export.js', '/schedule-image.js', '/schedule-panorama.js', '/schedule-calendar.js', '/staff-display.js', '/tool-drawer.js', '/html2canvas.min.js',
   '/schedule-preview', '/schedule-preview.js', '/schedule-preview.css',
+  '/vendor/fonts/inter.css', '/vendor/fonts/inter-latin.woff2', '/vendor/fonts/inter-latin-ext.woff2',
   '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico',
   ...platformIcons.map(icon => '/icons/' + icon + '-64.png')
 ]);
@@ -88,8 +89,8 @@ const securityPolicy = [
   "frame-ancestors 'self'",
   // No eval and no third-party script origin: the stylesheet engine ships with the app.
   "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data: blob:",
   "connect-src 'self'"
 ].join('; ');
@@ -251,6 +252,14 @@ app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dirname,
 app.get('/favicon.ico', (req, res) => res.sendFile(path.join(__dirname, 'favicon.ico')));
 app.get('/html2canvas.min.js', (req, res) => res.sendFile(path.join(__dirname, 'html2canvas.min.js')));
 app.get('/vendor/tailwind-play.min.js', (req, res) => res.sendFile(path.join(__dirname, 'vendor', 'tailwind-play.min.js')));
+// The interface font ships with the app so no page depends on a font CDN.
+app.get('/vendor/fonts/inter.css', (req, res) => res.sendFile(path.join(__dirname, 'vendor', 'fonts', 'inter.css')));
+app.get('/vendor/fonts/:file', (req, res) => {
+  const name = String(req.params.file || '');
+  if (!/^inter-[a-z-]+\.woff2$/.test(name)) return res.status(404).json({ error: '字体文件不存在' });
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.sendFile(path.join(__dirname, 'vendor', 'fonts', name));
+});
 app.get('/schedule.js', (req, res) => res.sendFile(path.join(__dirname, 'schedule.js')));
 
 // ── 初始化目录结构 ──

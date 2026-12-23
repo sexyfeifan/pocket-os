@@ -20,7 +20,7 @@
 }
 
 .publish-badge__date {
-  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", monospace;
   font-size: 23px;
   font-style: normal;
   font-variant-numeric: tabular-nums lining-nums;

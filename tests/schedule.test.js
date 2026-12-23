@@ -764,7 +764,8 @@ test('Canbox 列表显示单日通告日期，合并后保留间隔，重新拉�
     '2026-12-11': [{id:'row1',name:'测试通告',type:'视频'}],
     '2026-12-13': [{id:'row2',name:'测试通告',type:'视频'}]
   }, 'https://canbox.example.invalid'); renderCanboxProjectList()`);
-  assert.match(a.element('canbox-project-list').innerHTML, /📅 2026-12-11/);
+  // The date carries a line icon, not a decorative emoji.
+  assert.match(a.element('canbox-project-list').innerHTML, /field-icon[\s\S]*?<\/svg> 2026-12-11/);
   a.run('canboxSelectAll(); combineCanboxSelected()');
   assert.match(a.element('canbox-project-list').innerHTML, /2026-12-11，2026-12-13/);
   a.run('selectTopic = () => {}; importCanboxSelected(); importCanboxSelected()');

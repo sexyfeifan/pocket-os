@@ -40,9 +40,9 @@
 .gantt-sync-field-table :is(th, td) { padding: 6px; border-bottom: 1px solid var(--form-border); overflow-wrap: anywhere; }
 .gantt-sync-field-table th { text-align: start; }
 
-.gantt-sync-projects { display: grid; gap: 10px; }
-.gantt-sync-project { border: 1px solid var(--form-border); border-radius: 10px; background: #fffdf8; padding: 12px; }
-.gantt-sync-project-choice { margin-top: 10px; }
+.gantt-sync-projects { display: grid; gap:12px; }
+.gantt-sync-project { border: 1px solid var(--form-border); border-radius:12px; background: #fffdf8; padding: 12px; }
+.gantt-sync-project-choice { margin-top:12px; }
 
 @media (max-width: 480px) {
   .gantt-sync-source { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }

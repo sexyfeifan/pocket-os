@@ -39,10 +39,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  padding: 3px;
+  padding:4px;
   margin-block: 0 12px;
   border: 1px solid #ded8ce;
-  border-radius: 10px;
+  border-radius:12px;
   background: #f0ebe3;
 }
 .st-sync-modes > button {

@@ -27,11 +27,13 @@
       }
     }
   </script>
-  <!-- The webfont is optional: load it without blocking the first paint. -->
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" onload="this.rel='stylesheet'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"></noscript>
+  <!-- Inter ships with the app; the page never asks a third-party font CDN. -->
+  <link rel="stylesheet" href="/vendor/fonts/inter.css">
   <style>
-    * { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    /* Latin first, then a modern CJK face per platform. Without the explicit
+       Chinese names Windows falls back to a system serif and the type stops
+       matching the rest of the interface. */
+    * { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', sans-serif; }
     body { background: #FAF7F2; color: #4A3C31; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -46,6 +48,14 @@
     .gantt-block .resize-handle.left { left: -3px; }
     .gantt-block .resize-handle.right { right: -3px; }
     .gantt-row { position: relative; height: 52px; }
+    /* A field icon sits on the text baseline and never changes the row height. */
+    .field { display: inline-flex; align-items: center; gap: 4px; }
+    .field-icon { flex-shrink: 0; vertical-align: -2px; opacity: .75; }
+    /* Equal-width figures: the day column, month headers, percentages and
+       counts must line up vertically instead of shifting with their digits. */
+    .gantt-scroll th, .gantt-scroll td, .tabular-nums,
+    .workflow-overview, .topic-item, input[type="number"]
+      { font-variant-numeric: tabular-nums lining-nums; }
     .gantt-merged { position: absolute; top: 2px; height: 22px; z-index: 2; }
     .gantt-merged .resize-handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
     .gantt-merged .resize-handle.left { left: -3px; }
@@ -81,11 +91,11 @@
     .todo-input:focus { box-shadow: none; }
     .wf-row { transition: background 0.15s; }
     .wf-row:hover { background: #FAF7F2; }
-    .editor-button { font-size: 12px; border: 1px solid #D5D0C6; border-radius: 7px; padding: 6px 10px; background: white; min-height: 32px; }
+    .editor-button { font-size: 12px; border: 1px solid #D5D0C6; border-radius:8px; padding: 6px 10px; background: white; min-height: 32px; }
     .editor-button:hover { background: #FAF7F2; }
     .editor-button:disabled { opacity: .35; cursor: default; }
     .date-label { display: block; font-size: 11px; color: #827368; }
-    .date-input { display: block; margin-top: 3px; min-height: 36px; width: 145px; max-width: 100%; color: #4A3C31; font-size: 13px; border: 1px solid #E8E4DC; border-radius: 7px; padding: 6px 8px; background: #FAF7F2; }
+    .date-input { display: block; margin-top: 3px; min-height: 36px; width: 145px; max-width: 100%; color: #4A3C31; font-size: 13px; border: 1px solid #E8E4DC; border-radius:8px; padding: 6px 8px; background: #FAF7F2; }
     .wf-row.cleared { opacity: 1; }
     .wf-row.cleared:hover { opacity: 0.7; }
     .wf-row[draggable="true"] { cursor: grab; }
@@ -533,6 +543,22 @@
   function daysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
   function todayStr() { return PocketWorkflow.day(); }
   function escapeHtml(str) { const div = document.createElement('div'); div.textContent = str || ''; return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+  // Field icons: one line-icon set at a single stroke width. Decorative
+  // emoji are not used as icons anywhere in the interface.
+  const FIELD_ICONS = {
+    calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    film: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 12h20M2 8h5M2 16h5M17 16h5M17 8h5"/>',
+    camera: '<path d="M14.5 3h-5L7 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
+    laptop: '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.3 2.6a1 1 0 0 1-.9 1.4H3.6a1 1 0 0 1-.9-1.4L4 16"/>'
+  };
+  function fieldIcon(name, size = 13) {
+    const body = FIELD_ICONS[name];
+    if (!body) return '';
+    return `<svg class="field-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
   function shortDate(dateStr) { if (!dateStr) return '—'; const p = dateStr.split('-'); return parseInt(p[1]) + '/' + parseInt(p[2]); }
   function nowISO() { return new Date().toISOString(); }
   function shortTime(iso) { if (!iso) return ''; const d = new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
@@ -3008,14 +3034,14 @@
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-coffee truncate">${escapeHtml(p.name)}</div>
             <div class="flex items-center gap-2 mt-0.5 flex-wrap">
-              <span class="text-xs text-coffee-light">📅 ${escapeHtml(PocketWorkflow.rangeText(p.segments))}${p.segmentCount > 1 ? ` (${p.segmentCount}段)` : p.dayCount > 1 ? ` (${p.dayCount}天)` : ''}</span>
+              <span class="text-xs text-coffee-light field">${fieldIcon('calendar')} ${escapeHtml(PocketWorkflow.rangeText(p.segments))}${p.segmentCount > 1 ? ` (${p.segmentCount}段)` : p.dayCount > 1 ? ` (${p.dayCount}天)` : ''}</span>
               ${p.type ? `<span class="text-xs px-1.5 py-0.5 rounded bg-sage-bg text-sage-text">${escapeHtml(p.type)}</span>` : ''}
               ${p.advertiserNo ? `<span class="text-xs text-coffee-light">商单 ${escapeHtml(p.advertiserNo)}</span>` : ''}
               ${bound ? `<span class="text-xs text-sage-text">已关联 ${escapeHtml(bound.title)}</span>` : legacy ? '<span class="text-xs text-brand">可能已导入</span>' : ''}
-              ${p.location ? `<span class="text-xs text-coffee-light">📍 ${escapeHtml(p.location)}</span>` : ''}
+              ${p.location ? `<span class="text-xs text-coffee-light field">${fieldIcon('pin')} ${escapeHtml(p.location)}</span>` : ''}
               ${p.laodao ? '<span class="text-xs text-brand">老刀</span>' : ''}
-              ${p.director ? `<span class="text-xs text-coffee-light">🎬 ${escapeHtml(p.director)}</span>` : ''}
-              ${p.photographer ? `<span class="text-xs text-coffee-light">📷 ${escapeHtml(p.photographer)}</span>` : ''}
+              ${p.director ? `<span class="text-xs text-coffee-light field">${fieldIcon('film')} ${escapeHtml(p.director)}</span>` : ''}
+              ${p.photographer ? `<span class="text-xs text-coffee-light field">${fieldIcon('camera')} ${escapeHtml(p.photographer)}</span>` : ''}
             </div>
           </div>
         </label>`;
@@ -3475,7 +3501,7 @@
         previewWindow.document.body.textContent = '正在生成通告单…';
       }
       container = document.createElement('div');
-      container.style.cssText = 'position:fixed;left:-9999px;top:0;width:820px;background:#FAF7F2;padding:36px 40px;font-family:Inter,-apple-system,sans-serif;color:#4A3C31;box-sizing:border-box';
+      container.style.cssText = 'position:fixed;left:-9999px;top:0;width:820px;background:#FAF7F2;padding:36px 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",sans-serif;color:#4A3C31;box-sizing:border-box';
       container.innerHTML = html;
       document.body.appendChild(container);
       const { offsetWidth: width, offsetHeight: height } = container;
@@ -4037,7 +4063,7 @@
         <span class="text-xs font-medium text-brand w-16 flex-shrink-0">${escapeHtml(label)}</span>
         <span class="text-xs text-coffee flex-1 truncate">${escapeHtml(topicName)}</span>
         <span class="text-xs text-coffee-light truncate max-w-[200px]" title="${escapeHtml(detail)}">${escapeHtml(detail).slice(0, 40)}</span>
-        <span class="text-xs text-coffee-light/60 flex-shrink-0" title="${escapeHtml(l.ip || '')}">${l.device ? (l.device.mobile ? '📱' : '💻') : ''} ${escapeHtml(l.ip || '').replace(/^::ffff:/, '').slice(0, 15)}</span>
+        <span class="text-xs text-coffee-light/60 flex-shrink-0 field" title="${escapeHtml(l.ip || '')}">${l.device ? fieldIcon(l.device.mobile ? 'phone' : 'laptop', 12) : ''} ${escapeHtml(l.ip || '').replace(/^::ffff:/, '').slice(0, 15)}</span>
       </div>`;
     }).join('');
   }

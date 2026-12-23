@@ -15,7 +15,7 @@
   const pendingBadgeHeight = 26;
   const nodeWidth = 234;
   const headerHeight = 49;
-  const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+  const font = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif';
   const numericFont = 'ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace';
   const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-CN') : null;
   const colors = {
@@ -193,6 +193,42 @@
     text(ctx, date, x + 10, y + 23, fonts.publishValue, colors.publishValue);
   }
 
+  // The exported sheet is read on its own, without the board next to it, so it
+  // has to say what its colours mean. One swatch per colour, naming every node
+  // that uses it: the same colour can belong to differently named steps, and
+  // listing each of them separately would repeat the swatch for nothing.
+  function legendEntries(events) {
+    const groups = new Map();
+    (events || []).forEach(event => {
+      if (!event || event.undated) return;
+      const name = event.name || '制作节点';
+      const color = /^#[0-9a-f]{3}$|^#[0-9a-f]{6}$/i.test(event.color || '') ? event.color : colors.fallback;
+      const key = color.toUpperCase();
+      if (!groups.has(key)) groups.set(key, { color, names: [] });
+      const group = groups.get(key);
+      if (!group.names.includes(name)) group.names.push(name);
+    });
+    return [...groups.values()].map(group => ({
+      color: group.color,
+      names: group.names,
+      name: group.names.length > 5 ? `${group.names.slice(0, 5).join('、')} 等` : group.names.join('、')
+    }));
+  }
+
+  function drawLegend(ctx, entries, x, y) {
+    if (!entries.length) return 0;
+    let cursor = x;
+    text(ctx, '图例', cursor, y + 1, fonts.small, colors.muted);
+    cursor += ctx.measureText('图例').width + 12;
+    entries.forEach(entry => {
+      rounded(ctx, entry.color, cursor, y + 2, 14, 8, 3);
+      cursor += 14 + 6;
+      text(ctx, entry.name, cursor, y + 1, fonts.small, colors.muted);
+      cursor += ctx.measureText(entry.name).width + 16;
+    });
+    return cursor - x;
+  }
+
   function continuation(ctx, x, y, direction) {
     ctx.strokeStyle = colors.ink;
     ctx.lineWidth = 1.25;
@@ -289,7 +325,9 @@
       const titleLines = wrap(ctx, title, width - margin * 2, fonts.title);
       const projects = projectRows(ctx, topics, events, start, end);
       const bodyHeight = projects.reduce((sum, project) => sum + project.height, 0);
-      const tableTop = margin + titleLines.length * 31 + 31;
+      const legend = legendEntries(projects.flatMap(project => project.rows.map(row => row.event).filter(Boolean)));
+      const legendHeight = legend.length ? 22 : 0;
+      const tableTop = margin + titleLines.length * 31 + 31 + legendHeight;
       const tableWidth = width - margin * 2;
       const hasContinuation = projects.some(project => project.rows.some(row => row.continuesBefore || row.continuesAfter));
       const height = tableTop + headerHeight + bodyHeight + margin + (hasContinuation ? 22 : 0);
@@ -306,7 +344,9 @@
       drawLines(ctx, titleLines, margin, margin - 2, fonts.title, colors.ink, 31);
       const range = start === end ? start : `${start} 至 ${end}`;
       const caption = [range, `${axis.count} 天`, `${topics.length} 个项目`, axis.unitLabel].filter(Boolean).join(' · ');
-      text(ctx, caption, margin, tableTop - 25, fonts.body, colors.muted);
+      const captionTop = tableTop - 25 - legendHeight;
+      text(ctx, caption, margin, captionTop, fonts.body, colors.muted);
+      drawLegend(ctx, legend, margin, captionTop + 20);
       drawGrid(ctx, { axis, projects, tableTop, tableWidth, bodyHeight });
       if (hasContinuation) {
         text(ctx, '色条箭头表示安排延续到所选日期以外。', margin, tableTop + headerHeight + bodyHeight + 12, fonts.small, colors.muted);
@@ -328,6 +368,7 @@
     render,
     canvas: {
       dateAxis, wrap, fill, text, drawLines, rounded, drawPublishBadge, continuation, eventDetails, fonts, colors,
+      legendEntries, drawLegend,
       productionNodes,
       projectWidth, projectPadding, projectLineHeight, margin, publishBadgeGap, publishBadgeHeight, pendingBadgeHeight
     }

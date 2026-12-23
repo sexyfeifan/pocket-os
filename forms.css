@@ -67,7 +67,7 @@
 .form-control:is(textarea) { min-block-size: 96px; resize: vertical; }
 .form-control:is([type=date], [type=number]) { font-variant-numeric: tabular-nums; }
 .form-control:focus-visible { outline: 2px solid var(--form-focus); outline-offset: 2px; }
-.form-control.form-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.form-control.form-mono { font-family: ui-monospace, SFMono-Regular, Consolas, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", monospace; }
 
 .form-actions {
   display: flex;
@@ -120,7 +120,7 @@
   inline-size: max-content;
   gap: 16px;
   border: 1px solid #684f3e;
-  border-radius: 10px;
+  border-radius:12px;
   background: #684f3e;
   color: #fff;
   box-shadow: 0 3px 12px #43392f26;
@@ -164,7 +164,7 @@
 }
 
 .tool-drawer-panel > details + details { border-block-start: 1px solid #ebe4da; }
-.tool-drawer-panel > details { padding-block: 3px; }
+.tool-drawer-panel > details { padding-block:4px; }
 .tool-drawer-panel > details > summary { border-radius: 6px; }
 .tool-drawer-panel > details > summary:hover { background: #f4eee6; }
 .tool-drawer-group { display: grid; gap: 2px; padding: 2px 4px 6px; }

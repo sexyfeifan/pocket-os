@@ -196,12 +196,17 @@
       const tableWidth = projectWidth + timelineWidth;
       const width = tableWidth + 2 * margin;
       const titleLines = wrap(ctx, input.title, tableWidth, fonts.title);
-      const tableTop = margin + titleLines.length * 31 + 31;
       const groups = scheduleGroups(ctx, input, fittedAxis, helpers);
+      // The sheet is read on its own, so it has to explain its own colours.
+      // Only the bars that are actually drawn get a legend entry.
+      const legend = helpers.legendEntries(groups.flatMap(group =>
+        group.lanes.flatMap(lane => lane.blocks.map(block => block.event))));
+      const legendHeight = legend.length ? 22 : 0;
+      const tableTop = margin + titleLines.length * 31 + 31 + legendHeight;
       const tableHeight = headerHeight + groups.reduce((sum, group) => sum + group.height, 0);
       const height = tableTop + tableHeight + margin;
       const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(14_000_000 / (width * height)));
-      if (scale >= 0.65) return { axis: fittedAxis, timelineWidth, tableWidth, width, height, scale, titleLines, tableTop, tableHeight, groups };
+      if (scale >= 0.65) return { axis: fittedAxis, timelineWidth, tableWidth, width, height, scale, titleLines, tableTop, tableHeight, groups, legend, legendHeight };
       if (timelineWidth === 240) break;
     }
     throw new Error('所选内容超过浏览器单张 PNG 容量，请缩短日期范围或调整项目筛选。');
@@ -219,7 +224,7 @@
     try {
       const gridX = margin + projectWidth;
       // The output always uses the whole date range, including on small screens.
-      const { axis, timelineWidth, tableWidth, width, height, scale, titleLines, tableTop, tableHeight, groups } =
+      const { axis, timelineWidth, tableWidth, width, height, scale, titleLines, tableTop, tableHeight, groups, legend, legendHeight } =
         fitCanvas(ctx, dates, { start, end, topics, events, title, personnel }, helpers);
       canvas.width = Math.floor(width * scale);
       canvas.height = Math.floor(height * scale);
@@ -230,7 +235,9 @@
       drawLines(ctx, titleLines, margin, margin - 2, fonts.title, colors.ink, 31);
       const range = start === end ? start : `${start} 至 ${end}`;
       const caption = [range, `${axis.count} 天`, `${topics.length} 个项目`, axis.unitLabel].filter(Boolean).join(' · ');
-      text(ctx, caption, margin, tableTop - 25, fonts.body, colors.muted);
+      const captionTop = tableTop - 25 - legendHeight;
+      text(ctx, caption, margin, captionTop, fonts.body, colors.muted);
+      helpers.drawLegend(ctx, legend, margin, captionTop + 20);
       fill(ctx, colors.paper, margin, tableTop, tableWidth, tableHeight);
       fill(ctx, colors.header, margin, tableTop, tableWidth, headerHeight);
 

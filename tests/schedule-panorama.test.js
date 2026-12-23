@@ -77,7 +77,9 @@ test('continuous PNG can show a year without losing the last day and keeps edge 
   assert(labels.some(({ value }) => value === '2027-01-01 至 2027-12-31 · 365 天 · 1 个项目 · 按周'));
   assert(labels.some(({ value }) => value === '2027-12-31'));
   assert.equal(bars.length, 1);
-  const firstTitleLine = labels.find(({ value }) => value.startsWith('一个要在最后一天'));
+  // The legend names the same node above the table; the lane label is the
+  // one that sits in the label column.
+  const firstTitleLine = labels.find(({ value, x }) => value.startsWith('一个要在最后一天') && x >= 230);
   assert(firstTitleLine.x >= 230 && firstTitleLine.x < bars[0].x);
   assert(width <= 8192);
 });
