@@ -272,7 +272,15 @@
         };
         glideFrame=requestAnimationFrame(step);
       };
-      root.addEventListener('wheel',stopGlide,{passive:true});
+      root.addEventListener('wheel',e=>{
+        stopGlide();
+        if(!(e.ctrlKey||e.metaKey))return;
+        e.preventDefault();
+        const zoomEl=$('zoom');if(!zoomEl)return;
+        const next=zoomEl.value==='42'?'14':'42';
+        if(zoomEl.value===next)return;
+        zoomEl.value=next;zoomEl.dispatchEvent(new Event('change'));
+      },{passive:false});
       root.addEventListener('scroll',()=>{
         rememberTimeline(root);
         if(frame)return;
@@ -553,6 +561,16 @@
     if(target.dataset.topic || target.dataset.day){detail={type:target.dataset.topic?'topic':'day',id:target.dataset.topic||target.dataset.day};if(!$('detail').open)$('detail').showModal();renderDetail();}
   });
   document.addEventListener('change',e=>{if(e.target.matches('[data-timeline-date]'))jumpTimeline(e.target.closest('.timeline-panel').querySelector('[data-timeline-key]'),e.target.value);});
+  document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey)return;
+    const target=e.target;
+    if(target&&typeof target.closest==='function'&&target.closest('input,select,textarea,[contenteditable="true"]'))return;
+    if(document.querySelector('dialog[open]'))return;
+    if(e.key==='/'){e.preventDefault();const search=$('search');if(search){search.focus();if(typeof search.select==='function')search.select();}return;}
+    if(e.key==='t'||e.key==='T'){$('today').click();return;}
+    const slot='1234'.indexOf(e.key);
+    if(slot>=0){const button=document.querySelector('[data-view="'+viewKeys[slot]+'"]');if(button&&view!==viewKeys[slot])button.click();}
+  });
   $('close-detail').onclick=()=>$('detail').close();
   $('detail').addEventListener('close',()=>detail=null);
   ['phase','category','calendar-mode','zoom'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='phase')refreshCompletedFilter();savePrefs();render();}));

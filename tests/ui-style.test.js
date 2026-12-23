@@ -197,3 +197,15 @@ test('交互动效尊重系统的减少动态偏好', () => {
   assert.match(js, /prefers-reduced-motion/, '惯性拖拽没有检查 reduced-motion');
   assert.match(js, /view-tab-indicator/, '缺少视图标签滑块');
 });
+
+test('加载骨架与弹窗动效存在，并带静态回退', () => {
+  const html = read('view.html');
+  assert.match(html, /class="loading-skeleton"/, 'view.html 缺少加载骨架');
+  const css = read('viewer.css');
+  assert.match(css, /\.loading-skeleton/, '缺少骨架样式');
+  assert.match(css, /dialog\[open\]\{animation:dialogIn/, '弹窗缺少打开动画');
+  assert.match(css, /loading-skeleton span\{animation:none\}/, '骨架没有 reduced-motion 回退');
+  const js = read('viewer.js');
+  assert.match(js, /e\.key==='\/'/, '缺少 / 搜索快捷键');
+  assert.match(js, /'1234'\.indexOf\(e\.key\)/, '缺少 1–4 切换视图快捷键');
+});

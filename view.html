@@ -57,8 +57,8 @@
 <section id="date-controls" class="date-controls" hidden><button id="prev" aria-label="上一个时间段">←</button><button id="today">今天</button><button id="next" aria-label="下一个时间段">→</button><strong id="date-label"></strong>
 <select id="calendar-mode" class="form-control" aria-label="日历范围"><option value="month">月历</option><option value="week">周历</option></select>
 <select id="zoom" class="form-control" aria-label="时间轴范围"><option value="14">两周细览</option><option value="42">六周全景</option></select></section>
-<div id="content" aria-live="polite"><p class="empty">正在读取项目…</p></div>
-<footer>只读看板 · 日期以工作台保存的安排为准 · 重叠节点可并行进行</footer>
+<div id="content" aria-live="polite"><div class="loading-skeleton" aria-hidden="true"><span></span><span></span><span></span></div><p class="empty">正在读取项目…</p></div>
+<footer>只读看板 · 日期以工作台保存的安排为准 · 重叠节点可并行进行<br><span class="kbd-hint">快捷键：/ 搜索 · 1–4 切换视图 · T 今天</span></footer>
 </main>
 <details class="tool-drawer" data-tool-drawer>
   <summary>导出工具</summary>

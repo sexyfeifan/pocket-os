@@ -215,3 +215,18 @@ button:active:not(:disabled){transform:translateY(1px)}
 @keyframes viewEnter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 #content.view-enter{animation:viewEnter .18s ease-out}
 @media (prefers-reduced-motion: reduce){.view-tab-indicator{transition:none}#content.view-enter{animation:none}button:active:not(:disabled){transform:none}}
+
+/* 加载中的骨架占位：数据到达后 #content 会被整体替换。 */
+.loading-skeleton{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.loading-skeleton span{display:block;height:180px;border-radius:16px;background:linear-gradient(90deg,var(--soft) 25%,#fff 37%,var(--soft) 63%);background-size:400% 100%;animation:skeletonSweep 1.4s linear infinite}
+@keyframes skeletonSweep{from{background-position:100% 0}to{background-position:0 0}}
+/* 弹窗打开时淡入并轻微上浮。 */
+dialog[open]{animation:dialogIn .18s ease-out}
+dialog::backdrop{animation:backdropIn .18s ease-out}
+@keyframes dialogIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes backdropIn{from{opacity:0}to{opacity:1}}
+/* 项目卡片悬停时抬起一点，提示可点击。 */
+.card{transition:transform .16s ease,box-shadow .16s ease}
+.card:hover{transform:translateY(-1px);box-shadow:0 6px 18px #3326181a}
+.kbd-hint{color:var(--muted)}
+@media (prefers-reduced-motion: reduce){.loading-skeleton span{animation:none}dialog[open],dialog::backdrop{animation:none}.card:hover{transform:none}}
