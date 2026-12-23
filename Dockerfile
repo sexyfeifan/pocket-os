@@ -12,6 +12,7 @@ RUN npm ci --omit=dev
 COPY server.js schedule.js sync-merge.js workflow.js timeline.js workbench.js workbench.css editor.js view.html viewer.js viewer.css index.html canbox.html manifest.json html2canvas.min.js ./
 COPY draft-store.js canbox-model.js node-order.js ./
 COPY backup-store.js calendar-export.js calendar-download.js ./
+COPY bark-notify.js ./
 COPY ai-guide.html ai-guide.css ai-guide.js ./
 COPY forms.css publish-badge.css viewer-export.js schedule-image.js schedule-panorama.js tool-drawer.js ./
 COPY schedule-calendar.js staff-model.js staff-server.js staff-display.js staff-ui.js staff-ui.css ./
