@@ -230,3 +230,11 @@ dialog::backdrop{animation:backdropIn .18s ease-out}
 .card:hover{transform:translateY(-1px);box-shadow:0 6px 18px #3326181a}
 .kbd-hint{color:var(--muted)}
 @media (prefers-reduced-motion: reduce){.loading-skeleton span{animation:none}dialog[open],dialog::backdrop{animation:none}.card:hover{transform:none}}
+
+/* 搜索命中：在结果里标出匹配的文字。 */
+mark.hit{background:#F2D98B;color:inherit;border-radius:3px;padding:0 1px}
+/* 时间轴项目列宽把手：拖动调整，松手记住。 */
+.timeline-width-handle{position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;touch-action:none;z-index:7;user-select:none}
+.timeline-width-handle::after{content:"";position:absolute;left:3px;top:24%;height:52%;width:2px;border-radius:3px;background:var(--line);transition:background-color .15s ease}
+.timeline-width-handle:hover::after,.timeline-width-handle:active::after{background:var(--brand)}
+.timeline-scroll.resizing-width{cursor:col-resize}

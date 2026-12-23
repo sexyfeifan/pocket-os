@@ -209,3 +209,17 @@ test('加载骨架与弹窗动效存在，并带静态回退', () => {
   assert.match(js, /e\.key==='\/'/, '缺少 / 搜索快捷键');
   assert.match(js, /'1234'\.indexOf\(e\.key\)/, '缺少 1–4 切换视图快捷键');
 });
+
+test('列宽把手、搜索高亮与日期胶囊都已接线', () => {
+  const viewer = read('viewer.js');
+  assert.match(viewer, /timeline-width-handle/, '缺少时间轴列宽把手');
+  assert.match(viewer, /prefs\.timelineTitleWidth/, '列宽没有持久化');
+  assert.match(viewer, /function hl\(/, '缺少搜索高亮函数');
+  assert.match(viewer, /<mark class="hit">/, '没有输出高亮标记');
+  const css = read('viewer.css');
+  assert.match(css, /mark\.hit\{/, '缺少高亮样式');
+  const admin = read('index.html');
+  assert.match(admin, /id="ganttDragPill"/, '缺少拖拽日期胶囊元素');
+  assert.match(admin, /placeGanttDragPill\(/, '没有显示日期胶囊');
+  assert.match(admin, /hideGanttDragPill\(/, '没有隐藏日期胶囊');
+});

@@ -3,6 +3,20 @@
   const W = PocketWorkflow, S = PocketSchedule, T = PocketTimeline, $ = id => document.getElementById(id);
   const timelineLaneTop = 12;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  // 搜索命中标出来：把匹配的文字包成 <mark class="hit">，其余照常转义。
+  function hl(value){
+    const text=String(value ?? '');
+    const search=$('search');
+    const needle=String((search&&search.value)||'').trim().toLowerCase();
+    if(!needle)return esc(text);
+    const lower=text.toLowerCase();
+    let out='',from=0,at=lower.indexOf(needle);
+    while(at!==-1){
+      out+=esc(text.slice(from,at))+'<mark class="hit">'+esc(text.slice(at,at+needle.length))+'</mark>';
+      from=at+needle.length;at=lower.indexOf(needle,from);
+    }
+    return out+esc(text.slice(from));
+  }
   const today = () => W.day();
   const internal = window.location.pathname === '/admin/timeline' || window.location.pathname === '/admin/timeline/';
   let staffSnapshot, boardStaff, boardAppearanceDates, boardDetailsSignature, staffRequest;
@@ -23,6 +37,7 @@
     else if (!prefs.completedByView && prefs.completed === true) completedByView[key] = true;
   }
   let panoramaSort = prefs.panoramaSort === 'desc' ? 'desc' : 'asc';
+  let timelineTitleWidth = Number(prefs.timelineTitleWidth) || 180;
   let anchor = today(), topics = [], loaded = false, loading = false, queued = false, lastGood = '', live = false, source, detail = null;
   let situatedProject = false;
   let dayShown = anchor, datesShown = '', topicSnapshot = '';
@@ -56,7 +71,7 @@
     $('completed').disabled = completedPhase;
   }
   function savePrefs() {
-    prefs = { view: projectScope ? prefs.view : view, completedByView, timelineRevision:198, panoramaSort };
+    prefs = { view: projectScope ? prefs.view : view, completedByView, timelineRevision:198, panoramaSort, timelineTitleWidth };
     ['search','phase','category','calendar-mode','zoom'].forEach(id => prefs[id] = $(id).value);
     try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch {}
   }
@@ -74,7 +89,7 @@
   }
   function badges(t) { return `<span class="badge">${esc(W.lifecycleLabels[W.lifecycle(t)])}</span><span class="badge">排期 · ${esc(W.scheduleStatus(t))}</span>`; }
   function nodes(t, limit = Infinity) {
-    return t.productionSteps.slice(0,limit).map(s => `<div class="node"><span>${esc(s.name)}<small class="viewer-node-state">${esc(W.stateLabels[W.stepState(t,s)])}</small></span><time>${esc(W.dateText(s))}</time></div>`).join('');
+    return t.productionSteps.slice(0,limit).map(s => `<div class="node"><span>${hl(s.name)}<small class="viewer-node-state">${esc(W.stateLabels[W.stepState(t,s)])}</small></span><time>${esc(W.dateText(s))}</time></div>`).join('');
   }
   function cards(items) {
     return `<div class="cards">${items.map(t => {
@@ -84,7 +99,7 @@
       ).join('');
       const formatIconsHtml = W.formatIcons(t.formats, 18);
       return `<article class="card"><div class="card-top"><span class="badge">${esc(t.category)}</span><div class="card-platforms">${platformsHtml || '<small class="muted">未设置平台</small>'}${formatIconsHtml}</div></div>
-      <h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}<p class="help">${esc(W.businessText(t))}</p><div class="badges">${badges(t)}</div>
+      <h2>${hl(t.title)}</h2>${W.publishBadge(t.publishDate)}<p class="help">${esc(W.businessText(t))}</p><div class="badges">${badges(t)}</div>
       <div class="progress"><span style="width:${st.percent}%"></span></div><small>${esc(W.progressText(t))}</small>
       <div>${nodes(t,6)}</div>${t.productionSteps.length > 6 ? `<span class="extra">另有 ${t.productionSteps.length-6} 个节点</span>` : ''}
       ${staffSummary(t.id, 'card')}
@@ -92,7 +107,7 @@
     }).join('')}</div>`;
   }
   function overview(items) {
-    return `<div class="overview-grid">${W.overviewPanels(items).map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${esc(r.title)}<small>${esc(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>`;
+    return `<div class="overview-grid">${W.overviewPanels(items).map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${hl(r.title)}<small>${hl(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>`;
   }
   function calendarDayButton(day, text, hasAppearance, className = '') {
     const marker = hasAppearance ? `<span class="calendar-appearance-marker timeline-appearance-dot" data-appearance-date="${day}" title="老刀出镜" aria-hidden="true"></span>` : '';
@@ -114,14 +129,14 @@
       // A date note annotates that day; it is never drawn as a production node.
       const nodes=rows.filter(e=>!e.note),notes=rows.filter(e=>e.note);
       const dayLabel = `${day} · ${S.weekdayLabel(day)}${day===today()?' · 今天':''}`;
-      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${nodes.length?nodes.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)}<small>${esc(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}${notes.map(e=>`<p class="day-note" title="${esc(e.title+' · '+e.name)}">${esc(e.title)} · ${esc(e.name)}</p>`).join('')}</section>`;
+      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${nodes.length?nodes.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${hl(e.title)}<small>${hl(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}${notes.map(e=>`<p class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.title)} · ${hl(e.name)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
     return `${help}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
       // A date note annotates that day; it is never drawn as a production node.
       const nodes = rows.filter(e => !e.note), notes = rows.filter(e => e.note);
       const dayLabel = `${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}`;
-      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${nodes.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.title)} · ${esc(e.name)}</button>`).join('')}${nodes.length>4 ? `<button class="event" data-day="${day}">另有 ${nodes.length-4} 项，展开全部</button>` : ''}${notes.map(e => `<div class="day-note" title="${esc(e.title+' · '+e.name)}">${esc(e.name)}</div>`).join('')}</div>`;
+      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${nodes.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${hl(e.title)} · ${hl(e.name)}</button>`).join('')}${nodes.length>4 ? `<button class="event" data-day="${day}">另有 ${nodes.length-4} 项，展开全部</button>` : ''}${notes.map(e => `<div class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.name)}</div>`).join('')}</div>`;
     }).join('')}</div></div>`;
   }
   function timelinePanel(items, key, single = false) {
@@ -204,7 +219,8 @@
   function drawTimeline(root) {
     const key=root.dataset.timelineKey, state=timelineState(root), data=timelineData.get(key);
     const mobileTitleWidth = data.single ? 120 : 144;
-    const count=180, titleW=innerWidth<=640?mobileTitleWidth:180, cell=T.cellWidth(root.clientWidth,titleW,data.single?14:Number($('zoom').value)||14);
+    const desktopTitleW=Math.max(120,Math.min(360,Math.round(Number(timelineTitleWidth))||180));
+    const count=180, titleW=innerWidth<=640?mobileTitleWidth:desktopTitleW, cell=T.cellWidth(root.clientWidth,titleW,data.single?14:Number($('zoom').value)||14);
     const start=T.windowStart(state.date,count), dates=Array.from({length:count},(_,i)=>T.add(start,i));
     Object.assign(state,{start,cell,titleW});
     root.style.setProperty('--timeline-title-width',titleW+'px');
@@ -223,16 +239,16 @@
     const sortDirection = panoramaSort==='desc' ? '从最晚到最早' : '从最早到最晚';
     const sortArrow = panoramaSort==='desc' ? '↓' : '↑';
     const columnHeading = data.single ? '节点 / 日期' : `<button type="button" data-publish-sort class="timeline-publish-sort" aria-label="发片日期${sortDirection}排序，点击反转顺序"><strong>项目</strong><span>发片日 ${sortArrow}</span></button>`;
-    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name ${data.single?'':'timeline-project-head'}" style="width:${titleW}px">${columnHeading}</div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}<small>${S.weekdayLabel(d)}</small></div>`).join('')}</div>${rows.map(row=>{
+    root.innerHTML=`<div class="timeline" style="width:${titleW+cell*count}px"><div class="timeline-head"><div class="timeline-name ${data.single?'':'timeline-project-head'}" style="width:${titleW}px">${columnHeading}<span class="timeline-width-handle" role="separator" aria-orientation="vertical" aria-label="拖动调整项目列宽" tabindex="-1"></span></div>${dates.map(d=>`<div class="timeline-date ${d===viewDay?'today':''}" style="width:${cell}px"><small>${d.slice(0,4)}</small>${d.slice(5)}<small>${S.weekdayLabel(d)}</small></div>`).join('')}</div>${rows.map(row=>{
       const layout=T.layout(row.events,start,count,cell,Math.max(80,Math.min(220,root.clientWidth-titleW-14)));
-      const title = `<span class="timeline-title">${esc(row.title)}</span>`;
+      const title = `<span class="timeline-title">${hl(row.title)}</span>`;
       const meta = `<span class="timeline-meta">${row.subtitleHtml || esc(row.subtitle)}</span>`;
       const rowHeading = row.staff
         ? `<div class="timeline-name timeline-project" style="width:${titleW}px"><button type="button" data-topic="${esc(row.id)}" class="timeline-staff-project">${title}</button>${W.publishBadge(row.publishDate, true)}${meta}${row.staff}</div>`
         : row.id
         ? `<button type="button" class="timeline-name timeline-project" style="width:${titleW}px" data-topic="${esc(row.id)}">${title}${W.publishBadge(row.publishDate, true)}${meta}</button>`
         : `<div class="timeline-name" style="width:${titleW}px">${title}${meta}</div>`;
-      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>e.note?`<button type="button" class="time-item time-note" data-lane="${e.lane}" data-topic="${esc(e.topicId)}" title="${esc(e.title+' · '+e.name)}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label time-note-label" style="width:${e.labelWidth}px"><span class="time-title">${esc(e.name)}</span></span></button>`:`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px"><span class="time-title">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${esc(e.name)}</span>${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
+      return `<div class="timeline-row">${rowHeading}<div class="tracks" style="width:${count*cell}px;background-size:${cell}px 100%">${todayIndex<0?'':`<div class="today-line" style="left:${todayIndex*cell}px"></div>`}${layout.blocks.map(e=>e.note?`<button type="button" class="time-item time-note" data-lane="${e.lane}" data-topic="${esc(e.topicId)}" title="${esc(e.title+' · '+e.name)}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label time-note-label" style="width:${e.labelWidth}px"><span class="time-title">${hl(e.name)}</span></span></button>`:`<button class="time-item" data-lane="${e.lane}" ${data.single?'':`data-topic="${esc(e.topicId)}"`} aria-label="${esc(e.name+' · '+e.start+' ~ '+e.end+' · '+(e.statusLabel||''))}" style="left:${e.left}px;width:${Math.max(e.width,e.labelWidth)}px"><span class="time-label" style="width:${e.labelWidth}px"><span class="time-title">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${hl(e.name)}</span>${e.statusLabel?`<small class="viewer-node-state">${esc(e.statusLabel)}</small>`:''}<time>${esc((e.original?'原计划：':'')+W.rangeText([{start:e.start,end:e.end}]))}</time></span><span class="time-bar ${e.settled?'bar-done':''}" style="width:${e.width}px;background:${e.color||'#F2D98B'}">${e.clippedStart?'←':''}${e.clippedEnd?'→':''}</span></button>`).join('')}${layout.blocks.length?'':'<p class="timeline-empty">此时间段暂无安排</p>'}${timelineAppearanceMarkers(row, dates, cell)}</div></div>`;
     }).join('')}</div>`;
     // Only the row with overlapping labels needs additional height.
     root.querySelectorAll('.tracks').forEach(track=>{
@@ -248,6 +264,24 @@
       track.style.minHeight=Math.max(80,height)+'px';
     });
     root.scrollLeft=(T.number(state.date)-T.number(start)+state.fraction)*cell;root.scrollTop=state.top;
+    const widthHandle=root.querySelector?.(('.timeline-width-handle'));
+    if(widthHandle)widthHandle.addEventListener('pointerdown',e=>{
+      if(e.button!==0||e.pointerType!=='mouse'||innerWidth<=640)return;
+      e.preventDefault();e.stopPropagation();
+      const startX=e.clientX,startW=state.titleW;
+      try{widthHandle.setPointerCapture(e.pointerId);}catch{}
+      const move=ev=>{
+        const next=Math.max(120,Math.min(360,Math.round(startW+ev.clientX-startX)));
+        if(next===timelineTitleWidth)return;
+        timelineTitleWidth=next;drawTimeline(root);
+      };
+      const finish=()=>{
+        window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',finish);
+        root.classList.remove('resizing-width');savePrefs();
+      };
+      root.classList.add('resizing-width');
+      window.addEventListener('pointermove',move);window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
+    });
     rememberTimeline(root);
   }
   function mountTimelines(scope) {
@@ -414,7 +448,7 @@
     const y=$('detail').scrollTop;
     if(detail.type==='topic') {
       const t=topics.find(t=>t.id===detail.id);
-      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${esc(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-month" data-schedule-image-project="${esc(t.id)}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目日历</button></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
+      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${hl(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-month" data-schedule-image-project="${esc(t.id)}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目日历</button></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
       <section><h3>全部制作节点</h3>${nodes(t)}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {
@@ -423,8 +457,8 @@
       const appearances = items.filter(topic => appearanceDates(topic).includes(detail.id));
       const appearanceRows = appearances.map(topic => `<button class="attention-row" data-topic="${esc(topic.id)}"><span class="timeline-appearance-dot" aria-hidden="true"></span> ${esc(topic.title)} · 老刀出镜</button>`).join('');
       const nodeRows = rows.filter(e=>!e.note),noteRows = rows.filter(e=>e.note);
-      const eventRows = nodeRows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${esc(e.title)} · ${esc(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
-      const noteHtml = noteRows.length?`<section><h3>日期备注</h3>${noteRows.map(e=>`<p class="day-note">${esc(e.title)} · ${esc(e.name)}</p>`).join('')}</section>`:'';
+      const eventRows = nodeRows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${hl(e.title)} · ${hl(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
+      const noteHtml = noteRows.length?`<section><h3>日期备注</h3>${noteRows.map(e=>`<p class="day-note">${hl(e.title)} · ${hl(e.name)}</p>`).join('')}</section>`:'';
       $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${appearanceRows || eventRows || noteRows.length ? appearanceRows + eventRows + noteHtml : '<p class="empty">当天暂无安排</p>'}`;
     }
     mountTimelines($('detail-content'));

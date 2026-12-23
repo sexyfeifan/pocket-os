@@ -53,6 +53,8 @@
     .field-icon { flex-shrink: 0; vertical-align: -2px; opacity: .75; }
     /* 交互反馈：按钮按下时轻微下沉。 */
     button:not(:disabled):active { transform: translateY(1px); }
+    /* 拖拽时的日期胶囊：跟着指针显示目标日期区间。 */
+    .gantt-drag-pill { position: fixed; z-index: 99999; pointer-events: none; padding: 4px 8px; border-radius: 8px; background: #3a2f27; color: #fff; font-size: 12px; line-height: 1.5; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.18); font-variant-numeric: tabular-nums; }
     /* Equal-width figures: the day column, month headers, percentages and
        counts must line up vertically instead of shifting with their digits. */
     .gantt-scroll th, .gantt-scroll td, .tabular-nums,
@@ -150,6 +152,7 @@
 <body class="min-h-screen flex">
 
   <div id="toast-container"></div>
+  <div id="ganttDragPill" class="gantt-drag-pill" hidden aria-hidden="true"></div>
   <div id="sidebar-overlay" onclick="closeSidebar()"></div>
 
   <!-- 左侧边栏 -->
@@ -2078,6 +2081,23 @@
   function refreshAfterGanttGesture() {
     if (ganttRefreshPending) renderAll();
   }
+  function ganttDateSpanText(start, end) {
+    const days = daysBetween(start, end) + 1;
+    return (start === end ? start : start + ' → ' + end) + ' · ' + days + ' 天';
+  }
+  function placeGanttDragPill(text, x, y) {
+    const pill = document.getElementById('ganttDragPill');
+    if (!pill) return;
+    pill.textContent = text;
+    pill.hidden = false;
+    const px = Number.isFinite(x) ? x : 0, py = Number.isFinite(y) ? y : 0;
+    pill.style.left = Math.max(8, Math.min((typeof innerWidth === 'number' ? innerWidth : 1200) - 220, px + 14)) + 'px';
+    pill.style.top = (py + 18) + 'px';
+  }
+  function hideGanttDragPill() {
+    const pill = document.getElementById('ganttDragPill');
+    if (pill) pill.hidden = true;
+  }
   function ganttDragStart(e, topicId, stepKey, rangeIndex = 0, visibleStart) {
     const baseline = !resizeData && ganttGestureBaseline(topicId, stepKey, rangeIndex);
     if (!baseline) { e.preventDefault(); return; }
@@ -2087,14 +2107,24 @@
     dragData = { ...baseline, offsetDays }; wasDragging = false;
     if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', stepKey); }
     e.currentTarget.classList.add('dragging');
+    placeGanttDragPill(ganttDateSpanText(baseline.range.start, baseline.range.end), e.clientX, e.clientY);
   }
   function ganttDragEnd(e) {
     e.currentTarget.classList.remove('dragging');
+    hideGanttDragPill();
     if (dragData) suppressGanttClick();
     dragData = null;
     refreshAfterGanttGesture();
   }
-  function ganttDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+  function ganttDragOver(e) {
+    e.preventDefault(); e.currentTarget.classList.add('drag-over');
+    if (!dragData) return;
+    const target = e.currentTarget.dataset && e.currentTarget.dataset.date;
+    if (!target) return;
+    const start = PocketSchedule.addDays(target, -(dragData.offsetDays || 0));
+    const span = Math.max(0, daysBetween(dragData.range.start, dragData.range.end));
+    placeGanttDragPill(ganttDateSpanText(start, PocketSchedule.addDays(start, span)), e.clientX, e.clientY);
+  }
   function ganttDrop(e, topicId, targetDate) {
     e.preventDefault(); e.currentTarget.classList.remove('drag-over');
     const data = dragData;
@@ -2151,8 +2181,10 @@
     data.invalid = !PocketSchedule.validDate(start) || !PocketSchedule.validDate(end) || start > end;
     data.pending = data.invalid ? null : { ...data.range, start, end };
     paintGanttResize(data, data.pending || data.range);
+    placeGanttDragPill(data.pending ? ganttDateSpanText(data.pending.start, data.pending.end) : '日期无效', e.clientX, e.clientY);
   }
   function finishGanttResize() {
+    hideGanttDragPill();
     const data = resizeData;
     resizeData = null;
     if (data?.block) Object.assign(data.block.style, data.originalStyle);

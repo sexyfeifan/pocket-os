@@ -1317,3 +1317,16 @@ test('点击甘特色块定位稳定的节点标识和对应拍摄段', () => {
   a.run("onGanttBlockClick(clickForTest, 'test', 'shoot', 0)");
   assert.deepEqual(events, [['stop'], ['open', 'test'], ['scroll', 'center'], ['focus-name']]);
 });
+
+test('甘特缩放时显示目标日期胶囊，取消后隐藏', () => {
+  const a = app();
+  a.run("ganttResizeStart({button:0,clientX:0,preventDefault(){},stopPropagation(){},currentTarget:{closest(){return null}}},'test','script','right','2026-09-01','2026-09-30')");
+  a.run('ganttResizeMove({clientX:CELL_W*2})');
+  const pill = a.element('ganttDragPill');
+  assert.equal(pill.hidden, false);
+  const expected = a.run("(function(){var r=getStepRanges(appState.topics.find(t=>t.id==='test').productionSteps.find(s=>s.key==='script'))[0];return ganttDateSpanText(r.start,PocketSchedule.addDays(r.end,2))})()");
+  assert.equal(pill.textContent, expected);
+  a.run('ganttResizeCancel()');
+  assert.equal(pill.hidden, true);
+  assert.equal(a.run("ganttDateSpanText('2026-12-01','2026-12-05')"), '2026-12-01 → 2026-12-05 · 5 天');
+});
