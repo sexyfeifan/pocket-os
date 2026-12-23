@@ -33,17 +33,35 @@ function buildDigest(topics, at = Date.now()) {
 }
 
 async function sendBark(url, digest, fetchImpl = globalThis.fetch, timeoutMs = 8000) {
-  const endpoint = String(url || '').trim();
-  if (!endpoint) throw new Error('未配置 Bark 地址');
+  const raw = String(url || '').trim();
+  if (!raw) throw new Error('未配置 Bark 地址');
   if (typeof fetchImpl !== 'function') throw new Error('当前 Node 版本不支持 fetch');
-  const res = await fetchImpl(endpoint.replace(/\/+$/, ''), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...digest, group: 'pocket-os' }),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
+  const init = { signal: AbortSignal.timeout(timeoutMs) };
+  let endpoint = raw.replace(/\/+$/, '');
+  if (/\/title\/body(?=$|[?#])/.test(endpoint)) {
+    // Bark 的路径形式：https://…/<key>/title/body?group=…，把占位符换成实际内容。
+    endpoint = endpoint.replace('/title/body',
+      '/' + encodeURIComponent(digest.title) + '/' + encodeURIComponent(digest.body));
+    init.method = 'GET';
+  } else {
+    init.method = 'POST';
+    init.headers = { 'content-type': 'application/json' };
+    init.body = JSON.stringify({ ...digest, group: 'pocket-os' });
+  }
+  const res = await fetchImpl(endpoint, init);
   const text = await res.text().catch(() => '');
   return { ok: res.ok, status: res.status, text: text.slice(0, 200) };
 }
 
-module.exports = { buildDigest, sendBark };
+function validBarkConfig(config) {
+  if (!config || Array.isArray(config) || typeof config !== 'object') return false;
+  if (Object.keys(config).some(key => !['url', 'time'].includes(key))) return false;
+  if (typeof config.url !== 'string' || config.url.length > 2048) return false;
+  if (config.time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(config.time)) return false;
+  if (!config.url.trim()) return true;
+  try {
+    const url = new URL(config.url);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+  } catch { return false; }
+}
+module.exports = { buildDigest, sendBark, validBarkConfig };

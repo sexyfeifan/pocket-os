@@ -17,7 +17,7 @@ const FeishuGanttProject = require('./feishu-gantt-project');
 const { DEFAULT_SOURCE, createSource } = require('./feishu-gantt-source');
 const { createEventHandler } = require('./feishu-gantt-events');
 const { BackupStore, readTopicDirectory, topicsForRestore, settingsForRestore } = require('./backup-store');
-const { buildDigest: buildBarkDigest, sendBark } = require('./bark-notify');
+const { buildDigest: buildBarkDigest, sendBark, validBarkConfig } = require('./bark-notify');
 let feishuGanttSync;
 
 const app = express();
@@ -815,6 +815,7 @@ function validCanboxConfig(config) {
 }
 const settingFields = {
   theme: value => typeof value === 'string' && value.length <= 80,
+  bark: validBarkConfig,
   stepDefs: validStepDefinitions,
   projectTemplates: value => Array.isArray(value) && value.length <= 20 && value.every(validProjectTemplate) &&
     new Set(value.map(template => template.id)).size === value.length,
@@ -1240,41 +1241,61 @@ process.on('uncaughtException', (error) => {
 });
 
 // ── 到期提醒（Bark）─────────────────────────────────────────────
-const BARK_URL = (process.env.POCKET_OS_BARK_URL || '').trim();
-const BARK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/.test((process.env.POCKET_OS_BARK_TIME || '').trim())
-  ? (process.env.POCKET_OS_BARK_TIME || '').trim() : '09:00';
+// 地址与时间优先读工作台「到期提醒」设置；环境变量作为尚未保存过设置时的默认值。
 const BARK_ZONE = (() => {
   const zone = (process.env.POCKET_OS_BARK_ZONE || 'Asia/Shanghai').trim();
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return zone; } catch { return 'Asia/Shanghai'; }
 })();
 let barkLastSentDay = '';
 
-async function runBarkDigest() {
-  if (!BARK_URL) throw new Error('未配置 POCKET_OS_BARK_URL');
+async function resolvedBarkConfig() {
+  let settings = {};
+  try { settings = (await readAppState()).settings || {}; } catch {}
+  const saved = settings.bark && typeof settings.bark === 'object' ? settings.bark : {};
+  const url = (typeof saved.url === 'string' && saved.url.trim()) || (process.env.POCKET_OS_BARK_URL || '').trim();
+  const time = (/^([01]\d|2[0-3]):[0-5]\d$/.test(saved.time || '') ? saved.time
+    : (process.env.POCKET_OS_BARK_TIME || '').trim()) || '09:00';
+  return { url, time, zone: BARK_ZONE };
+}
+
+async function runBarkDigest(urlOverride) {
+  const config = await resolvedBarkConfig();
+  const url = (typeof urlOverride === 'string' && urlOverride.trim()) || config.url;
+  if (!url) throw new Error('未配置 Bark 地址');
   const digest = buildBarkDigest(await readAllTopics());
   if (!digest) return { sent: false, reason: '今天没有需要提醒的排期' };
-  const result = await sendBark(BARK_URL, digest);
+  const result = await sendBark(url, digest);
   return { sent: true, ...result };
 }
 
 app.post('/api/notify/bark', async (req, res) => {
-  try { res.json(await runBarkDigest()); }
-  catch (error) { res.status(502).json({ error: 'Bark 推送失败：' + error.message }); }
+  try {
+    const override = req.body && typeof req.body.url === 'string' ? req.body.url.trim() : '';
+    if (override && !/^https?:\/\//i.test(override)) return res.status(400).json({ error: 'Bark 地址需以 http:// 或 https:// 开头' });
+    res.json(await runBarkDigest(override));
+  } catch (error) { res.status(502).json({ error: 'Bark 推送失败：' + error.message }); }
 });
 
-if (BARK_URL) {
-  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: BARK_ZONE, hour: '2-digit', minute: '2-digit', hour12: false });
-  const daily = new Intl.DateTimeFormat('en-CA', { timeZone: BARK_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
-  setInterval(() => {
+// 调度始终注册：设置里的 Bark 地址可以随时启停，不需要重启进程。
+let barkTickBusy = false;
+setInterval(async () => {
+  if (barkTickBusy) return;
+  barkTickBusy = true;
+  try {
+    const config = await resolvedBarkConfig();
+    if (!config.url) return;
     const now = new Date();
-    if (clock.format(now) !== BARK_TIME) return;
-    const day = daily.format(now);
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: config.zone, hour: '2-digit', minute: '2-digit', hour12: false });
+    if (clock.format(now) !== config.time) return;
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: config.zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .format(now) + '|' + config.url;
     if (day === barkLastSentDay) return;
     barkLastSentDay = day;
     runBarkDigest().then(result => console.log('Bark 定时提醒：', JSON.stringify(result)))
       .catch(error => console.error('Bark 定时提醒失败：', error.message));
-  }, 30000).unref?.();
-}
+  } catch (error) { console.error('Bark 定时检查失败：', error.message); }
+  finally { barkTickBusy = false; }
+}, 30000).unref?.();
 
 // ── 启动 ──
 removeStaleTempFiles(DATA_DIR).then(() => removeStaleTempFiles(TOPICS_DIR))

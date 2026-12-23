@@ -92,3 +92,17 @@ test('备份恢复切换设置纪元，旧补丁需要核对，当前凭证继�
   assert.equal((await state()).settings.theme,before.settings.theme);
   assert.equal((await request('/api/public/topics', undefined, {'x-api-key':apiKey})).status,200);
 });
+
+test('Bark 提醒设置可通过设置接口保存并校验地址', async () => {
+  const base = await state();
+  const patch = changes => request('/api/settings', {
+    settingsVersion: base.settingsVersion, settingsEpoch: base.settingsEpoch, changes
+  });
+  const bad = await patch({ bark: { before: base.settings.bark ?? null, value: { url: 'ftp://example.com/key', time: '09:00' } } });
+  assert.equal(bad.status, 400);
+  const good = await patch({ bark: { before: base.settings.bark ?? null, value: { url: 'https://bark.example.com:8443/KEY/title/body?group=example', time: '09:00' } } });
+  assert.equal(good.status, 200);
+  const after = await state();
+  assert.equal(after.settings.bark.url, 'https://bark.example.com:8443/KEY/title/body?group=example');
+  assert.equal(after.settings.bark.time, '09:00');
+});

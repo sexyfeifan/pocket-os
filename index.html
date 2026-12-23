@@ -364,6 +364,21 @@
           </div>
         </div>
       </div>
+        <div class="border-t border-beige-200 pt-4 mt-4">
+          <h4 class="text-sm font-semibold text-coffee mb-2">到期提醒（Bark）</h4>
+          <p class="text-xs text-coffee-light mb-2">填好 Bark 地址后，每天定时推一条提醒：今天发片、今天到期、今天开始与已逾期。地址可以是 https://…/你的key/title/body?group=pocket-os 这种带占位符的地址，也可以只填到 key（用 JSON POST）。留空即关闭。</p>
+          <label class="form-field text-sm">Bark 地址
+            <input id="bark-url" type="text" inputmode="url" class="form-control" placeholder="https://…/你的key/title/body?group=pocket-os" autocomplete="off">
+          </label>
+          <label class="form-field text-sm">每天推送时间
+            <input id="bark-time" type="time" class="form-control" value="09:00">
+          </label>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="testBark()" class="text-xs text-brand border border-brand rounded-lg px-3 py-1.5 hover:bg-brand hover:text-white transition-colors">立即试推</button>
+            <span id="bark-status" class="text-xs text-coffee-light" role="status"></span>
+          </div>
+        </div>
+      </div>
       <div class="form-actions form-panel-section border-t border-beige-200">
         <button onclick="closeSettings()" class="px-4 py-2 text-sm text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100 transition-colors">取消</button>
         <button id="save-step-settings" onclick="saveSettings()" class="px-5 py-2 text-sm bg-brand text-white rounded-lg hover:bg-brand-dark transition-colors font-medium">保存设置</button>
@@ -992,7 +1007,7 @@
   let _settingsComparison = null;
   let _browserDraftClosed = false;
   let _browserDraftUnavailable = false;
-  const editableSettingLabels = { stepDefs: '标准工序', projectTemplates: '项目模板', canbox: '拍摄通告连接', theme: '主题' };
+  const editableSettingLabels = { stepDefs: '标准工序', projectTemplates: '项目模板', canbox: '拍摄通告连接', theme: '主题', bark: '到期提醒（Bark）' };
   const _browserDraftStore = PocketDraftStore.create(localStorage, globalThis.sessionStorage, {
     id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
     navigation: globalThis.performance?.getEntriesByType?.('navigation')[0]?.type
@@ -2836,6 +2851,13 @@
     settingsDraft = structuredClone(_settingsChanges.get('stepDefs')?.value ?? getStepDefs());
     settingsDraftBase = { before: settingValue(appState.settings, 'stepDefs'), epoch: appState.settingsEpoch };
     renderSettingsList();
+    const barkValue = (_settingsChanges.get('bark')?.value ?? settingValue(_settingsBaseline, 'bark')) || {};
+    const barkUrlInput = document.getElementById('bark-url');
+    if (barkUrlInput) barkUrlInput.value = barkValue.url || '';
+    const barkTimeInput = document.getElementById('bark-time');
+    if (barkTimeInput) barkTimeInput.value = barkValue.time || '09:00';
+    const barkStatus = document.getElementById('bark-status');
+    if (barkStatus) barkStatus.textContent = '';
     document.getElementById('settings-modal').classList.remove('hidden');
     const display = document.getElementById('api-key-display');
     display.textContent = '正在读取…';
@@ -2883,6 +2905,21 @@
   function settingsAddStep() { settingsDraft.push({ key: 'step_' + Date.now(), name: '新工序', color: '#B8D4E3', offset: 1, duration: 1 }); renderSettingsList(); }
   function settingsRemoveStep(i) { if (settingsDraft.length <= 1) { alert('至少保留一个工序'); return; } settingsDraft.splice(i, 1); renderSettingsList(); }
   function settingsRestoreDefaults() { if (!confirm('恢复默认工序将覆盖当前设置，继续？')) return; settingsDraft = JSON.parse(JSON.stringify(DEFAULT_STEP_DEFS)); renderSettingsList(); }
+  async function testBark() {
+    const status = document.getElementById('bark-status');
+    const url = (document.getElementById('bark-url').value || '').trim();
+    if (!url) { status.textContent = '先填 Bark 地址'; return; }
+    if (!/^https?:\/\//i.test(url)) { status.textContent = '地址需以 http:// 或 https:// 开头'; return; }
+    status.textContent = '正在试推…';
+    try {
+      const res = await fetch('/api/notify/bark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '试推失败');
+      status.textContent = data.sent ? '已推送，请查看手机' : (data.reason || '今天没有需要提醒的排期');
+    } catch (error) {
+      status.textContent = '试推失败：' + (error.message || '未知错误');
+    }
+  }
   async function generateApiKey() {
     const button = document.getElementById('generate-public-api-key');
     if (button.disabled) return;
@@ -2904,18 +2941,24 @@
       return;
     }
     if (settingsDraft.length > 200) { showToast('最多可保存 200 个工序', 'warn'); return; }
+    const barkUrl = (document.getElementById('bark-url').value || '').trim();
+    if (barkUrl && !/^https?:\/\//i.test(barkUrl)) { showToast('Bark 地址需以 http:// 或 https:// 开头', 'warn'); return; }
+    const barkTime = document.getElementById('bark-time').value || '09:00';
     const button = document.getElementById('save-step-settings');
     if (button.disabled) return;
     button.disabled = true;
     appState.settings.stepDefs = settingsDraft.map(step => ({ ...step, name: step.name.trim() }));
     markSettingsDirty('stepDefs', _settingsChanges.has('stepDefs') ? null : settingsDraftBase);
+    appState.settings.bark = (barkUrl || barkTime !== '09:00') ? { url: barkUrl, time: barkTime } : null;
+    markSettingsDirty('bark', _settingsChanges.has('bark') ? null : { before: settingValue(_settingsBaseline, 'bark'), epoch: appState.settingsEpoch });
     saveData();
     try {
       if (savingPromise) await savingPromise;
-      if (_settingsChanges.has('stepDefs')) await flushSave();
-      const pending = _settingsChanges.get('stepDefs');
-      if (pending) {
-        if (!pending.rejected) showToast(settingConflicted('stepDefs', pending)
+      if (_settingsChanges.has('stepDefs') || _settingsChanges.has('bark')) await flushSave();
+      const pendingKey = ['stepDefs', 'bark'].find(key => _settingsChanges.has(key));
+      if (pendingKey) {
+        const pending = _settingsChanges.get(pendingKey);
+        if (!pending.rejected) showToast(settingConflicted(pendingKey, pending)
           ? '请关闭此弹窗并核对设置冲突' : '设置暂时未保存，请重试', 'warn');
         return;
       }
