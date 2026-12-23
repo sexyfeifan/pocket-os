@@ -189,3 +189,11 @@ test('界面文案不含装饰性感叹号', () => {
   }
   assert.deepEqual(offenders, [], `文案中的感叹号:\n${offenders.join('\n')}`);
 });
+
+test('交互动效尊重系统的减少动态偏好', () => {
+  const css = read('viewer.css');
+  assert.match(css, /prefers-reduced-motion/, '视觉动效没有 reduced-motion 处理');
+  const js = read('viewer.js');
+  assert.match(js, /prefers-reduced-motion/, '惯性拖拽没有检查 reduced-motion');
+  assert.match(js, /view-tab-indicator/, '缺少视图标签滑块');
+});

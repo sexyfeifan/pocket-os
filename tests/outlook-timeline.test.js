@@ -95,3 +95,19 @@ test('鼠标轻点可打开详情，横拖或来回拖动后不会误触打开�
   g.start(200,50);assert.deepEqual(g.move(100,50),{dx:100,dy:0});assert.deepEqual(g.move(200,50),{dx:-100,dy:0});assert.equal(g.end(),true);
   assert.equal(g.move(300,50),null);
 });
+
+test('拖拽松手速度只取最近一段样本，更早的拖动不影响惯性', () => {
+  const samples = [
+    { t: 0, dx: 50, dy: 0 },
+    { t: 1000, dx: 8, dy: 2 },
+    { t: 1016, dx: 8, dy: 2 },
+    { t: 1032, dx: 8, dy: 2 }
+  ];
+  const v = T.releaseVelocity(samples, 1040);
+  assert.ok(Math.abs(v.x - 24 / 32) < 1e-9, '横向速度');
+  assert.ok(Math.abs(v.y - 6 / 32) < 1e-9, '纵向速度');
+  assert.deepEqual(T.releaseVelocity([], 1040), { x: 0, y: 0 });
+  assert.deepEqual(T.releaseVelocity([{ t: 1030, dx: 5 }], 1040), { x: 0, y: 0 });
+  // 停顿超过窗口再松手：没有速度，不应继续滑行。
+  assert.deepEqual(T.releaseVelocity(samples, 2000), { x: 0, y: 0 });
+});

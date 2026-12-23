@@ -201,3 +201,17 @@ footer{padding-bottom:60px}
 }
 .time-note-label { position: static; color: inherit; font-size: 11px; }
 .time-note-label .time-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── 交互反馈 ─────────────────────────────────────────────── */
+/* 视图标签：一个滑块在四个按钮之间过渡，而不是瞬间换底色。 */
+nav[aria-label="看板视图"]{position:relative}
+nav[aria-label="看板视图"] button{position:relative;z-index:1;transition:color .18s ease,background-color .18s ease}
+nav[aria-label="看板视图"] button[aria-pressed="true"]{background:transparent}
+.view-tab-indicator{position:absolute;top:0;left:0;z-index:0;background:var(--ink);border-radius:8px;pointer-events:none;transition:transform .22s cubic-bezier(.2,.8,.2,1),width .22s cubic-bezier(.2,.8,.2,1),height .22s cubic-bezier(.2,.8,.2,1)}
+/* 按钮按下时下沉 1px，点击有即时的反馈。 */
+button{transition:background-color .16s ease,border-color .16s ease}
+button:active:not(:disabled){transform:translateY(1px)}
+/* 切换视图时内容轻轻上浮。 */
+@keyframes viewEnter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+#content.view-enter{animation:viewEnter .18s ease-out}
+@media (prefers-reduced-motion: reduce){.view-tab-indicator{transition:none}#content.view-enter{animation:none}button:active:not(:disabled){transform:none}}

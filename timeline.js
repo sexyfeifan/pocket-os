@@ -34,5 +34,15 @@
       move(x,y){if(!active)return null;const dx=lastX-x,dy=lastY-y;if(moved||Math.abs(dx)>4||Math.abs(dy)>4){moved=true;lastX=x;lastY=y;return {dx,dy};}return null;},
       end(){active=false;return moved;} };
   }
-  return {number,date,add,windowStart,cellWidth,pageDays,bounds,layout,gesture};
+  // 拖拽松手瞬间的速度（px/ms）：取最近一小段时间里的位移样本。
+  function releaseVelocity(samples, now, windowMs = 140) {
+    const recent = (samples || []).filter(s => s && now - s.t <= windowMs);
+    if (recent.length < 2) return { x: 0, y: 0 };
+    const span = recent[recent.length - 1].t - recent[0].t;
+    if (span <= 0) return { x: 0, y: 0 };
+    let x = 0, y = 0;
+    for (const sample of recent) { x += sample.dx; y += sample.dy; }
+    return { x: x / span, y: y / span };
+  }
+  return {number,date,add,windowStart,cellWidth,pageDays,bounds,layout,gesture,releaseVelocity};
 });

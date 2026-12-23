@@ -51,6 +51,8 @@
     /* A field icon sits on the text baseline and never changes the row height. */
     .field { display: inline-flex; align-items: center; gap: 4px; }
     .field-icon { flex-shrink: 0; vertical-align: -2px; opacity: .75; }
+    /* 交互反馈：按钮按下时轻微下沉。 */
+    button:not(:disabled):active { transform: translateY(1px); }
     /* Equal-width figures: the day column, month headers, percentages and
        counts must line up vertically instead of shifting with their digits. */
     .gantt-scroll th, .gantt-scroll td, .tabular-nums,

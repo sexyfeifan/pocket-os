@@ -254,6 +254,25 @@
     scope.querySelectorAll('[data-timeline-key]').forEach(root=>{
       drawTimeline(root);
       const drag=T.gesture();let pointer=null,suppressClick=false,frame=null;
+      let samples=[],glideFrame=0;
+      const prefersStill=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const stopGlide=()=>{if(glideFrame){cancelAnimationFrame(glideFrame);glideFrame=0;}};
+      // 松手后按最后一段拖拽速度滑行一小段，再逐渐停下。
+      const glide=(vx,vy)=>{
+        stopGlide();
+        if(prefersStill()||(Math.abs(vx)<0.05&&Math.abs(vy)<0.05))return;
+        let previous=performance.now();
+        const step=now=>{
+          const elapsed=Math.max(0,Math.min(40,now-previous));previous=now;
+          root.scrollLeft+=vx*elapsed;root.scrollTop+=vy*elapsed;
+          const decay=Math.pow(0.92,elapsed/16.7);
+          vx*=decay;vy*=decay;
+          if(Math.abs(vx)<0.02&&Math.abs(vy)<0.02){glideFrame=0;return;}
+          glideFrame=requestAnimationFrame(step);
+        };
+        glideFrame=requestAnimationFrame(step);
+      };
+      root.addEventListener('wheel',stopGlide,{passive:true});
       root.addEventListener('scroll',()=>{
         rememberTimeline(root);
         if(frame)return;
@@ -265,6 +284,7 @@
       });
       root.addEventListener('pointerdown',e=>{
         if(e.pointerType!=='mouse'||e.button!==0)return;
+        stopGlide();samples=[];
         pointer=e.pointerId;suppressClick=false;drag.start(e.clientX,e.clientY);
       });
       root.addEventListener('pointermove',e=>{
@@ -272,13 +292,23 @@
         const delta=drag.move(e.clientX,e.clientY);if(!delta)return;
         root.setPointerCapture(e.pointerId);root.classList.add('panning');suppressClick=true;
         root.scrollLeft+=delta.dx;root.scrollTop+=delta.dy;e.preventDefault();
+        samples.push({t:performance.now(),dx:delta.dx,dy:delta.dy});
+        if(samples.length>24)samples.shift();
       });
-      const end=()=>{if(pointer===null)return;drag.end();pointer=null;root.classList.remove('panning');};
-      root.addEventListener('pointerup',end);root.addEventListener('pointercancel',end);root.addEventListener('lostpointercapture',end);
-      root.addEventListener('pointerleave',()=>{if(!root.classList.contains('panning'))end();});
+      const end=keepVelocity=>{
+        if(pointer===null)return;
+        const velocity=keepVelocity?T.releaseVelocity(samples,performance.now()):null;
+        drag.end();pointer=null;root.classList.remove('panning');samples=[];
+        if(velocity)glide(velocity.x,velocity.y);else stopGlide();
+      };
+      root.addEventListener('pointerup',()=>end(true));
+      root.addEventListener('pointercancel',()=>end(false));
+      root.addEventListener('lostpointercapture',()=>end(false));
+      root.addEventListener('pointerleave',()=>{if(!root.classList.contains('panning'))end(false);});
       root.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopPropagation();suppressClick=false;}},true);
       root.addEventListener('dragstart',e=>e.preventDefault());
       root.addEventListener('keydown',e=>{
+        stopGlide();
         if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
         e.preventDefault();
         if(e.key==='Home'||e.key==='End')jumpTimeline(root,e.key==='Home'?'first':'last');
@@ -298,6 +328,23 @@
     if(!S.validDate(date))return;
     state.date=T.add(date,innerWidth<=640?0:-2);state.fraction=0;drawTimeline(root);
   }
+  let viewTabIndicator=null;
+  function placeViewTabIndicator(){
+    const nav=document.querySelector('nav[aria-label="看板视图"]');
+    if(!nav||typeof document.createElement!=='function')return;
+    const active=nav.querySelector('button[aria-pressed="true"]');
+    if(!active)return;
+    if(!viewTabIndicator||!viewTabIndicator.isConnected){
+      viewTabIndicator=document.createElement('span');
+      viewTabIndicator.className='view-tab-indicator';
+      viewTabIndicator.setAttribute('aria-hidden','true');
+      nav.insertBefore(viewTabIndicator,nav.firstChild);
+    }
+    viewTabIndicator.style.width=active.offsetWidth+'px';
+    viewTabIndicator.style.height=active.offsetHeight+'px';
+    viewTabIndicator.style.transform='translate('+active.offsetLeft+'px, '+active.offsetTop+'px)';
+  }
+  let lastRenderedView;
   function render() {
     const scroll = document.querySelector('#content .calendar-scroll');
     const position = scroll ? [scroll.scrollLeft,scroll.scrollTop] : [0,0];
@@ -318,6 +365,7 @@
       delete exportCurrent.dataset.scheduleImageTo;
     }
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+    placeViewTabIndicator();
     $('date-controls').hidden=!['calendar','panorama'].includes(view) || Boolean(projectScope && !items.length);
     $('calendar-mode').hidden=view!=='calendar'; $('zoom').hidden=view!=='panorama';
     $('project-scope').hidden = !projectScope;
@@ -342,7 +390,14 @@
       : '没有符合条件的项目。可清除筛选，或在工作台创建项目。' : '尚未获取数据，请检查连接后刷新。';
     const emptyState = items.length ? '' : `<p class="empty">${empty}</p>`;
     const showCalendar = loaded && view === 'calendar' && !projectScope;
-    $('content').innerHTML = emptyState + (items.length || showCalendar ? ({overview,cards,calendar,panorama}[view])(items) : '');
+    const contentEl=$('content');
+    contentEl.innerHTML = emptyState + (items.length || showCalendar ? ({overview,cards,calendar,panorama}[view])(items) : '');
+    if(view!==lastRenderedView && lastRenderedView!==undefined){
+      contentEl.classList.toggle('view-enter',false);
+      void contentEl.offsetWidth;
+      contentEl.classList.toggle('view-enter',true);
+    }
+    lastRenderedView=view;
     const next=document.querySelector('#content .calendar-scroll');if(next){next.scrollLeft=position[0];next.scrollTop=position[1];}
     mountTimelines($('content'));
     if(detail && $('detail').open)renderDetail();
@@ -558,7 +613,7 @@
     startTimers();
     if (!document.hidden) { refreshDisplayedDay(); load(); connect(); }
   });
-  let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});});});
+  let resizeFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{document.querySelectorAll('[data-timeline-key]').forEach(root=>{if(root.clientWidth)drawTimeline(root);});placeViewTabIndicator();});});
 
   PocketCalendarDownload.bind($('sync-dialog'), $('sync-calendar'), internal ? '/api/calendar.ics' : '/api/view/calendar.ics');
   PocketScheduleImageExport.bind({ projects: () => view === 'panorama' ? panoramaOrder(filtered()) : filtered(), projectScoped: () => Boolean(projectScope),
