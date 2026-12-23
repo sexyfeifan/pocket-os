@@ -205,3 +205,27 @@ test('corrects a renamed main shoot and reports manual shoot nodes the scene tab
   assert.equal(synced.productionSteps.some(step => step.key.startsWith('fg_scene_')), false);
   assert.deepEqual(unmanagedShootSteps(synced).map(step => step.key), ['custom_indoor']);
 });
+
+test('falls back to 拍摄开始/拍摄结束 only for a project without scene rows', () => {
+  const fallback = { start: '2027-01-04', end: '2027-01-07' };
+  const stored = topic({ start: '2026-12-28', end: '2026-12-30' });
+  const synced = merge(stored, { ...project([]), shootFallback: fallback });
+
+  assert.deepEqual(timeline(synced), [['shoot', '拍摄', [fallback]]]);
+  assert.equal(synced.productionSteps.filter(step => step.key === 'shoot').length, 1);
+  assert.deepEqual(unmanagedShootSteps(synced), []);
+
+  // The scene table still wins when both sources are present.
+  const both = merge(stored, { ...project([{ ...firstScene, ...shootDate }]), shootFallback: fallback });
+  assert.deepEqual(timeline(both).find(([key]) => key === 'shoot'), ['shoot', '拍摄', [shootDate]]);
+
+  // A scene that disappears falls back to the table field instead of
+  // resurrecting the old pre-sync date kept for undo.
+  const bound = merge(topic({ start: '2026-12-09', end: '2026-12-16' }), incomingWithScene());
+  const recovered = merge(bound, { ...project([]), shootFallback: fallback }, new Set([firstScene.recordId]));
+  assert.deepEqual(timeline(recovered), [['shoot', '拍摄', [fallback]]]);
+});
+
+function incomingWithScene() {
+  return project([{ ...firstScene, name: '拍摄 2026-12-02 至 2026-12-04' }]);
+}

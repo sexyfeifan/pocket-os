@@ -18,7 +18,8 @@ const projectFields = {
   粗剪: ['fldg4AUYu7', 5], 文案: ['fldrty6guw', 5], ACO: ['fld4uqKBER', 5], BCO: ['fldDSPA5BE', 5],
   老刀出发到达时间: ['flddrS1E0U', 5], 老刀离开时间: ['fldCts7Kl1', 5],
   导演: ['fld0JWniMf', 1], 制片: ['fldmdtZ3N2', 1], 摄影: ['fldx7upMdh', 1], 录音: ['fldiASypM7', 1],
-  后期: ['fldiL14NP2', 1], 研发: ['fldiE1Jkcm', 1], 运营: ['fldWpGWZyN', 1], 商务: ['fldfSZPK5R', 1]
+  后期: ['fldiL14NP2', 1], 研发: ['fldiE1Jkcm', 1], 运营: ['fldWpGWZyN', 1], 商务: ['fldfSZPK5R', 1],
+  拍摄开始: ['fldrQ63O8R', 5], 拍摄结束: ['fldYK6thmM', 5]
 };
 const sceneFields = {
   场次名称: ['fldNBI1sq9', 1], 开始日期: ['fldrUBooqx', 5], 结束日期: ['fldUfNhii6', 5],
@@ -59,8 +60,12 @@ test('maps Shanghai dates, standalone stages and roles, and independently linked
   ]);
   assert.deepEqual(project.linkedSceneIds, ['recIndoor', 'recOutdoor', 'recSecondUnit', 'recUndated']);
   assert.deepEqual(legacy.stages, []);
+  assert.deepEqual(legacy.shootFallback, { start: '2026-12-31', end: '2026-12-31' });
   assert.deepEqual(legacy.appearance, { start: '2027-01-02', end: '2027-01-02' });
   assert.deepEqual(undated.stages, []);
+  // A linked scene with dates cleared is authoritative over the fallback fields.
+  assert.equal(undated.shootFallback, undefined);
+  assert.equal(project.shootFallback, undefined);
   assert.deepEqual(snapshot.sceneRecordIds, ['recIndoor', 'recOutdoor', 'recSecondUnit', 'recUndated', 'recUnlinked']);
   assert.equal(snapshot.warnings.length, 3);
 });
@@ -163,7 +168,40 @@ test('accepts the retired Feishu fields being gone and ignores any leftover valu
     老刀出发到达时间: '2026-12-03'
   })], []).projects;
   assert.deepEqual(project.stages, []);
+  assert.deepEqual(project.shootFallback, { start: '2026-11-01', end: '2026-11-05' });
   assert.deepEqual(project.appearance, { start: '2026-12-03', end: '2026-12-03' });
+});
+
+test('tolerates missing or formula-typed shooting fallback fields', async () => {
+  const names = [];
+  const sourceWithout = createSource(env, { fetchImpl: async (url, options) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith('/tenant_access_token/internal')) return tenantToken();
+    const isProjectTable = pathname.includes(`/${DEFAULT_SOURCE.projectTableId}/`);
+    if (pathname.endsWith('/fields')) {
+      const fields = { ...projectFields };
+      delete fields.拍摄开始; delete fields.拍摄结束;
+      return page(metadata(isProjectTable ? fields : sceneFields));
+    }
+    if (!isProjectTable) return page([]);
+    names.push(JSON.parse(options.body).field_names);
+    return page([]);
+  } });
+  const without = await sourceWithout.inspect();
+  assert.deepEqual(without.fallbackFields, []);
+  await sourceWithout.readSnapshot();
+  assert.equal(names[0].includes('拍摄开始'), false);
+  assert.equal(names[0].includes('拍摄结束'), false);
+
+  const formulaFields = {
+    ...projectFields, 拍摄开始: ['fldrQ63O8R', 20], 拍摄结束: ['fldYK6thmM', 20]
+  };
+  const sourceFormula = createSource(env, { fetchImpl: async url => {
+    if (url.endsWith('/tenant_access_token/internal')) return tenantToken();
+    return page(metadata(url.includes(DEFAULT_SOURCE.projectTableId) ? formulaFields : sceneFields));
+  } });
+  const formula = await sourceFormula.inspect();
+  assert.deepEqual(formula.fallbackFields, ['拍摄开始', '拍摄结束']);
 });
 
 test('fails protected reads without credentials, when the schema drifts, or on an incomplete page', async () => {

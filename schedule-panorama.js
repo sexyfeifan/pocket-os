@@ -28,9 +28,9 @@
 
       const startOffset = Math.max(0, Timeline.number(event.start) - Timeline.number(start));
       const endOffset = Math.min(axis.count, Timeline.number(event.end) - Timeline.number(start) + 1);
-      const barInset = Math.min(3, (endOffset - startOffset) * axis.dayWidth / 5);
-      const barWidth = Math.max(2, (endOffset - startOffset) * axis.dayWidth - 2 * barInset);
-      const barX = Math.min(timelineWidth - barWidth, startOffset * axis.dayWidth + barInset);
+      // Keep the bar length exactly proportional to its days on the same axis.
+      const barWidth = (endOffset - startOffset) * axis.dayWidth;
+      const barX = Math.max(0, Math.min(timelineWidth - barWidth, startOffset * axis.dayWidth));
       const name = event.name || '制作节点';
       const labels = wrap(ctx, name, labelWidth, fonts.label);
       const dates = event.start === event.end ? event.start : `${event.start} 至 ${event.end}`;

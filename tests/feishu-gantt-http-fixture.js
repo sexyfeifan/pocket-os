@@ -11,7 +11,8 @@ const projects = {
   粗剪: ['fldg4AUYu7', 5], 文案: ['fldrty6guw', 5], ACO: ['fld4uqKBER', 5], BCO: ['fldDSPA5BE', 5],
   老刀出发到达时间: ['flddrS1E0U', 5], 老刀离开时间: ['fldCts7Kl1', 5],
   导演: ['fld0JWniMf', 1], 制片: ['fldmdtZ3N2', 1], 摄影: ['fldx7upMdh', 1], 录音: ['fldiASypM7', 1],
-  后期: ['fldiL14NP2', 1], 研发: ['fldiE1Jkcm', 1], 运营: ['fldWpGWZyN', 1], 商务: ['fldfSZPK5R', 1]
+  后期: ['fldiL14NP2', 1], 研发: ['fldiE1Jkcm', 1], 运营: ['fldWpGWZyN', 1], 商务: ['fldfSZPK5R', 1],
+  拍摄开始: ['fldrQ63O8R', 5], 拍摄结束: ['fldYK6thmM', 5]
 };
 const scenes = {
   场次名称: ['fldNBI1sq9', 1], 开始日期: ['fldrUBooqx', 5], 结束日期: ['fldUfNhii6', 5],

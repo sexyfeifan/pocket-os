@@ -115,6 +115,26 @@ test('continuous PNG uses a denser date grid for many overlapping project rows w
   assert(labels.some(({ value }) => value === '2027-12-31'));
 });
 
+test('continuous PNG bars stay exactly one day wide per date on the fitted axis', async () => {
+  const { bars, width, scaleX } = await recordRender({
+    start: '2026-11-02', end: '2027-02-01',
+    topics: [{ id: 'a', title: '宽度核对' }],
+    events: [
+      { topicId: 'a', name: '一天', start: '2026-12-01', end: '2026-12-01', color: '#111111' },
+      { topicId: 'a', name: '两天', start: '2026-12-07', end: '2026-12-08', color: '#222222' },
+      { topicId: 'a', name: '九天', start: '2026-12-07', end: '2026-12-15', color: '#333333' }
+    ]
+  });
+  const layoutWidth = width / scaleX;
+  const timelineWidth = layoutWidth - canvas.margin * 2 - canvas.projectWidth;
+  const dayWidth = timelineWidth / 92;
+  const byColor = new Map(bars.map(bar => [bar.color, bar]));
+  for (const [color, days] of [['#111111', 1], ['#222222', 2], ['#333333', 9]]) {
+    assert.ok(Math.abs(byColor.get(color).width - days * dayWidth) < 1e-6, `${days} 天`);
+  }
+  assert.ok(Math.abs(byColor.get('#222222').x - byColor.get('#111111').x - 6 * dayWidth) < 1e-6);
+});
+
 test('continuous PNG wraps colored personnel names in the project column and respects the selected dates', async () => {
   const longName = '这个名字需要在项目左栏对齐并自动换行';
   const start = '2027-01-02', end = '2027-01-05';

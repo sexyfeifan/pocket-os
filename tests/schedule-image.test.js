@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { render } = require('../schedule-image');
+const { render, canvas } = require('../schedule-image');
 
 async function renderToRecordingCanvas(input) {
   const text = [];
@@ -16,7 +16,7 @@ async function renderToRecordingCanvas(input) {
       labels.push({ value, x, y, font: this.font, color: this.fillStyle });
     },
     roundRect(x, y, width, height) {
-      if (height === 10) bars.push({ x, y, width });
+      if (height === 10) bars.push({ x, y, width, color: this.fillStyle });
       if (this.fillStyle === '#392B21') plaques.push({ x, y, width, height });
     },
     fillRect(x, y, _width, height) {
@@ -135,6 +135,24 @@ test('PNG fits a year on one canvas and prints exact event dates under coarser c
   assert(width < 8192);
   assert.equal(bars.length, 1);
   assert(bars[0].width >= 2);
+});
+
+test('PNG bars cover exactly one date width per day on the compact weekly axis', async () => {
+  const { bars } = await renderToRecordingCanvas({
+    start: '2026-11-02', end: '2027-02-01',
+    topics: [{ id: 'a', title: '宽度核对' }],
+    events: [
+      { topicId: 'a', name: '一天', start: '2026-12-01', end: '2026-12-01', color: '#111111' },
+      { topicId: 'a', name: '两天', start: '2026-12-07', end: '2026-12-08', color: '#222222' },
+      { topicId: 'a', name: '九天', start: '2026-12-07', end: '2026-12-15', color: '#333333' }
+    ]
+  });
+  const dayWidth = canvas.dateAxis('2026-11-02', '2027-02-01').dayWidth;
+  const byColor = new Map(bars.map(bar => [bar.color, bar]));
+  for (const [color, days] of [['#111111', 1], ['#222222', 2], ['#333333', 9]]) {
+    assert.ok(Math.abs(byColor.get(color).width - days * dayWidth) < 1e-9, `${days} 天`);
+  }
+  assert.ok(Math.abs(byColor.get('#222222').x - byColor.get('#111111').x - 6 * dayWidth) < 1e-9);
 });
 
 test('invalid or reversed dates are rejected before generating a canvas', async () => {

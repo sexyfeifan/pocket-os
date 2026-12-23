@@ -204,9 +204,10 @@
     const { event } = row;
     const start = timelineX + row.startIndex * dayWidth;
     const end = timelineX + (row.endIndex + 1) * dayWidth;
-    const inset = Math.min(3, (end - start) / 5);
-    const width = Math.max(2, end - start - inset * 2);
-    const x = Math.max(timelineX, Math.min(right - width, (start + end - width) / 2));
+    // A bar must cover exactly its calendar days: one day is one dayWidth,
+    // two days are two dayWidths, even with the compact weekly/monthly axis.
+    const width = end - start;
+    const x = Math.max(timelineX, Math.min(right - width, start));
     const y = top + Math.floor(row.height / 2);
     const color = /^(#[\da-f]{3}|#[\da-f]{6})$/i.test(event.color) ? event.color : colors.fallback;
     rounded(ctx, color, x, y - 5, width, 10, Math.min(4, width / 2));
