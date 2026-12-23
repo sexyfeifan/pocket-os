@@ -382,3 +382,32 @@ test('a new Feishu record is created and bound on the next sync when the scope i
   const shoot = created.productionSteps.find(step => step.key === 'fg_scene_recAddedScene');
   assert.deepEqual(Schedule.ranges(shoot), [{ start: '2027-01-28', end: '2027-01-30' }]);
 });
+
+test('the sync interval can be changed from the panel API and reports the next poll time', async t => {
+  const { start, json, post, setFixture } = await harness(t);
+  const project = record('recInterval', { 项目名: '间隔设置' });
+  await setFixture({ projects: [project], scenes: [] });
+  await start();
+  const preview = await post(integration + '/preview');
+  await post(integration + '/bindings', { token: preview.token, scope: 'selected', choices: [
+    { recordId: 'recInterval', action: 'create' } ] });
+  const initial = await json(integration + '/status');
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.intervalMinutes, 10);
+  assert.equal(initial.nextPollAt, null);
+
+  const saved = await post(integration + '/config', { enabled: true, intervalMinutes: 15 });
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.intervalMinutes, 15);
+  assert.ok(Date.parse(saved.nextPollAt) > Date.now() + 14 * 60_000);
+  assert.ok(Date.parse(saved.nextPollAt) <= Date.now() + 15 * 60_000 + 2000);
+
+  const changed = await post(integration + '/config', { intervalMinutes: 5 });
+  assert.equal(changed.enabled, true);
+  assert.equal(changed.intervalMinutes, 5);
+  assert.ok(Date.parse(changed.nextPollAt) <= Date.now() + 5 * 60_000 + 2000);
+
+  for (const invalid of [0, 1441, 1.5, '10']) await post(integration + '/config', { intervalMinutes: invalid }, 400);
+  const stored = await json('/api/data');
+  assert.equal(stored.feishuGanttSync.intervalMinutes, 5);
+});

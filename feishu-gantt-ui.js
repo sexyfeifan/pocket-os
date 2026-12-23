@@ -137,7 +137,17 @@ var PocketFeishuGantt = (() => {
         <dt>同步范围</dt><dd>${!status.initialized ? '待首次确认' : status.scope === 'all' ? '所选项目及飞书后续新增' : '已选择的项目'}</dd>
         <dt>飞书事件</dt><dd>${status.eventConfigured ? '接收接口已配置' : '待配置'}</dd>
         <dt>断线补查</dt><dd>每 ${Number(status.intervalMinutes)} 分钟</dd>
+        <dt>下次补查</dt><dd>${status.enabled && status.nextPollAt && Number.isFinite(new Date(status.nextPollAt).getTime())
+          ? escape(dateTime.format(new Date(status.nextPollAt))) : status.enabled ? '待计算' : '自动同步已关闭'}</dd>
       </dl>
+      <div class="gantt-sync-actions">
+        <label class="form-field">断线补查间隔（分钟）
+          <input class="form-control" type="number" min="1" max="1440" step="1" inputmode="numeric"
+            data-gantt-interval value="${Number(status.intervalMinutes)}">
+        </label>
+        ${button('interval', '保存补查间隔', { disabled: status.running })}
+      </div>
+      <p class="workflow-help">保存后立即重新计时，并保存到同步设置。范围 1–1440 分钟。</p>
       ${!status.configured ? '<p class="gantt-sync-error">飞书应用凭证尚未配置。配置 Docker 环境后重启 Pocket OS。</p>' : ''}
       <p class="workflow-help">同步只读取飞书。飞书新建项目的排期默认公开，岗位姓名和拍摄地仅在授权工作台可见。绑定已有项目时沿用原有可见范围。</p>
       <div class="gantt-sync-actions">
@@ -257,7 +267,8 @@ var PocketFeishuGantt = (() => {
 
   const pendingMessages = {
     refresh:'正在读取同步状态…', connection:'正在读取字段元数据…', preview:'正在读取飞书排期…',
-    apply:'正在核对并同步已选择的项目…', sync:'正在同步…', enable:'正在启用自动同步…', disable:'正在关闭自动同步…'
+    apply:'正在核对并同步已选择的项目…', sync:'正在同步…', enable:'正在启用自动同步…', disable:'正在关闭自动同步…',
+    interval:'正在保存断线补查间隔…'
   };
 
   async function dispatch(action) {
@@ -266,7 +277,7 @@ var PocketFeishuGantt = (() => {
     if (action === 'close') { if (!current.writing) dialog.close(); return; }
     if (current.busy) return;
     current.busy = true;
-    current.writing = ['apply', 'sync', 'enable', 'disable'].includes(action);
+    current.writing = ['apply', 'sync', 'enable', 'disable', 'interval'].includes(action);
     dialog.setAttribute('aria-busy', 'true');
     const controls = [...content.querySelectorAll(':is(button,select,input):not(:disabled)')];
     const close = dialog.querySelector('[data-gantt-action="close"]');
@@ -302,6 +313,13 @@ var PocketFeishuGantt = (() => {
           if (action === 'enable') await settleEditor();
           current.status = await request('/config', { enabled: action === 'enable' });
           break;
+        case 'interval': {
+          await settleEditor();
+          const input = content.querySelector('[data-gantt-interval]');
+          current.status = await request('/config', { intervalMinutes: Number(input?.value) });
+          message = '已保存断线补查间隔。';
+          break;
+        }
       }
       if (session !== current) return;
       if (current.preview) showPreview(current); else showStatus(current);

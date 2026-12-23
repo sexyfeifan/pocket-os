@@ -23,7 +23,7 @@ POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY=
 POCKET_OS_FEISHU_POLL_MINUTES=10
 ```
 
-`POCKET_OS_PASSWORD` 启用工作台。没有飞书凭证时 Pocket 可正常启动，飞书同步面板会提示配置凭证。自动同步默认关闭。补查间隔支持 1–1440 分钟。App Secret、Verification Token 和 Encrypt Key 由部署环境持有。
+`POCKET_OS_PASSWORD` 启用工作台。没有飞书凭证时 Pocket 可正常启动，飞书同步面板会提示配置凭证。自动同步默认关闭。补查间隔支持 1–1440 分钟，可在同步面板的「同步设置」里直接修改并保存（保存后重新计时）；`POCKET_OS_FEISHU_POLL_MINUTES` 只作为尚未在面板保存时的默认值。面板会显示下一次断线补查时间。App Secret、Verification Token 和 Encrypt Key 由部署环境持有。
 
 ### 接收变更事件
 

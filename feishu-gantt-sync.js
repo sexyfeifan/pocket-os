@@ -9,18 +9,23 @@ const initial = { enabled: false, initialized: false, scope: 'selected', selecte
 const dateNow = () => new Date().toISOString();
 const errorWithStatus = (message, status = 400) => Object.assign(new Error(message), { status });
 const fail = (message, status) => { throw errorWithStatus(message, status); };
+const validInterval = value => Number.isSafeInteger(value) && value >= 1 && value <= 1440;
 
 module.exports = function createFeishuGanttSync({ source, sourceInfo, readState, readTopics, lock, commit, intervalMinutes, eventConfigured }) {
   const router = express.Router();
+  const defaultIntervalMinutes = validInterval(intervalMinutes) ? intervalMinutes : 10;
   const previews = new Map();
   let running = false;
   let eventTimer;
+  let pollTimer = null;
+  let nextPollAt = null;
   let queuedEvent = false;
   const deletedScenes = new Set();
 
   function config(state) {
     const saved = state.feishuGanttSync;
-    return Project.sameSource(saved?.source, sourceInfo) ? { ...initial, ...saved } : { ...initial };
+    const settings = Project.sameSource(saved?.source, sourceInfo) ? { ...initial, ...saved } : { ...initial };
+    return { ...settings, intervalMinutes: validInterval(settings.intervalMinutes) ? settings.intervalMinutes : defaultIntervalMinutes };
   }
 
   function inScope(settings, id) {
@@ -36,9 +41,10 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
   }
 
   function status({ settings, bindings }) {
-    return { configured: source.configured, source: sourceInfo, eventConfigured, intervalMinutes, running,
+    return { configured: source.configured, source: sourceInfo, eventConfigured, intervalMinutes: settings.intervalMinutes, running,
       enabled: settings.enabled && source.configured, initialized: settings.initialized, scope: settings.scope,
       lastResult: settings.lastResult || null, lastSuccess: settings.lastSuccess || null,
+      nextPollAt: settings.enabled && source.configured ? nextPollAt : null,
       bindings: [...bindings].map(([recordId, topic]) => ({ recordId, topicId: topic.id, title: topic.title,
         inScope: inScope(settings, recordId) })) };
   }
@@ -207,10 +213,29 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
     scheduleEvents();
   }
 
+  function schedulePoll(settings = {}) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = null;
+    nextPollAt = null;
+    if (!source.configured) return;
+    const minutes = validInterval(settings.intervalMinutes) ? settings.intervalMinutes : defaultIntervalMinutes;
+    nextPollAt = new Date(Date.now() + minutes * 60_000).toISOString();
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      nextPollAt = null;
+      if (!running) {
+        try { await run('poll'); } catch { /* recorded by recordFailure */ }
+      }
+      let latest;
+      try { latest = (await lock(context)).settings; } catch { latest = settings; }
+      schedulePoll(latest);
+    }, minutes * 60_000);
+    pollTimer.unref?.();
+  }
+
   function start() {
     if (!source.configured) return;
-    const timer = setInterval(() => { if (!running) run('poll').catch(() => {}); }, intervalMinutes * 60_000);
-    timer.unref?.();
+    lock(context).then(({ settings }) => schedulePoll(settings)).catch(() => {});
     run('poll').catch(() => {});
   }
 
@@ -267,18 +292,25 @@ module.exports = function createFeishuGanttSync({ source, sourceInfo, readState,
     res.json(status(await lock(context)));
   }));
   router.post('/config', route(async (req, res) => {
-    const { enabled } = req.body || {};
-    if (typeof enabled !== 'boolean') fail('请选择启用或停用同步');
+    const body = req.body || {};
+    const hasEnabled = typeof body.enabled === 'boolean';
+    const hasInterval = body.intervalMinutes !== undefined;
+    if (!hasEnabled && !hasInterval) fail('请选择启用或停用同步');
+    if (hasInterval && !validInterval(body.intervalMinutes)) fail('断线补查间隔应为 1 到 1440 分钟的整数');
     await lock(async () => {
       const current = await context();
-      if (enabled) {
+      if (hasEnabled && body.enabled) {
         ensureConfigured();
         if (!current.settings.initialized) fail('请先确认首次同步预览和对应关系', 409);
       }
       await commit({ ...current.state, feishuGanttSync: { ...current.settings,
-        source: Project.identity(sourceInfo), enabled, revision: randomUUID() } }, []);
+        source: Project.identity(sourceInfo), revision: randomUUID(),
+        ...(hasEnabled ? { enabled: body.enabled } : {}),
+        ...(hasInterval ? { intervalMinutes: body.intervalMinutes } : {}) } }, []);
     });
-    res.json(status(await lock(context)));
+    const after = await lock(context);
+    schedulePoll(after.settings);
+    res.json(status(after));
   }));
   router.post('/sync', route(async (req, res) => {
     await run('manual');
