@@ -15,11 +15,11 @@ Pocket OS 用于安排内容项目从脚本、拍摄到发片的制作进度，�
 
 ## 版本与发布渠道
 
-当前镜像版本为 **v1.9.72**。工作台可设置项目的只读看板可见性，飞书新建的项目排期默认公开。项目卡片默认展示归档，飞书甘特图按制作流程插入节点，旧版飞书项目导入已停用。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
+当前镜像版本为 **v1.9.73**。工作台可设置项目的只读看板可见性，飞书新建的项目排期默认公开。项目卡片默认展示归档，飞书甘特图按制作流程插入节点，旧版飞书项目导入已停用。生产部署建议固定镜像标签。[更新记录](CHANGELOG.md)
 
 | 渠道 | 内容 | 获取方式 |
 | --- | --- | --- |
-| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.72 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.72) |
+| GitHub | `main`、版本标签、Linux amd64 和 arm64 镜像压缩包及 `SHA256SUMS` | 下载对应架构的镜像，校验后用 `docker load -i` 导入。[v1.9.73 Release](https://github.com/sexyfeifan/pocket-os/releases/tag/v1.9.73) |
 | Docker Hub | Linux amd64 和 arm64 镜像 | 拉取 `sexyfeifan/pocket-os:1.9.67`。[镜像标签](https://hub.docker.com/r/sexyfeifan/pocket-os/tags) |
 | Forgejo | 内部源码镜像，包含 `main` 和 `v1.9.67` 标签 | 通过团队的 Forgejo 仓库访问。 |
 
