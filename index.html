@@ -218,7 +218,7 @@
       <details name="workbench-tool-group">
         <summary>系统设置</summary>
         <div class="tool-drawer-group">
-          <button type="button" data-drawer-action onclick="openSettings()">工序设置</button>
+          <button type="button" data-drawer-action onclick="openSettings()">设置</button>
           <button type="button" data-drawer-action onclick="openLogViewer()">操作日志</button>
           <p id="viewer-access-note" class="px-3 text-xs text-coffee-light"></p>
           <div id="system-info" class="px-3 text-xs text-coffee-light space-y-0.5"></div>
@@ -336,8 +336,8 @@
     <div class="modal-overlay absolute inset-0" onclick="closeSettings()"></div>
     <div class="absolute inset-4 md:inset-y-8 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[640px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
       <div class="flex items-center justify-between form-panel-section border-b border-beige-200">
-        <h2 class="text-base font-semibold text-coffee">工序设置</h2>
-        <button aria-label="关闭工序设置" onclick="closeSettings()" class="form-close p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
+        <h2 class="text-base font-semibold text-coffee">设置</h2>
+        <button aria-label="关闭设置" onclick="closeSettings()" class="form-close p-1.5 text-coffee-light hover:text-coffee rounded-lg hover:bg-beige-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
@@ -363,7 +363,6 @@
             <span id="api-key-display" class="text-xs text-coffee font-mono"></span>
           </div>
         </div>
-      </div>
         <div class="border-t border-beige-200 pt-4 mt-4">
           <h4 class="text-sm font-semibold text-coffee mb-2">到期提醒（Bark）</h4>
           <p class="text-xs text-coffee-light mb-2">填好 Bark 地址后，每天定时推一条提醒：今天发片、今天到期、今天开始与已逾期。地址可以是 https://…/你的key/title/body?group=pocket-os 这种带占位符的地址，也可以只填到 key（用 JSON POST）。留空即关闭。</p>

@@ -223,3 +223,16 @@ test('列宽把手、搜索高亮与日期胶囊都已接线', () => {
   assert.match(admin, /placeGanttDragPill\(/, '没有显示日期胶囊');
   assert.match(admin, /hideGanttDragPill\(/, '没有隐藏日期胶囊');
 });
+
+test('设置弹窗里 Bark 区块在可滚动内容内，没有被提前闭合的 div 挤出去', () => {
+  const html = read('index.html');
+  const open = html.indexOf('class="flex-1 overflow-y-auto form-panel-section"');
+  const bark = html.indexOf('id="bark-url"');
+  assert.ok(open > 0 && bark > open);
+  let depth = 0;
+  const token = /<div\b|<\/div>/g;
+  token.lastIndex = open;
+  let match;
+  while ((match = token.exec(html)) && match.index < bark) depth += match[0] === '</div>' ? -1 : 1;
+  assert.ok(depth > 0, `Bark 区块的 div 深度是 ${depth}，应在滚动容器里面`);
+});
