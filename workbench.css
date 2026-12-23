@@ -275,3 +275,11 @@ select.form-control{min-height:44px}
   .editor-form-inline{grid-template-columns:minmax(0,1fr);gap:8px}
   .editor-form-inline>.editor-button{justify-self:end}
 }
+
+/* 上次保存的变更摘要：在项目编辑顶部提醒最近改了什么，点开看之前 / 之后。 */
+.last-change-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid #e8e4dc;border-radius:12px;padding:12px 16px;background:#faf7f2;font-size:12px;margin:0}
+.last-change-strip time{color:#81766b}
+.history-diff{width:100%;border-collapse:collapse;font-size:12px}
+.history-diff th,.history-diff td{padding:8px 6px;border-bottom:1px solid #e8e4dc;text-align:left;vertical-align:top}
+.history-diff th{font-weight:600;color:#81766b}
+.history-diff em{font-style:normal;color:#a86e46;font-size:11px}

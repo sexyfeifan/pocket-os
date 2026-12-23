@@ -17,6 +17,7 @@ const FeishuGanttProject = require('./feishu-gantt-project');
 const { DEFAULT_SOURCE, createSource } = require('./feishu-gantt-source');
 const { createEventHandler } = require('./feishu-gantt-events');
 const { BackupStore, readTopicDirectory, topicsForRestore, settingsForRestore } = require('./backup-store');
+const { buildDigest: buildBarkDigest, sendBark } = require('./bark-notify');
 let feishuGanttSync;
 
 const app = express();
@@ -167,6 +168,8 @@ app.post('/api/feishu-gantt/events', express.raw({ type: 'application/json', lim
 app.use((req, res, next) => {
   if (/^Bearer\s/i.test(req.headers.authorization || '')) return res.status(403).json({ error: 'Bearer 凭证不能访问此接口' });
   const isRead = ['GET','HEAD'].includes(req.method);
+  // 容器健康检查：不需要登录，只回答是否存活与版本，不含任何排期数据。
+  if (isRead && (req.path === '/api/health' || req.path === '/api/health/')) return next();
   const isPublicApi = /^\/api\/public\/(?:topics(?:\/[^/]+)?|calendar)\/?$/i.test(req.path);
   // The public API only accepts the key in a header. A key in the query string ends
   // up in proxy logs, browser history and referrers.
@@ -1102,6 +1105,10 @@ app.post('/api/canbox/proxy', async (req, res) => {
 });
 
 // ── 系统状态 ──
+app.get(['/api/health', '/api/health/'], (req, res) => {
+  res.json({ ok: true, version: BUILD_VERSION, uptimeSeconds: Math.floor(process.uptime()) });
+});
+
 app.get('/api/system', (req, res) => {
   const uptimeSeconds = Math.floor((Date.now() - new Date(STARTUP_TIME).getTime()) / 1000);
   const days = Math.floor(uptimeSeconds / 86400);
@@ -1231,6 +1238,43 @@ process.on('uncaughtException', (error) => {
   console.error('[ERROR] Uncaught Exception:', error);
   // 不退出进程，继续运行
 });
+
+// ── 到期提醒（Bark）─────────────────────────────────────────────
+const BARK_URL = (process.env.POCKET_OS_BARK_URL || '').trim();
+const BARK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/.test((process.env.POCKET_OS_BARK_TIME || '').trim())
+  ? (process.env.POCKET_OS_BARK_TIME || '').trim() : '09:00';
+const BARK_ZONE = (() => {
+  const zone = (process.env.POCKET_OS_BARK_ZONE || 'Asia/Shanghai').trim();
+  try { new Intl.DateTimeFormat('en', { timeZone: zone }); return zone; } catch { return 'Asia/Shanghai'; }
+})();
+let barkLastSentDay = '';
+
+async function runBarkDigest() {
+  if (!BARK_URL) throw new Error('未配置 POCKET_OS_BARK_URL');
+  const digest = buildBarkDigest(await readAllTopics());
+  if (!digest) return { sent: false, reason: '今天没有需要提醒的排期' };
+  const result = await sendBark(BARK_URL, digest);
+  return { sent: true, ...result };
+}
+
+app.post('/api/notify/bark', async (req, res) => {
+  try { res.json(await runBarkDigest()); }
+  catch (error) { res.status(502).json({ error: 'Bark 推送失败：' + error.message }); }
+});
+
+if (BARK_URL) {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: BARK_ZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+  const daily = new Intl.DateTimeFormat('en-CA', { timeZone: BARK_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+  setInterval(() => {
+    const now = new Date();
+    if (clock.format(now) !== BARK_TIME) return;
+    const day = daily.format(now);
+    if (day === barkLastSentDay) return;
+    barkLastSentDay = day;
+    runBarkDigest().then(result => console.log('Bark 定时提醒：', JSON.stringify(result)))
+      .catch(error => console.error('Bark 定时提醒失败：', error.message));
+  }, 30000).unref?.();
+}
 
 // ── 启动 ──
 removeStaleTempFiles(DATA_DIR).then(() => removeStaleTempFiles(TOPICS_DIR))

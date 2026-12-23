@@ -317,3 +317,19 @@ test('导出的超过 10 MiB 的备份可以直接恢复', async () => {
   assert.equal(restored.res.status, 200);
   assert.equal(restored.body.topicCount, 5);
 });
+
+test('健康检查无需登录，只返回 ok 与版本，不泄露排期数据', async () => {
+  const res = await fetch(baseUrl + '/api/health');
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(typeof body.version, 'string');
+  assert.equal('topics' in body, false);
+});
+
+test('未配置 Bark 时试推接口明确报错', async () => {
+  const res = await request('/api/notify/bark', { method: 'POST' });
+  assert.equal(res.status, 502);
+  const body = await res.json();
+  assert.match(body.error, /Bark 推送失败/);
+});

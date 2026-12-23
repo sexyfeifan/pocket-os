@@ -278,6 +278,15 @@ docker compose up -d pocket-os
 | `POCKET_OS_FEISHU_APP_ID` / `POCKET_OS_FEISHU_APP_SECRET` | 空 | 飞书自建应用凭证，从 Docker 环境注入 |
 | `POCKET_OS_FEISHU_EVENT_TOKEN` / `POCKET_OS_FEISHU_EVENT_ENCRYPT_KEY` | 空 | 飞书事件验证 Token 和 Encrypt Key。启用事件推送时按飞书应用配置填写 |
 | `POCKET_OS_FEISHU_POLL_MINUTES` | `10` | 自动同步的补查周期，支持 1–1440 分钟 |
+| `POCKET_OS_BARK_URL` | 空 | Bark 推送地址（例如 `https://api.day.app/你的key`）。留空则不推送 |
+| `POCKET_OS_BARK_TIME` | `09:00` | 每日推送时间，24 小时制 `HH:MM` |
+| `POCKET_OS_BARK_ZONE` | `Asia/Shanghai` | 计算「今天」和推送时间所用时区 |
+
+### 到期提醒（Bark）
+
+配置 `POCKET_OS_BARK_URL` 后，服务每天在 `POCKET_OS_BARK_TIME`（默认 09:00）汇总一条 Bark 消息：今天要发片的项目、今天到期和今天开始的节点、已逾期未完成的节点。当天没有需要提醒的事项就不推送。工作台登录后也可以 `POST /api/notify/bark` 立即试推一条。
+
+容器健康检查：`GET /api/health` 不需要登录，只返回 `{ ok, version, uptimeSeconds }`，不含排期数据；Dockerfile 已配置 `HEALTHCHECK`。
 
 ## 浏览排期与导出看板图片
 

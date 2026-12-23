@@ -46,10 +46,32 @@ function renderWorkflowOverview() {
     ${rows.length>5?`<details data-overview-more="${i}" ${expanded.has(String(i))?'open':''}><summary>查看更多（${rows.length-5}）</summary>${rows.slice(5).map(rowHtml).join('')}</details>`:''}
     </section>`).join('')}</div></details>`;
 }
+function latestChangeHtml(t) {
+  const history = t.scheduleHistory || [];
+  const h = history[history.length - 1];
+  if (!h || !(h.changes || []).length) return '';
+  const names = [...new Set((h.changes || []).map(c => c.name).filter(Boolean))];
+  const summary = names.slice(0, 3).join('、') + (names.length > 3 ? ` 等 ${names.length} 个节点` : '');
+  return `<p class="last-change-strip"><strong>上次保存改了什么</strong> <time>${escapeHtml(new Date(h.at).toLocaleString('zh-CN'))}</time> · ${escapeHtml(summary)} <button type="button" class="editor-button" onclick="compareLastChange('${t.id}')">对比之前 / 之后</button></p>`;
+}
+function compareLastChange(id) {
+  const t = appState.topics.find(x => x.id === id);
+  const history = t && (t.scheduleHistory || []);
+  const h = history && history[history.length - 1];
+  if (!h) return;
+  const dialog = workflowDialog('history-diff-dialog');
+  const rows = (h.changes || []).map(c => `<tr><td><strong>${escapeHtml(c.name || c.key)}</strong>${c.added ? ' <em>新增</em>' : c.removed ? ' <em>已删除</em>' : ''}</td><td>${escapeHtml(PocketWorkflow.plannedRangeText(c.before || [], c.beforeSkipped))}</td><td>${escapeHtml(PocketWorkflow.plannedRangeText(c.after || [], c.afterSkipped))}</td></tr>`).join('');
+  dialog.innerHTML = `<h2>上次保存的变更</h2>
+    <p class="workflow-help">${escapeHtml(new Date(h.at).toLocaleString('zh-CN'))} 保存，改动 ${(h.changes || []).length} 个节点。</p>
+    <table class="history-diff"><thead><tr><th>节点</th><th>之前</th><th>之后</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('history-diff-dialog').close()">关闭</button></div>`;
+  dialog.showModal();
+}
 function workflowEditorHtml(t) {
   const mode = PocketWorkflow.mode(t);
   const status = PocketWorkflow.scheduleStatus(t);
   return `
+  ${latestChangeHtml(t)}
   <div class="section-group">
     <div class="section-group-title">项目操作</div>
     <div class="action-group action-group--lifecycle">
