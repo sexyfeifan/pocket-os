@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const Schedule = require('../schedule');
 const Workflow = require('../workflow');
 const Timeline = require('../timeline');
+const NodeOrder = require('../node-order');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'viewer-export.js'), 'utf8');
 
@@ -29,7 +30,7 @@ function exportDialog(topics, crew, { appearances, singleProject = false } = {})
   };
   const elements = { 'export-image-dialog': dialog, 'export-image-files': { replaceChildren() {} } };
   const context = {
-    PocketSchedule: Schedule, PocketWorkflow: { ...Workflow, day: () => '2026-12-07' }, PocketTimeline: Timeline,
+    PocketSchedule: Schedule, PocketWorkflow: { ...Workflow, day: () => '2026-12-07' }, PocketTimeline: Timeline, PocketNodeOrder: NodeOrder,
     document: {
       getElementById: name => elements[name] ||= {},
       addEventListener: (key, handler) => { handlers[key] = handler; },
@@ -183,11 +184,12 @@ test('单项目编辑页的日历从完整排期、出镜日和人员日期取�
   assert.equal(calendar.summary.personnel.team, team);
   assert.deepEqual(Array.from(calendar.summary.personnel.days, day => day.date), ['2026-12-06', '2026-12-09']);
   assert.deepEqual(Array.from(calendar.summary.appearanceDates), ['2026-12-09', '2027-01-03']);
-  assert.deepEqual(Array.from(calendar.summary.keyNodes, node => node.name), ['拍摄', '客户复核', '脚本']);
-  assert.equal(calendar.summary.keyNodes[0].dates, '2026-12-09 ~ 2026-12-10，2026-12-15');
-  assert.equal(calendar.summary.keyNodes[1].dates, '原计划 2026-12-27');
-  assert.equal(calendar.summary.keyNodes[1].status, '不适用');
-  assert.equal(calendar.summary.keyNodes[2].dates, '未安排');
+  assert.deepEqual(Array.from(calendar.summary.keyNodes, node => node.name), ['老刀出镜', '拍摄', '客户复核', '脚本']);
+  assert.equal(calendar.summary.keyNodes[0].dates, '2026-12-09，2027-01-03');
+  assert.equal(calendar.summary.keyNodes[1].dates, '2026-12-09 ~ 2026-12-10，2026-12-15');
+  assert.equal(calendar.summary.keyNodes[2].dates, '原计划 2026-12-27');
+  assert.equal(calendar.summary.keyNodes[2].status, '不适用');
+  assert.equal(calendar.summary.keyNodes[3].dates, '未安排');
   assert(!calendar.events.some(event => event.undated));
   assert.deepEqual(calls, [['a', '', '']]);
 
@@ -199,7 +201,7 @@ test('单项目编辑页的日历从完整排期、出镜日和人员日期取�
   const [narrow] = drawer.props;
   assert.equal(narrow.start, '2026-12-09');
   assert.equal(narrow.end, '2026-12-10');
-  assert.equal(narrow.summary.keyNodes.length, 3);
+  assert.equal(narrow.summary.keyNodes.length, 4);
   assert.deepEqual(Array.from(narrow.summary.appearanceDates), ['2026-12-09']);
   assert.deepEqual(Array.from(narrow.summary.personnel.days, day => day.date), ['2026-12-09']);
   assert.deepEqual(calls, [['a', '', ''], ['a', '', '']]);

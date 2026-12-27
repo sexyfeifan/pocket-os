@@ -22,7 +22,7 @@ function openNewProject(templateId='',sourceId=null) {
         ${source?'':`<label class="form-field">工序模板<select class="form-control" id="create-template" aria-label="工序模板"><option value="">标准工序</option>${[...PocketWorkflow.templates,...(appState.settings.projectTemplates||[])].map(t=>`<option value="${escapeHtml(t.id)}" ${t.id===templateId?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select></label>`}
         <label class="form-field">推进方式<select class="form-control" id="create-progression" aria-label="新项目推进方式"><option value="calendar">按日期自动推进</option><option value="manual">手动确认完成</option></select></label>
       </div>
-      <p class="workflow-help">结束日过后显示“按计划结束”。人工确认仍可随时补记。</p>
+      <p class="workflow-help">结束日过后显示“按计划完成”。人工确认仍可随时补记。</p>
     </details>
     <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('new-project-dialog').close()">取消</button><button class="editor-button primary-action" type="submit">创建项目</button></div>
   </form>`;
@@ -134,12 +134,7 @@ function editorStepHtml(t,s) {
 
 function editorAppearanceDateHtml(topic) {
   const days = globalThis.PocketStaffUI?.appearanceDates?.(topic) ?? PocketSchedule.appearanceDates(topic);
-  const ranges = [];
-  for (const day of days) {
-    const last = ranges.at(-1);
-    if (last && PocketSchedule.addDays(last.end, 1) === day) last.end = day;
-    else ranges.push({ start: day, end: day });
-  }
+  const ranges = PocketSchedule.datesToRanges(days);
   const date = day => `<time datetime="${day}">${day}</time>`;
   return ranges.map(({ start, end }) => `<span>${date(start)}${start === end ? '' : ' 至 ' + date(end)}</span>`).join('');
 }
@@ -151,9 +146,8 @@ function editorWorkflowNodesHtml(topic) {
     <div class="node-heading"><span class="gantt-appearance-dot" aria-hidden="true"></span><strong>老刀出镜</strong></div>
     <div class="node-date-area"><span class="node-appearance-dates" id="editor-appearance-dates">${dates}</span></div>
   </div>`;
-  const before = steps.findIndex(step => PocketNodeOrder.milestoneRank(step) > PocketNodeOrder.appearanceMilestoneRank);
   const nodes = steps.map(step => editorStepHtml(topic, step));
-  nodes.splice(before < 0 ? nodes.length : before, 0, appearance);
+  nodes.splice(PocketNodeOrder.appearanceInsertionIndex(steps), 0, appearance);
   return nodes.join('');
 }
 
@@ -387,7 +381,7 @@ function projectEditorHtml(t) {
     </div>
   </section>
   <section aria-label="制作流程"><div class="editor-section-head"><h3>制作节点</h3><button id="undo-schedule" onclick="undoSchedule('${t.id}')" ${scheduleHistory.get(t.id)?.length?'':'disabled'} class="editor-button">撤销排期修改</button></div>
-  <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划结束”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
+  <p id="edit-progress" class="workflow-help">${escapeHtml(W.progressText(t))}</p><p class="workflow-help">${W.mode(t)==='calendar'?'结束日过后自动显示“按计划完成”，不代表人工验收。':'此项目保持手动确认完成。'} · 时区 ${escapeHtml(W.zone(t))}</p>
   <div class="node-list">${editorWorkflowNodesHtml(t)}</div>
   <form onsubmit="event.preventDefault();addCustomStep('${t.id}')" class="editor-add-node">
     <div class="form-grid">
@@ -553,7 +547,7 @@ function openProgressionSettings(id) {
       <label class="form-field">项目时区<select class="form-control" id="progression-zone" aria-label="项目时区" onchange="previewProgression()">${zones.map(z=>`<option ${z===W.zone(t)?'selected':''}>${z}</option>`).join('')}</select></label>
     </div>
     <p id="progression-preview" class="workflow-help"></p>
-    <p class="workflow-help">结束日之后才算按计划结束。此设置不改日期、不清除人工确认，也不会自动归档项目。</p>
+    <p class="workflow-help">结束日之后才算按计划完成。此设置不改日期、不清除人工确认，也不会自动归档项目。</p>
     <div class="form-actions"><button type="button" class="editor-button" onclick="document.getElementById('progression-dialog').close()">取消</button><button type="button" class="editor-button primary-action" onclick="applyProgression()">确认应用</button></div>`;
   dialog.showModal();previewProgression();
 }

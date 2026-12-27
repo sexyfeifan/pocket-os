@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),W=require('../workflow'),S=require('../schedule');
 const step=()=>({key:'shoot',name:'拍摄',startDate:'2026-09-10',endDate:'2026-09-12'});
 const auto=steps=>({id:'p',title:'自动推进',progressionMode:'calendar',timeZone:'Asia/Shanghai',productionSteps:steps});
-test('自动推进遵守完整结束日，结束日期当天仍进行中，翌日按计划结束',()=>{
+test('自动推进遵守完整结束日，结束日期当天仍进行中，翌日按计划完成',()=>{
   const s=step(),p=auto([s]),raw=JSON.stringify(p);
   assert.equal(W.stepState(p,s,'2026-09-09'),'upcoming');
   assert.equal(W.stepState(p,s,'2026-09-10'),'active');
@@ -55,7 +55,7 @@ test('分段空档等待后续段，不自动结束第一段；整个节点按�
   assert.equal(W.stepState(p,s,'2026-09-22'),'elapsed');
   assert.equal(W.stats(p,'2026-09-22').planned,1);
 });
-test('完成比例与已结束数一致：提前人工确认、按计划结束和进行中',()=>{
+test('完成比例与已结束数一致：提前人工确认、按计划完成和进行中',()=>{
   const confirmed={...step(),key:'script',done:true,startDate:'2026-10-01',endDate:'2026-10-03'};
   const elapsed={...step(),key:'outline',startDate:'2026-09-05',endDate:'2026-09-09'};
   const active=step();

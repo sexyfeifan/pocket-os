@@ -21,6 +21,10 @@
     return milestoneRanks.get(key) ?? milestoneRanks.get('fg_stage_' + key) ?? milestoneRanks.get(name) ??
       (/^(?:(?:内景|外景|补充|补|分段)?拍摄|内景|外景|棚拍)$/u.test(name) ? milestoneRanks.get('shoot') : undefined);
   }
+  function appearanceInsertionIndex(steps) {
+    const next = steps.findIndex(step => milestoneRank(step) > appearanceMilestoneRank);
+    return next < 0 ? steps.length : next;
+  }
   const roles = ['original', 'custom', 'legacy'];
   const keys = steps => steps.map(step => typeof step === 'string' ? step : step?.key);
   const sameKeys = (a, b) => a.length === b.length && a.every((key, index) => key === b[index]);
@@ -127,5 +131,5 @@
   }
 
   return { keys, sameKeys, role, canMove, canRemove, markOriginal, referenceOrder, placement, insertStep, moveStep,
-    checkedSteps, orderChanged, milestoneRank, appearanceMilestoneRank, placeManagedMilestones };
+    checkedSteps, orderChanged, milestoneRank, appearanceMilestoneRank, appearanceInsertionIndex, placeManagedMilestones };
 });

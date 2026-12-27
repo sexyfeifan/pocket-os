@@ -270,15 +270,18 @@ test('人员请求挂起时排期仍能首次加载与实时更新，超时后�
   assert.equal(client.timeouts.size, 0);
 });
 
-test('只读月历、周历和手机周议程在同一天只标一次老刀出镜', async () => {
+test('月历和周历按项目日期显示出镜，优先标注当天拍摄并保留只有出镜的项目', async () => {
   const first = fixture('外景拍摄');
+  first.productionSteps.unshift({ ...first.productionSteps[0], key: 'script', name: '脚本' });
+  first.productionSteps.push({ ...first.productionSteps[1], key: 'extra-shoot', name: '补拍' });
   const second = { ...fixture('同日项目'), id: 'same-day-project' };
+  const unrelated = { ...fixture('没有出镜的项目'), id: 'unrelated-project' };
   const appearanceDates = {
     [first.id]: ['2026-12-31'],
     [second.id]: ['2026-12-31', '2027-01-01'],
     'not-a-public-project': ['2026-12-30']
   };
-  const response = [{ topics: [first, second] }];
+  const response = [{ topics: [first, second, unrelated] }];
   const desktop = viewer(response, { appearanceDates, initialPrefs: { view: 'calendar', 'calendar-mode': 'month' } });
   const mobile = viewer(response, { appearanceDates, initialPrefs: { view: 'calendar', 'calendar-mode': 'week' }, innerWidth: 390 });
   await settle();
@@ -287,12 +290,12 @@ test('只读月历、周历和手机周议程在同一天只标一次老刀出�
     const html = client.element('content').innerHTML;
     assert.match(html, viewClass);
     const dates = markers(html, 'calendar-appearance-marker');
-    assert.deepEqual(dates.map(appearanceDay), ['2026-12-31', '2027-01-01']);
-    for (const day of dates.map(appearanceDay)) {
-      const dayButton = html.match(new RegExp('<button[^>]*data-day="' + day + '"[^>]*>[\\s\\S]*?</button>'))?.[0] || '';
-      assert.match(dayButton, /calendar-appearance-marker/);
-      assert.match(dayButton, /aria-label="[^"]*老刀出镜/);
-    }
+    assert.deepEqual(dates.map(appearanceDay), ['2026-12-31', '2026-12-31', '2027-01-01']);
+    const entries = Array.from(html.matchAll(/<button[^>]*data-topic="[^"]+"[^>]*>[\s\S]*?<\/button>/g), match => match[0]);
+    assert.equal(entries.filter(button => button.includes('data-topic="fictional-project"') && button.includes('calendar-appearance-marker')).length, 1);
+    assert(entries.some(button => button.includes('title="外景拍摄 · 拍摄 · 老刀出镜"') && button.includes('calendar-appearance-marker')));
+    assert(!entries.some(button => button.includes('data-topic="unrelated-project"') && button.includes('calendar-appearance-marker')));
+    assert.doesNotMatch(html, /<button[^>]*data-day="[^"]+"[^>]*>[^<]*<span[^>]*calendar-appearance-marker/);
   }
 
   verifyMarkers(desktop, /month-grid/);
@@ -304,7 +307,7 @@ test('只读月历、周历和手机周议程在同一天只标一次老刀出�
   mobile.click({ dataset: { day: '2027-01-01' }, hasAttribute: () => false });
   assert.equal(mobile.element('detail').open, true);
   const detail = mobile.element('detail-content').innerHTML;
-  assert.match(detail, /data-topic="same-day-project"[^>]*>.*?同日项目 · 老刀出镜/);
+  assert.match(detail, /data-topic="same-day-project"[^>]*title="同日项目 · 老刀出镜"/);
   assert.doesNotMatch(detail, /当天暂无安排|data-topic="fictional-project"/);
 });
 
@@ -350,7 +353,7 @@ test('东京项目跨午夜时，看板本地重绘状态，无需等服务器�
   assert.match(client.element('content').innerHTML, /进行中/);
   client.advance(15000);
   client.intervals.get(15000)();
-  assert.match(client.element('content').innerHTML, /按计划结束/);
+  assert.match(client.element('content').innerHTML, /按计划完成/);
   assert.equal(client.requests(), 1);
   client.intervals.get(60000)();
   await settle();

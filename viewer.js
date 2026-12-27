@@ -109,10 +109,27 @@
   function overview(items) {
     return `<div class="overview-grid">${W.overviewPanels(items).map(({title,rows,empty}) => `<section class="panel"><h2>${title}<span>${rows.length}</span></h2>${rows.length ? rows.map(r => `<button class="attention-row" data-topic="${esc(r.id)}">${hl(r.title)}<small>${hl(r.text)}</small></button>`).join('') : `<p class="empty">${empty}</p>`}</section>`).join('')}</div>`;
   }
-  function calendarDayButton(day, text, hasAppearance, className = '') {
-    const marker = hasAppearance ? `<span class="calendar-appearance-marker timeline-appearance-dot" data-appearance-date="${day}" title="老刀出镜" aria-hidden="true"></span>` : '';
+  function calendarDayButton(day, text, className = '') {
     const label = className ? `查看 ${day} 的安排` : text;
-    return `<button class="${className}${hasAppearance ? ' has-appearance' : ''}" data-day="${day}" aria-label="${label}${hasAppearance ? ' · 老刀出镜' : ''}">${text}${marker}</button>`;
+    return `<button class="${className}" data-day="${day}" aria-label="${label}">${text}</button>`;
+  }
+  function calendarEntries(events, appearing, day) {
+    const marked = new Map(appearing.map(t => [t.id, events.find(e => e.topicId === t.id && !e.original &&
+      (e.key === 'shoot' || /^fg_(?:scene_|legacy_shoot$)/.test(e.key) || /拍摄|摄制|补拍|内景|外景|棚拍/u.test(e.name)))]));
+    return [
+      ...events.map(event => ({ ...event, appearance: marked.get(event.topicId) === event })),
+      ...appearing.filter(t => !marked.get(t.id)).map(t => ({ topicId: t.id, title: t.title,
+        name: '老刀出镜', start: day, end: day, appearance: true, appearanceOnly: true }))
+    ];
+  }
+  function calendarEntry(e, day, mode) {
+    const marker = e.appearance ? `<span class="calendar-appearance-marker timeline-appearance-dot" data-appearance-date="${day}" data-appearance-project="${esc(e.topicId)}" role="img" title="老刀出镜" aria-label="老刀出镜"></span>` : '';
+    const label = `${e.title} · ${e.name}${e.appearance && !e.appearanceOnly ? ' · 老刀出镜' : ''}`;
+    const icon = e.done ? '✓ ' : e.status === 'elapsed' ? '◷ ' : '';
+    const dates = e.appearanceOnly ? '' : `${esc(W.rangeText([{ start: e.start, end: e.end }]))}${e.statusLabel ? ' · ' + esc(e.statusLabel) : ''}`;
+    const main = mode === 'agenda' ? `${icon}${hl(e.title)}<small>${hl(e.name)}</small>` : `${mode === 'grid' ? icon : ''}${hl(e.title)} · ${hl(e.name)}${mode === 'detail' && dates ? `<small>${dates}</small>` : ''}`;
+    const color = /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '#F2D98B';
+    return `<button class="${mode === 'grid' ? 'event' : 'attention-row'}${marker ? ' calendar-event-with-appearance' : ''}" data-topic="${esc(e.topicId)}"${mode === 'grid' ? ` style="--event-bg:${color}44"` : ''} title="${esc(label)}">${marker}${main}</button>`;
   }
   function calendar(items) {
     const week = $('calendar-mode').value === 'week';
@@ -121,22 +138,29 @@
     const start = S.addDays(first,-weekday), count = week ? 7 : 42, end = S.addDays(start,count-1);
     $('date-label').textContent = week ? `${start} ~ ${end}` : anchor.slice(0,7);
     const events = W.events(items,start,end,true);
-    const appearances = new Set(items.flatMap(appearanceDates).filter(date => date >= start && date <= end));
+    const appearances = new Map();
+    for (const topic of items) for (const day of new Set(appearanceDates(topic))) {
+      if (day < start || day > end) continue;
+      if (!appearances.has(day)) appearances.set(day, []);
+      appearances.get(day).push(topic);
+    }
     const instructions = '<p class="help calendar-help">点击日期查看当天全部安排，点击节点查看项目。</p>';
     const help = appearances.size ? `<div class="timeline-hints">${instructions}${appearanceLegend}</div>` : instructions;
     if (week && innerWidth <= 640) return `${help}<div class="week-agenda">${Array.from({length:7},(_,i)=>{
       const day=S.addDays(start,i),rows=events.filter(e=>e.start<=day&&e.end>=day);
       // A date note annotates that day; it is never drawn as a production node.
-      const nodes=rows.filter(e=>!e.note),notes=rows.filter(e=>e.note);
+      const nodes=calendarEntries(rows.filter(e=>!e.note), appearances.get(day) || [], day),notes=rows.filter(e=>e.note);
       const dayLabel = `${day} · ${S.weekdayLabel(day)}${day===today()?' · 今天':''}`;
-      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel,appearances.has(day))}</h3>${nodes.length?nodes.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${hl(e.title)}<small>${hl(e.name)}</small></button>`).join(''):'<p class="muted">暂无制作节点</p>'}${notes.map(e=>`<p class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.title)} · ${hl(e.name)}</p>`).join('')}</section>`;
+      return `<section class="panel ${day===today()?'agenda-today':''}" data-agenda-date="${day}"><h3>${calendarDayButton(day,dayLabel)}</h3>${nodes.length?nodes.map(e=>calendarEntry(e,day,'agenda')).join(''):'<p class="muted">暂无制作节点</p>'}${notes.map(e=>`<p class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.title)} · ${hl(e.name)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
     return `${help}<div class="calendar-scroll"><div class="month-grid">${['一','二','三','四','五','六','日'].map(d => `<div class="weekday">周${d}</div>`).join('')}${Array.from({length:count},(_,i) => {
       const day = S.addDays(start,i), rows = events.filter(e => e.start<=day && e.end>=day);
       // A date note annotates that day; it is never drawn as a production node.
-      const nodes = rows.filter(e => !e.note), notes = rows.filter(e => e.note);
+      const nodes = calendarEntries(rows.filter(e => !e.note), appearances.get(day) || [], day), notes = rows.filter(e => e.note);
+      let unmarked = Math.max(0, 4 - nodes.filter(e => e.appearance).length);
+      const shown = nodes.filter(e => e.appearance || unmarked-- > 0);
       const dayLabel = `${Number(day.slice(-2))}${day===today() ? ' · 今天' : ''}`;
-      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,appearances.has(day),'day-number')}${nodes.slice(0,4).map(e => `<button class="event" data-topic="${esc(e.topicId)}" style="--event-bg:${e.color || '#F2D98B'}44" title="${esc(e.title+' · '+e.name)}">${e.done?'✓ ':e.status==='elapsed'?'◷ ':''}${hl(e.title)} · ${hl(e.name)}</button>`).join('')}${nodes.length>4 ? `<button class="event" data-day="${day}">另有 ${nodes.length-4} 项，展开全部</button>` : ''}${notes.map(e => `<div class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.name)}</div>`).join('')}</div>`;
+      return `<div class="day ${day.slice(0,7)!==anchor.slice(0,7) ? 'outside' : ''} ${day===today() ? 'today' : ''}">${calendarDayButton(day,dayLabel,'day-number')}${shown.map(e => calendarEntry(e,day,'grid')).join('')}${nodes.length>shown.length ? `<button class="event" data-day="${day}">另有 ${nodes.length-shown.length} 项，展开全部</button>` : ''}${notes.map(e => `<div class="day-note" title="${esc(e.title+' · '+e.name)}">${hl(e.name)}</div>`).join('')}</div>`;
     }).join('')}</div></div>`;
   }
   function timelinePanel(items, key, single = false) {
@@ -448,18 +472,17 @@
     const y=$('detail').scrollTop;
     if(detail.type==='topic') {
       const t=topics.find(t=>t.id===detail.id);
-      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${hl(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-month" data-schedule-image-project="${esc(t.id)}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目日历</button></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划结束不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
+      $('detail-content').innerHTML=t ? `<div class="detail-project-heading"><h2>${hl(t.title)}</h2>${W.publishBadge(t.publishDate)}</div><div class="detail-view-links" role="group" aria-label="在看板查看当前项目"><a class="edit-login" href="${esc(boardViewHref('calendar',t.id))}">周 / 月日历</a><a class="edit-login" href="${esc(boardViewHref('panorama',t.id))}">全景时间轴</a><button type="button" data-schedule-image-export data-schedule-image-layout="calendar-month" data-schedule-image-project="${esc(t.id)}" aria-haspopup="dialog" aria-controls="export-image-dialog">导出本项目日历</button></div>${timelinePanel([t],'topic:'+t.id,true)}<article class="detail-project-card"><p class="help">${esc(W.businessText(t))}</p><p class="outlook">${esc(W.outlookText(t))}</p><p>${badges(t)}</p><p class="muted">${esc(t.category)} · ${esc(t.platforms.join(' · '))}</p><p>${esc(W.progressText(t))}</p><p class="help">${W.mode(t)==='calendar'?'按日期自动推进 · 按计划完成不代表人工验收':'手动确认完成'} · ${esc(W.zone(t))}</p>${t.pendingReason?`<p>调整原因：${esc(t.pendingReason)}</p>`:''}
       <section><h3>全部制作节点</h3>${nodes(t)}</section>
       <section><h3>日期备注</h3>${Object.keys(t.notes).length?Object.entries(t.notes).sort().map(([d,n])=>`<p><strong>${esc(d)}</strong><br>${esc(n)}</p>`).join(''):'<p class="muted">暂无备注</p>'}</section><p class="help">最近修改：${t.updatedAt?esc(new Date(t.updatedAt).toLocaleString('zh-CN')):'—'}</p></article>` : '<p class="empty">该项目已从工作台移除。</p>';
     } else {
       const items = filtered();
       const rows=W.events(items,detail.id,detail.id,true);
       const appearances = items.filter(topic => appearanceDates(topic).includes(detail.id));
-      const appearanceRows = appearances.map(topic => `<button class="attention-row" data-topic="${esc(topic.id)}"><span class="timeline-appearance-dot" aria-hidden="true"></span> ${esc(topic.title)} · 老刀出镜</button>`).join('');
       const nodeRows = rows.filter(e=>!e.note),noteRows = rows.filter(e=>e.note);
-      const eventRows = nodeRows.map(e=>`<button class="attention-row" data-topic="${esc(e.topicId)}">${hl(e.title)} · ${hl(e.name)}<small>${esc(W.rangeText([{start:e.start,end:e.end}]))}${e.statusLabel?' · '+esc(e.statusLabel):''}</small></button>`).join('');
+      const eventRows = calendarEntries(nodeRows, appearances, detail.id).map(e=>calendarEntry(e,detail.id,'detail')).join('');
       const noteHtml = noteRows.length?`<section><h3>日期备注</h3>${noteRows.map(e=>`<p class="day-note">${hl(e.title)} · ${hl(e.name)}</p>`).join('')}</section>`:'';
-      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${appearanceRows || eventRows || noteRows.length ? appearanceRows + eventRows + noteHtml : '<p class="empty">当天暂无安排</p>'}`;
+      $('detail-content').innerHTML=`<h2>${detail.id} · 当天安排</h2>${eventRows || noteRows.length ? eventRows + noteHtml : '<p class="empty">当天暂无安排</p>'}`;
     }
     mountTimelines($('detail-content'));
     $('detail').scrollTop=y;

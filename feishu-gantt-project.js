@@ -106,7 +106,7 @@ function mergeProject(existing, project, source, id, removableScenes) {
   const prior = existing?.feishuGantt;
   const next = existing ? structuredClone(existing) : {
     id, category: '内容', platforms: [], formats: [], notes: {}, preparationTasks: [],
-    productionSteps: [], progressionMode: 'manual', timeZone: 'Asia/Shanghai',
+    productionSteps: [], progressionMode: 'calendar', timeZone: 'Asia/Shanghai',
     projectStatus: 'normal', createdAt: new Date().toISOString()
   };
   const incomingScenes = new Set(project.scenes.map(scene => scene.recordId));

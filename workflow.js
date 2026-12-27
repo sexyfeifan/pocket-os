@@ -18,7 +18,7 @@
     return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
   }
   function mode(topic) { return topic?.progressionMode === 'calendar' ? 'calendar' : 'manual'; }
-  const stateLabels={undated:'未设置日期',upcoming:'未开始',active:'进行中',between:'等待下一拍摄段',elapsed:'按计划结束',done:'已确认完成',overdue:'已过结束日',delayed:'延期 · 日期待定',paused:'已暂停',waiting:'等待反馈',skipped:'不适用'};
+  const stateLabels={undated:'未设置日期',upcoming:'未开始',active:'进行中',between:'等待下一拍摄段',elapsed:'按计划完成',done:'已确认完成',overdue:'已过结束日',delayed:'延期 · 日期待定',paused:'已暂停',waiting:'等待反馈',skipped:'不适用'};
   const exceptionKinds=['delayed','paused','waiting'];
   function stepState(topic,step,today=day(topic)) {
     if(step.skipped)return 'skipped';

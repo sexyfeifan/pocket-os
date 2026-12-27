@@ -121,5 +121,14 @@
     }
     return [...dates].sort();
   }
-  return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish, confirmedNotice, appearanceDates };
+  function datesToRanges(dates) {
+    const result = [];
+    for (const day of [...new Set(dates.filter(validDate))].sort()) {
+      const previous = result.at(-1);
+      if (previous && addDays(previous.end, 1) === day) previous.end = day;
+      else result.push({ start: day, end: day });
+    }
+    return result;
+  }
+  return { validDate, formatPublishDate, weekdayLabel, addDays, ranges, duration, setRanges, setPlannedRanges, clear, updateDate, updateSegment, move, blankSteps, syncPublish, confirmedNotice, appearanceDates, datesToRanges };
 });

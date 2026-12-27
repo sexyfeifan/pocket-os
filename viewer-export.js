@@ -69,13 +69,17 @@ const PocketScheduleImageExport = (() => {
   }
 
   function projectSummary(topic, summary, from, to) {
-    const keyNodes = (topic.productionSteps || []).map(step => {
+    const steps = topic.productionSteps || [];
+    const keyNodes = steps.map(step => {
       const status = W.stepState(topic, step);
       const ranges = S.ranges({ ...step, skipped: false });
       const dates = ranges.length && (step.skipped || W.exceptionKinds.includes(status))
         ? '原计划 ' + W.rangeText(ranges) : W.rangeText(ranges);
       return { name: step.name || step.key || '制作节点', status: W.stateLabels[status], dates };
     });
+    const appearanceRanges = S.datesToRanges(summary.appearanceDates);
+    if (appearanceRanges.length) keyNodes.splice(PocketNodeOrder.appearanceInsertionIndex(steps), 0,
+      { name: '老刀出镜', dates: W.rangeText(appearanceRanges), status: '—' });
     function inRange(date) { return date >= from && date <= to; }
     return {
       keyNodes, appearanceDates: summary.appearanceDates.filter(inRange),

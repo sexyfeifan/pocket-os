@@ -206,6 +206,7 @@ test('Feishu sync binds local projects, recovers upstream change and preserves v
   assert.equal(nodes.has('fg_legacy_shoot'), false);
   for (const stage of ['fg_stage_rough_cut', 'fg_stage_copywriting', 'acopy', 'bcopy', 'local-step']) assert(nodes.has(stage), stage);
   const created = (await topics()).find(topic => topic.feishuGantt?.recordId === 'recLegacy');
+  assert.equal(created.progressionMode, 'calendar');
   assert.equal(created.privateProject, false);
   const legacyProtected = { ...first, privateProject: undefined };
   assert.deepEqual(topicsForRestore({ topics: [first, created] }).map(topic => topic.privateProject), [false, false]);

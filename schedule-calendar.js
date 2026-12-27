@@ -20,7 +20,7 @@
   const minProjectScale = 0.65;
   const projectCapacityError = '当前内容超出清晰的单张 PNG 容量，请缩短导出日期范围。';
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  const appearanceColor = '#BB3535';
+  const appearanceColor = '#ff0000';
   const todayColor = '#C89169';
   const boardLayout = { dayWidth: 196, titleSpace: 99, dayHeaderHeight: 28, minWeekHeight: 74, lineHeight: 16 };
   const projectLayout = { dayWidth: 126, titleSpace: 53, dayHeaderHeight: 28, minWeekHeight: 47, lineHeight: 19 };
